@@ -217,7 +217,8 @@ export function Planning({
     <>
       {slot && (
         <small className="plan-info">
-          {slot.available} of {slot.capacity} slots available · {slot.queued}{" "}
+          {slot.available} of {slot.capacity}{" "}
+          {slot.capacity === 1 ? "slot" : "slots"} available · {slot.queued}{" "}
           queued · Allowance {remaining(slot)} · Reported {forecast(slot.usage)}
         </small>
       )}
@@ -411,7 +412,7 @@ export function Capacity() {
               <div>
                 <small>
                   Reported across {s.usage?.reported || 0} of{" "}
-                  {s.usage?.runs || 0} runs
+                  {s.usage?.runs || 0} {s.usage?.runs === 1 ? "run" : "runs"}
                 </small>
                 <b>{forecast(s.usage)}</b>
               </div>

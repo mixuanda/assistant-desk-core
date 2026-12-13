@@ -2,9 +2,19 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from .. import desk, planning
-from ..identity import Actor, manager, reader
-from ..models import MatchGoal, PlanChange, QuotaSample, SourceLink, Watch
+from .. import daily, desk, followup, planning
+from ..identity import Actor, manager, member, reader
+from ..models import (
+    ChannelReport,
+    Followup,
+    FollowupStep,
+    MatchGoal,
+    PlanChange,
+    QuotaSample,
+    ReleaseDecision,
+    SourceLink,
+    Watch,
+)
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}")
 
@@ -57,3 +67,67 @@ def plan(request: Request, task_id: str, body: PlanChange, actor: Actor = Depend
 def watch(request: Request, task_id: str, body: Watch, actor: Actor = Depends(reader)):
     with request.app.state.store.tx() as tx:
         return planning.watch(tx, actor, task_id, body)
+
+
+@router.get("/desk/followups")
+def items(
+    request: Request,
+    actor: Actor = Depends(member),
+    view: str = "internal",
+    task_id: str | None = None,
+    before: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(40, ge=1, le=100),
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return followup.listing(tx, actor, view, task_id, before, limit)
+
+
+@router.post("/tasks/{task_id}/followups", status_code=201)
+def start(request: Request, task_id: str, body: Followup, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return followup.create(tx, actor, task_id, body)
+
+
+@router.post("/desk/followups/{item_id}")
+def update(request: Request, item_id: str, body: FollowupStep, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return followup.change(tx, actor, item_id, body)
+
+
+@router.get("/tasks/{task_id}/decisions")
+def decisions(request: Request, task_id: str, actor: Actor = Depends(reader)):
+    with request.app.state.store.tx(write=False) as tx:
+        return followup.decisions(tx, actor, task_id)
+
+
+@router.post("/tasks/{task_id}/decisions", status_code=201)
+def decide(request: Request, task_id: str, body: ReleaseDecision, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return followup.record_decision(tx, actor, task_id, body)
+
+
+@router.get("/desk/daily")
+def daily_view(
+    request: Request,
+    actor: Actor = Depends(reader),
+    zone: str = "UTC",
+    view: str = "planned",
+    before: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(40, ge=1, le=100),
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return daily.preview(tx, actor, zone, view, before, limit)
+
+
+@router.get("/desk/daily/channel")
+def review_channel(
+    request: Request, connection_id: str, zone: str = "UTC", actor: Actor = Depends(manager)
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return daily.channel(tx, actor, connection_id, zone)
+
+
+@router.post("/desk/daily/channel", status_code=202)
+def request_channel(request: Request, body: ChannelReport, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return daily.request_channel(tx, actor, body)

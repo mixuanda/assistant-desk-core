@@ -533,6 +533,9 @@ def recover(tx, actor, task_id, body: Recover):
         task["status"] in {"interrupted", "timed_out", "failed", "cancelled", "changes_requested"},
         "Task is not recoverable",
     )
+    from .followup import before_recovery
+
+    before_recovery(tx, actor, task)
     if task["status"] in {"interrupted", "timed_out"}:
         require(body.confirmed_stopped, "Confirm that the old executor has stopped before retrying")
     agent = tx.get("agents", actor.project, task["agent_id"])

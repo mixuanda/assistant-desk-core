@@ -1,3 +1,4 @@
+import { Followups, ReleaseDecisions } from "./Followups";
 import { DeskTask } from "./Workboard";
 import { Planning, planRequest } from "./Planning";
 import { useState } from "react";
@@ -807,7 +808,6 @@ export function TaskDetail({ id }: { id: string }) {
               ))}
             </div>
           </Panel>
-          <DeskTask task={t} />
           {t.result && (
             <Panel title="Result">
               <div className="padded stack">
@@ -830,6 +830,10 @@ export function TaskDetail({ id }: { id: string }) {
               </div>
             </Panel>
           )}
+          <DeskTask task={t} />
+          {t.ownership === "local" && <Followups task={t} />}
+          {t.ownership === "local" && <ReleaseDecisions task={t} />}
+
           {t.review_level && t.review_level !== "none" && (
             <Panel
               title="Delivery review"

@@ -1,3 +1,5 @@
+import { Daily, sections } from "./Daily";
+import { Followups } from "./Followups";
 import { useState } from "react";
 import {
   Star,
@@ -16,6 +18,7 @@ import {
   age,
   Badge,
   Empty,
+  Confirm,
   ErrorLine,
   Form,
   fullTime,
@@ -43,6 +46,28 @@ type Evidence = Task & {
   link?: string;
   progress?: string;
   last_log_at?: number;
+  day_runs?: {
+    id: string;
+    attempt: number;
+    status: string;
+    started_at?: number;
+    ended_at?: number;
+  }[];
+  open_blocker?: {
+    id: string;
+    status: string;
+    lead_id: string;
+    resolver: string;
+  };
+  receipt?: {
+    event_id?: string;
+    action_id?: string;
+    kind: string;
+    state: string;
+    received: boolean;
+    at?: number;
+  };
+  held: boolean;
   running: boolean;
   late: boolean;
   urgent: boolean;
@@ -117,7 +142,7 @@ function Attach({ task: t }: { task: Task }) {
   );
 }
 function Actions({ item: t }: { item: Evidence }) {
-  const { dispatch, manage, p, refresh, notify, show } = useDesk();
+  const { dispatch, manage, p, refresh, notify, show, me } = useDesk();
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   async function watch(value: boolean) {
@@ -154,6 +179,28 @@ function Actions({ item: t }: { item: Evidence }) {
           <Star fill={t.last_seq != null ? "currentColor" : "none"} />
           {t.last_seq == null ? "Watch" : "Unwatch"}
         </button>
+        {t.receipt?.event_id &&
+          t.requester === me.id &&
+          !t.receipt.received && (
+            <button
+              onClick={() =>
+                show(
+                  "Confirm receipt",
+                  <Confirm
+                    path={p + "/events/" + t.receipt?.event_id + "/ack"}
+                    text={
+                      "I have read the result for “" +
+                      t.title +
+                      "” and confirm receipt under my own identity."
+                    }
+                    label="Confirm receipt"
+                  />,
+                )
+              }
+            >
+              Confirm receipt
+            </button>
+          )}
         {!!t.unread && (
           <button disabled={busy} onClick={() => watch(true)}>
             <BookmarkCheck />
@@ -280,7 +327,10 @@ function Details({ item: t }: { item: Evidence }) {
       ))}
       {!!t.changes?.length && (
         <div className="desk-changes">
-          <b>{t.unread} changes since your last check</b>
+          <b>
+            {t.unread} {t.unread === 1 ? "change" : "changes"} since your last
+            check
+          </b>
           {t.changes.map((e) => (
             <div key={e.seq} className="between">
               <span>{titleCase(e.type)}</span>
@@ -329,6 +379,40 @@ function Facts({ t }: { t: Evidence }) {
           <b>{t.eta_at ? fullTime(t.eta_at) : "Not set"}</b>
         </div>
       </div>
+      {t.held && (
+        <div className="notice warn">
+          An internal blocker is holding future claims and recovery.
+        </div>
+      )}
+      {t.open_blocker && (
+        <small>
+          Blocker · {titleCase(t.open_blocker.status)} · Resolver{" "}
+          {t.open_blocker.resolver}
+        </small>
+      )}
+      {t.receipt && (
+        <p className={t.receipt.received ? "notice" : "notice warn"}>
+          {t.receipt.kind === "source" ? "Original reply" : "Requester receipt"}{" "}
+          · {titleCase(t.receipt.state)}
+          {t.receipt.at ? " · " + fullTime(t.receipt.at) : ""}
+        </p>
+      )}
+      {!!t.day_runs?.length && (
+        <div className="desk-changes">
+          <small>Today's attempts · latest 25</small>
+          {t.day_runs.map((r) => (
+            <div className="between" key={r.id}>
+              <span>
+                #{r.attempt} · {short(r.id)} · {titleCase(r.status)}
+              </span>
+              <small>
+                {fullTime(r.started_at)} –{" "}
+                {r.ended_at ? fullTime(r.ended_at) : "Open"}
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
       {t.mismatch && (
         <div className="notice warn">
           Linear and the execution record disagree. Check the original issue
@@ -372,13 +456,14 @@ const metrics = [
   { value: "changes", text: "Changed tasks", icon: BookmarkCheck },
 ];
 
-function Queue() {
+function Queue({ daily = false }: { daily?: boolean }) {
+  const filters = daily ? sections : views;
   const { overview, p } = useDesk();
-  const [view, set] = useState("open");
+  const [view, set] = useState(daily ? "planned" : "open");
   const [history, page] = useState<number[]>([0]);
   const { data, error } = useResource<Board>(
     p +
-      "/desk?view=" +
+      (daily ? "/desk/daily?view=" : "/desk?view=") +
       view +
       "&zone=" +
       encodeURIComponent(zone) +
@@ -392,23 +477,27 @@ function Queue() {
   };
   return (
     <div className="stack">
-      <div className="desk-grid desk-metrics">
-        {metrics.map((m) => (
-          <button
-            key={m.value}
-            aria-pressed={m.value === view}
-            onClick={() => viewOf(m.value)}
-          >
-            <span>
-              <m.icon size={17} />
-              {m.text}
-            </span>
-            <strong>{data ? data.counts[m.value] : "—"}</strong>
-          </button>
-        ))}
-      </div>
+      {daily ? (
+        <Daily data={data} view={view} change={viewOf} />
+      ) : (
+        <div className="desk-grid desk-metrics">
+          {metrics.map((m) => (
+            <button
+              key={m.value}
+              aria-pressed={m.value === view}
+              onClick={() => viewOf(m.value)}
+            >
+              <span>
+                <m.icon size={17} />
+                {m.text}
+              </span>
+              <strong>{data ? data.counts[m.value] : "—"}</strong>
+            </button>
+          ))}
+        </div>
+      )}
       <Panel
-        title={views[view]}
+        title={filters[view]}
         aside={
           <label className="desk-select">
             <ListFilter size={16} />
@@ -417,7 +506,7 @@ function Queue() {
               value={view}
               onChange={(e) => viewOf(e.target.value)}
             >
-              {Object.entries(views).map(([k, v]) => (
+              {Object.entries(filters).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
@@ -432,8 +521,9 @@ function Queue() {
           <>
             <div className="desk-caption between">
               <small>
-                {data.counts[view]} tasks · {data.counts.overdue} overdue ·{" "}
-                {data.counts.urgent} urgent across all open work
+                {data.counts[view]} {data.counts[view] === 1 ? "task" : "tasks"}{" "}
+                · {data.counts.overdue} overdue · {data.counts.urgent} urgent
+                across all open work
               </small>
               <small>
                 {fullTime(data.as_of)} · {data.zone}
@@ -519,8 +609,20 @@ export function Workboard() {
         title="Workbench"
         detail="Follow active work, check the evidence and plan the next handoff."
       />
-      <Tabs items={["Work queue", "Capacity"]} active={tab} change={change} />
-      {tab === "Capacity" ? <Capacity /> : <Queue />}
+      <div className="desk-tabs">
+        <Tabs
+          items={["Work queue", "Follow-ups", "Daily", "Capacity"]}
+          active={tab}
+          change={change}
+        />
+      </div>
+      {tab === "Follow-ups" ? (
+        <Followups />
+      ) : tab === "Capacity" ? (
+        <Capacity />
+      ) : (
+        <Queue key={tab} daily={tab === "Daily"} />
+      )}
     </>
   );
 }

@@ -284,6 +284,7 @@ export type Connection = Item & {
   auth: string;
   config: {
     operations?: string[];
+    channel?: string;
     route_agent?: string;
     author_agent?: string;
     issue_reviewer?: string;

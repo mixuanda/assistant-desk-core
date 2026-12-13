@@ -59,9 +59,12 @@ def claim(tx: Tx, actor: Actor, lease: int):
         args.append(actor.id)
         if tx.one("SELECT 1 FROM runs WHERE actor=? AND ended_at IS NULL", actor.id):
             return None
+    from .followup import HOLD
+
     task = tx.one(
         "SELECT t.* FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.project_id=? "
         "AND t.status='queued' AND t.ownership='local' AND a.enabled=1 AND "
+        f"NOT EXISTS(SELECT 1 FROM followups WHERE task_id=t.id AND {HOLD}) AND "
         "(a.connection_id IS NULL OR EXISTS (SELECT 1 FROM connections c WHERE c.id=a.connection_id "
         "AND c.status='connected')) AND "
         "EXISTS (SELECT 1 FROM json_each(a.permissions) WHERE value='execute') AND "

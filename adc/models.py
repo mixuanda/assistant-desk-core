@@ -353,3 +353,39 @@ class CapabilityRecord(Model):
 class WorkerProfile(Model):
     capacity: int = Field(ge=1, le=32)
     labels: Names
+
+
+class Followup(Model):
+    kind: Literal["internal", "owner_action", "owner_review"]
+    lead_id: Identifier | None = None
+    revision: Identifier | None = None
+    reason: Note
+    impact: Note
+    attempted: Note
+    resolver: Name
+    entry: Note
+    clear_when: Note
+
+
+class FollowupStep(Model):
+    step: Literal["evidence", "verify", "close", "withdraw"]
+    version: int = Field(ge=1)
+    note: Note
+    observation: Identifier | None = None
+    owner_override: bool = False
+
+
+class ReleaseDecision(Model):
+    purpose: Literal["merge", "publish", "send"]
+    target: Note
+    revision: Identifier
+    decision: Literal["allow", "deny", "revoke"]
+    note: Note
+    previous: Identifier | None = None
+
+
+class ChannelReport(Model):
+    connection_id: Identifier
+    zone: str = Field(max_length=120)
+    fingerprint: Identifier
+    previous: Identifier | None = None

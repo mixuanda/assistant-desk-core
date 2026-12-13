@@ -279,6 +279,13 @@ def release(tx, actor, key, evidence):
             ),
             "Resolve writebacks first",
         )
+        require(
+            not tx.one(
+                "SELECT 1 FROM followups WHERE task_id=? AND kind='internal' AND status NOT IN ('closed','withdrawn')",
+                task["id"],
+            ),
+            "Resolve or withdraw internal blockers first",
+        )
     for task in group:
         tx.edit("tasks", task["id"], ownership="released")
         tx.sql(

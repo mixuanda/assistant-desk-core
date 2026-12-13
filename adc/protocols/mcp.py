@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from .. import __version__, drafts, planning, queries, tool_access
+from .. import __version__, drafts, followup, planning, queries, tool_access
 from ..adapters.base import AdapterError
 from ..config import LOOPBACK, valid_origin
 from ..events import acknowledge, feed, record_once, request_payload
@@ -23,11 +23,15 @@ from ..mcp_policy import PERSONAL_SCOPES
 from ..models import (
     Action,
     Decision,
+    Followup,
+    FollowupStep,
     Identifier,
     IssueDraft,
     IssueRef,
     MatchGoal,
     Model,
+    Name,
+    Note,
     Progress,
     Task,
     Workflow,
@@ -48,12 +52,12 @@ class Empty(Model):
 
 class Page(Model):
     limit: int = Field(20, ge=1, le=100)
-    before: int = Field(0, ge=0)
+    before: int = Field(0, ge=0, le=2**63 - 1)
     status: str | None = None
 
 
 class Reviews(Model):
-    before: int = Field(0, ge=0)
+    before: int = Field(0, ge=0, le=2**63 - 1)
     limit: int = Field(30, ge=1, le=100)
 
 
@@ -61,6 +65,21 @@ class Inbox(Model):
     after: int = Field(0, ge=0)
     limit: int = Field(20, ge=1, le=100)
     pending: bool = True
+
+
+class ReportBlocker(Model):
+    request_id: Identifier
+    task_id: Identifier
+    reason: Note
+    impact: Note
+    attempted: Note
+    resolver: Name
+    entry: Note
+    clear_when: Note
+
+
+class BlockerStep(FollowupStep):
+    item_id: Identifier
 
 
 class TaskRef(Model):
@@ -91,7 +110,7 @@ class OperationRef(Model):
 class RunLogs(Model):
     run_id: Identifier
     limit: int = Field(30, ge=1, le=100)
-    before: int = Field(0, ge=0)
+    before: int = Field(0, ge=0, le=2**63 - 1)
 
 
 class Continue(Create):
@@ -133,6 +152,23 @@ TOOLS = {
         "Provide the intended goal, title and optional session_id to compare readable tasks before dispatch.",
         MatchGoal,
         "dispatch",
+    ),
+    "list_blockers": Tool(
+        "Review the blockers assigned to you on your requests. Inspect the current observation before verification.",
+        Reviews,
+        "dispatch",
+    ),
+    "report_blocker": Tool(
+        "Place a hold on future claims for your own request until you verify clearance.",
+        ReportBlocker,
+        "dispatch",
+        False,
+    ),
+    "update_blocker": Tool(
+        "Record evidence, verify against the latest observation, withdraw or close after original receipt. Never retries a task.",
+        BlockerStep,
+        "dispatch",
+        False,
     ),
     "list_tasks": Tool("Page through assigned or requested tasks, newest first.", Page, "read"),
     "get_task": Tool("Read task state, result, run and evidence.", TaskRef, "read"),
@@ -194,7 +230,10 @@ TOOLS = {
 }
 
 
-def available(tx, actor):
+BLOCKER_TOOLS = {"list_blockers", "report_blocker", "update_blocker"}
+
+
+def available(tx, actor, personal):
     grants = set(actor.grants)
     if "execute" in grants and tx.get("agents", actor.project, actor.id)["adapter"] != "external":
         grants.remove("execute")
@@ -204,6 +243,13 @@ def available(tx, actor):
     ):
         tools.pop("propose_linear_issue", None)
         tools.pop("get_linear_draft", None)
+    if personal or (
+        actor.kind != "agent"
+        or "read" not in grants
+        or tx.get("agents", actor.project, actor.id)["role"] != "coordinator"
+    ):
+        for name in BLOCKER_TOOLS:
+            tools.pop(name, None)
     return tools
 
 
@@ -235,6 +281,22 @@ def invoke(tx, actor, name, body, lease):
         )
     if name == "match_goal":
         return planning.matches(tx, actor, body.goal, body.boundary, body.session_id, body.title)
+    if name == "list_blockers":
+        return followup.listing(tx, actor, "internal", before=body.before, limit=body.limit)
+    if name == "report_blocker":
+        model = Followup(
+            kind="internal", lead_id=actor.id, **body.model_dump(exclude={"request_id", "task_id"})
+        )
+        return record_once(
+            tx,
+            actor,
+            body.request_id,
+            name,
+            body.model_dump(),
+            lambda: followup.create(tx, actor, body.task_id, model),
+        )
+    if name == "update_blocker":
+        return followup.change(tx, actor, body.item_id, body)
     if name == "list_tasks":
         return queries.tasks(tx, actor, **body.model_dump())
     if name == "get_task":
@@ -391,13 +453,14 @@ async def rpc(store, raw, message, streams: Streams, headers, pending, *, privat
         elif method == "tools/list":
             result = {
                 "tools": [
-                    describe_tool(name, tool, personal) for name, tool in available(tx, actor).items()
+                    describe_tool(name, tool, personal)
+                    for name, tool in available(tx, actor, personal).items()
                 ]
             }
         elif method == "tools/call":
             name = params.get("name")
-            if not isinstance(name, str) or name not in available(tx, actor):
-                if personal and isinstance(name, str) and name in TOOLS:
+            if not isinstance(name, str) or name not in available(tx, actor, personal):
+                if personal and isinstance(name, str) and name in TOOLS and name not in BLOCKER_TOOLS:
                     missing = TOOLS[name].permission
                     if (
                         missing in PERSONAL_SCOPES

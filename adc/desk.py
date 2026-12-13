@@ -212,6 +212,10 @@ def decorate(tx, row, at):
             row["id"],
             row["last_seq"],
         )
+    from .followup import HOLD, completion
+
+    row["receipt"] = completion(tx, row)
+    row["held"] = bool(tx.one(f"SELECT 1 FROM followups WHERE task_id=? AND {HOLD}", row["id"]))
     row.pop("source_json", None)
     return row
 
@@ -238,10 +242,11 @@ VIEWS = {
 }
 
 
-def board(tx, actor, view, zone, before, limit, task_id=None):
-    require(view in VIEWS, "Unknown workbench view", 422)
+def board(tx, actor, view, zone, before, limit, task_id=None, *, views=None):
+    views = views or VIEWS
+    require(view in views, "Unknown workbench view", 422)
     at = now()
-    day, start, end, _ = timing(None, zone)
+    day, start, end, tomorrow_end = timing(None, zone)
     params = dict(
         pid=actor.project,
         viewer=actor.id,
@@ -250,9 +255,10 @@ def board(tx, actor, view, zone, before, limit, task_id=None):
         at=at,
         start=start,
         end=end,
+        tomorrow_end=tomorrow_end,
         tid=task_id,
     )
-    counts = {**VIEWS, "urgent": URGENT, "overdue": OVERDUE}
+    counts = {**views, "urgent": URGENT, "overdue": OVERDUE}
     summary = tx.db.execute(
         "SELECT "
         + ",".join(f'COUNT(*) FILTER (WHERE {cond}) AS "{name}"' for name, cond in counts.items())
@@ -263,7 +269,7 @@ def board(tx, actor, view, zone, before, limit, task_id=None):
     rows = tx.db.execute(
         f"""SELECT t.rowid AS cursor,t.id,t.project_id,t.title,t.status,t.priority,
           t.created_at,t.updated_at,t.due_at,t.eta_at,t.estimate,t.goal,t.scope,t.plan_version,
-          t.current_run,t.agent_id,t.worker_id,t.model,t.session_id,t.source_json,t.reason,
+          t.current_run,t.agent_id,t.worker_id,t.model,t.session_id,t.source_json,t.reason,t.requester,t.writeback,
           t.review_level,r.status AS run_state,r.attempt,r.dispatched_at,r.accepted_at,
           r.started_at,r.ended_at,r.lease_until,r.deadline,r.usage,s.link,
           (s.external_id IS NOT NULL OR s.checkpoint IS NOT NULL) AS bound_session,
@@ -272,7 +278,7 @@ def board(tx, actor, view, zone, before, limit, task_id=None):
           w.last_seq,w.watched_at,w.seen_at,
           COALESCE((SELECT MAX(seq) FROM events e WHERE e.task_id=t.id),0) AS latest_seq,
           (SELECT COUNT(*) FROM events e WHERE e.task_id=t.id AND e.seq>w.last_seq) AS unread
-          {BASE} AND ({VIEWS[view]}) AND (:before=0 OR t.rowid<:before)
+          {BASE} AND ({views[view]}) AND (:before=0 OR t.rowid<:before)
           AND (:tid IS NULL OR t.id=:tid) ORDER BY t.rowid DESC LIMIT :limit""",
         params,
     ).fetchall()

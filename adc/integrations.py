@@ -521,13 +521,18 @@ async def execute_one(store):
         read_only = read_action(tx, action)
         conn = tx.get("connections", action["project_id"], action["connection_id"])
         allowed = allows_operation_source(conn, delegated=bool(action["grant_id"]))
-        if action["operation"] == "issue.create" and not drafts.may_send(tx, action):
+        from .daily import valid_channel
+
+        issue_blocked = action["operation"] == "issue.create" and not drafts.may_send(tx, action)
+        if issue_blocked or not valid_channel(tx, conn, action):
             tx.edit(
                 "actions",
                 action["id"],
                 status="cancelled",
                 updated_at=now(),
-                error="Issue authorization changed. Nothing sent.",
+                error="Issue authorization changed. Nothing sent."
+                if issue_blocked
+                else "Report destination changed. Nothing sent.",
             )
             emit(
                 tx,

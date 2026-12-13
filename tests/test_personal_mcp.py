@@ -236,6 +236,7 @@ def test_callback_selects_only_matching_personal_coordinator(personal, provider)
     tools = c.post(PUBLIC, json=LIST, headers=headers).json()["result"]["tools"]
     visible = {t["name"] for t in tools}
     assert {"submit_task", "list_agents", "ack_event", "get_task"} <= visible
+    assert visible.isdisjoint({"report_blocker", "update_blocker", "list_blockers"})
     assert not visible.intersection(
         {"claim_task", "report_run", "decide_approval", "list_integrations", "request_operation"}
     )
