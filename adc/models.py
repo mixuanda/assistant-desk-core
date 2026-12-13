@@ -95,6 +95,8 @@ class Resources(Model):
     free_disk_bytes: int | None = Field(None, ge=0, le=2**63 - 1)
     memory_bytes: int | None = Field(None, ge=0, le=2**63 - 1)
     local_model: Name | None = None
+    cli_login: dict[Literal["codex", "claude-code", "agy"], bool] | None = None
+    cli_checked_at: int | None = Field(None, ge=0, le=2**53 - 1)
     version: Name
 
 

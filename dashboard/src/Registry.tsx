@@ -101,7 +101,12 @@ export function AgentForm({ local = false }: { local?: boolean }) {
       (adapter === "text" ||
         (adapter === "model-api") === (w.kind === "managed")),
   );
-  const selectedWorker = workers.find((w) => w.id === node) || workers[0];
+  const selectedWorker =
+    workers.find((w) => w.id === node) ||
+    workers.find(
+      (w) => w.availability === "online" && w.adapters.includes(adapter),
+    ) ||
+    workers[0];
   const linked =
     connections?.filter(
       (c) =>
@@ -243,6 +248,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
               {workers.map((w) => (
                 <option value={w.id} key={w.id}>
                   {w.name} · {w.kind}
+                  {w.adapters.includes(adapter) ? " · " + adapter : ""}
                 </option>
               ))}
             </select>
@@ -254,6 +260,17 @@ export function AgentForm({ local = false }: { local?: boolean }) {
           Configure a compatible worker first <ChevronRight />
         </a>
       )}
+      {selectedWorker &&
+        ["codex", "agy", "claude-code", "gemini-cli"].includes(adapter) &&
+        !selectedWorker.adapters.includes(adapter) && (
+          <div className="notice">
+            {selectedWorker.resources.cli_login?.[adapter] === false
+              ? "The provider login check failed. Sign in on the dedicated worker and check its next heartbeat."
+              : "This worker has not advertised " +
+                adapter +
+                ". Tasks will wait until the matching adapter is available."}
+          </div>
+        )}
       {adapter === "model-api" && (
         <label>
           Verified API connection
@@ -874,6 +891,7 @@ export function WorkerForm({ managed = false }: { managed?: boolean }) {
 }
 function Pair({ code }: { code: string }) {
   const { me } = useDesk();
+  const [adapter, setAdapter] = useState("codex");
   return (
     <div className="stack">
       <p>
@@ -889,6 +907,43 @@ function Pair({ code }: { code: string }) {
         }
       />
       <CopyText text='adc worker --file "$HOME/.config/adc/node.json" --directory "$HOME/adc-work" --adapters text' />
+      <details>
+        <summary>Connect a signed-in AI CLI</summary>
+        <div className="stack">
+          <label>
+            CLI on this worker
+            <select
+              value={adapter}
+              onChange={(e) => setAdapter(e.target.value)}
+            >
+              <option value="codex">Codex CLI</option>
+              <option value="claude-code">Claude Code</option>
+              <option value="agy">Antigravity CLI · Google AI</option>
+              <option value="gemini-cli">Gemini CLI · Code Assist</option>
+            </select>
+          </label>
+          <p>
+            Use a dedicated OS account and empty work directory. Sign in through
+            the provider's CLI first. The optional live check sends two short
+            prompts and uses provider quota.
+          </p>
+          <CopyText
+            text={
+              "adc check-cli " +
+              adapter +
+              ' --directory "$HOME/adc-work" --live'
+            }
+          />
+          <p>Launch one worker process with that adapter.</p>
+          <CopyText
+            text={
+              'adc worker --file "$HOME/.config/adc/node.json" --directory "$HOME/adc-work" --adapters ' +
+              adapter +
+              (adapter === "gemini-cli" ? "" : " --check-login")
+            }
+          />
+        </div>
+      </details>
       <details>
         <summary>Run a local model server on this worker</summary>
         <p>
@@ -952,6 +1007,17 @@ function WorkerData({ worker }: { worker: Worker }) {
           Memory: sizes(w.resources.memory_bytes),
           "Free storage": sizes(w.resources.free_disk_bytes),
           Adapters: w.adapters.join(", ") || "None reported",
+          ...(w.resources.cli_login
+            ? {
+                "CLI sign-in": Object.entries(w.resources.cli_login)
+                  .map(
+                    ([name, ok]) =>
+                      name + (ok ? " · signed in" : " · check failed"),
+                  )
+                  .join(", "),
+                "Login checked": fullTime(w.resources.cli_checked_at),
+              }
+            : {}),
           ...(w.resources.local_model
             ? {
                 "Local model": w.resources.local_model,

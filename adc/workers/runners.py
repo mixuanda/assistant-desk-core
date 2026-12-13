@@ -1,9 +1,11 @@
 """Worker-side execution. Only an operator can enable a local executable."""
 
 import asyncio
+import contextlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 from collections import Counter
@@ -37,7 +39,7 @@ def prompt_for(job):
             ],
             ensure_ascii=False,
         )
-    if len(text) > 131072:
+    if len(text.encode()) > 131072:
         raise RunError("Combined input exceeds 128 KiB. Reduce the previous stage output.")
     return text
 
@@ -110,12 +112,18 @@ async def analyze(job, progress):
     )
 
 
-COMMANDS = {"codex": "codex", "claude-code": "claude", "gemini-cli": "gemini"}
+COMMANDS = {"codex": "codex", "claude-code": "claude", "gemini-cli": "gemini", "agy": "agy"}
+LOGIN_COMMANDS = {
+    "codex": ["codex", "login", "status"],
+    "claude-code": ["claude", "auth", "status"],
+    "agy": ["agy", "login", "--status"],
+}
+ARGUMENT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.:/_-]{0,159}")
 
 
 def command(adapter, session, model):
     for item in (session, model):
-        if item and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.:/_-]{0,159}", item):
+        if item and (not isinstance(item, str) or not ARGUMENT.fullmatch(item)):
             raise RunError("Invalid model or session argument.")
     if adapter == "codex":
         argv = ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--json"]
@@ -125,7 +133,29 @@ def command(adapter, session, model):
             argv += ["resume", session]
         return [*argv, "-"]
     if adapter == "claude-code":
-        argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", ""]
+        argv = [
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+        ]
+    elif adapter == "agy":
+        argv = [
+            "agy",
+            "--mode",
+            "plan",
+            "--sandbox",
+            "--disable-slash-commands",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+        ]
     elif adapter == "gemini-cli":
         argv = [
             "gemini",
@@ -139,14 +169,18 @@ def command(adapter, session, model):
     else:
         raise RunError("Unsupported local adapter.")
     if session:
-        argv += ["--resume", session]
+        argv += ["--conversation" if adapter == "agy" else "--resume", session]
     if model:
         argv += ["--model", model]
     return argv
 
 
+def event_type(adapter, item):
+    return item.get("event" if adapter == "agy" else "type")
+
+
 def parse_item(adapter, item):
-    kind = item.get("type")
+    kind = event_type(adapter, item)
     ref = item.get("thread_id") if adapter == "codex" else item.get("session_id")
     message, usage = None, None
     if adapter == "codex":
@@ -155,6 +189,17 @@ def parse_item(adapter, item):
             message = detail.get("text")
         if kind == "turn.completed":
             usage = item.get("usage")
+    elif adapter == "agy":
+        # Only the final result is deliverable. Discard step and reasoning deltas.
+        ref = item.get("conversation_id") if kind == "init" else None
+        if kind == "result":
+            final = item.get("result")
+            if not isinstance(final, dict) or final.get("status") != "SUCCESS":
+                raise RunError("Antigravity did not finish successfully. Check the node.")
+            ref = final.get("conversation_id")
+            if not ref:
+                raise RunError("Antigravity returned no conversation ID in its result.")
+            message, usage = final.get("response"), final.get("usage")
     elif adapter == "claude-code" and kind == "result":
         if item.get("is_error"):
             raise RunError("The CLI reported a failed result. Inspect the node.")
@@ -166,9 +211,15 @@ def parse_item(adapter, item):
         if kind == "message" and item.get("role") == "assistant":
             message = item.get("content")
         if kind == "result":
-            if item.get("status") == "error":
+            if item.get("status") != "success":
                 raise RunError("The CLI reported a failed result. Inspect the node.")
             usage = item.get("stats")
+    if message is not None and not isinstance(message, str):
+        raise RunError("The CLI returned a non-text result.")
+    if ref is not None and (
+        not isinstance(ref, str) or not ARGUMENT.fullmatch(ref) or redact(ref) != ref
+    ):
+        raise RunError("Invalid CLI session reference.")
     if usage:
         usage = {k: v for k, v in usage.items() if k in {"input_tokens", "output_tokens", "cost_usd"}}
     return ref, message, usage
@@ -183,11 +234,21 @@ def enabled(names):
     return list(dict.fromkeys(names))
 
 
-async def cli(job, progress, directory: Path):
-    adapter = job["adapter"]
-    previous = job["session"]["external_id"]
-    argv = command(adapter, previous, job["task"]["model"])
-    text = prompt_for(job)
+async def stop_process(proc):
+    """Stop the whole CLI group on cancellation, a lost lease or an invalid event."""
+    if proc.returncode is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        await asyncio.wait_for(proc.communicate(), 5)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        await proc.communicate()
+
+
+def cli_environment():
     # Preserve only the node user's own CLI login and system locations.
     env = {
         k: os.environ[k]
@@ -204,25 +265,68 @@ async def cli(job, progress, directory: Path):
         )
         if k in os.environ
     }
+    env.update(NO_BROWSER="true", DISABLE_AUTOUPDATER="1")
+    return env
+
+
+async def login_status(adapter, directory):
+    """Use only the exit code of an installed provider's status command."""
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *LOGIN_COMMANDS[adapter],
+            cwd=directory,
+            env=cli_environment(),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        async with asyncio.timeout(10):
+            return await proc.wait() == 0
+    except (OSError, TimeoutError):
+        return False
+    finally:
+        if proc:
+            await stop_process(proc)
+
+
+async def cli(job, progress, directory: Path):
+    adapter = job["adapter"]
+    previous = job["session"]["external_id"]
+    argv = command(adapter, previous, job["task"]["model"])
+    text = prompt_for(job)
+    if adapter == "agy":
+        text = json.dumps({"event": "user", "message": {"content": text}}, ensure_ascii=False) + "\n"
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=directory,
-        env=env,
+        env=cli_environment(),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         start_new_session=True,
         limit=2**20,
     )
-    result = ""
-    usage = None
-    ref = None
-    final = False
+    result, usage, ref, final = "", None, None, False
+
+    async def send_prompt():
+        try:
+            proc.stdin.write(text.encode())
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+        finally:
+            proc.stdin.close()
+        return True
+
+    sender = asyncio.create_task(send_prompt())
+    size = 0
     try:
-        proc.stdin.write(text.encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
         async for raw in proc.stdout:
+            size += len(raw)
+            if size > 16 * 1024**2:
+                raise RunError("CLI event stream exceeded 16 MiB. Narrow the task.")
             try:
                 item = json.loads(raw)
             except (ValueError, UnicodeDecodeError):
@@ -230,9 +334,12 @@ async def cli(job, progress, directory: Path):
             if not isinstance(item, dict):
                 continue
             session, message, stats = parse_item(adapter, item)
-            if item.get("type") in ("error", "turn.failed"):
+            kind = event_type(adapter, item)
+            if kind in ("error", "turn.failed"):
                 raise RunError("The CLI reported an unsuccessful turn. Inspect the node.")
-            if item.get("type") == ("turn.completed" if adapter == "codex" else "result"):
+            if final and (message or kind in ("turn.completed", "result")):
+                raise RunError("The CLI returned multiple results for one turn.")
+            if kind == ("turn.completed" if adapter == "codex" else "result"):
                 final = True
             if session and session != ref:
                 if ref or previous and previous != session:
@@ -240,28 +347,69 @@ async def cli(job, progress, directory: Path):
                 ref = session
                 await progress("checkpoint", external_session=ref)
             if message:
-                result = (result + message if adapter == "gemini-cli" else message)[-65536:]
+                result = result + message if adapter == "gemini-cli" else message
+                if len(result) > 65536:
+                    raise RunError("CLI answer exceeds the 65,536 character limit. Narrow the task.")
             usage = stats or usage
         exit_code = await proc.wait()
+        sent = await sender
+    except (ValueError, AttributeError, TypeError, RecursionError) as exc:
+        raise RunError("Malformed or oversized CLI event. Check the installed version.") from exc
     finally:
-        if proc.returncode is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-                await asyncio.wait_for(proc.wait(), 5)
-            except TimeoutError:
-                os.killpg(proc.pid, signal.SIGKILL)
-                await proc.wait()
-            except ProcessLookupError:
-                pass
-    if previous and ref != previous:
-        raise RunError("The CLI returned no evidence of the requested session.")
-    if exit_code or not final or not result.strip():
+        sender.cancel()
+        await asyncio.gather(sender, return_exceptions=True)
+        await stop_process(proc)
+    if adapter == "gemini-cli" and exit_code == 41:
+        raise RunError(
+            "Gemini CLI authentication failed. Check Code Assist eligibility. "
+            "For individual Google AI plans, register a separate Antigravity CLI worker."
+        )
+    if exit_code or not sent or not final or not result.strip():
         raise RunError(
             f"CLI exited with status {exit_code} or returned no final answer. Check its login and version."
         )
+    if not ref or previous and ref != previous:
+        raise RunError("The CLI returned no evidence of the requested session.")
     return Result(
         result,
         external_session=ref,
         usage=usage,
         evidence=[f"{adapter} exit 0", "sha256:" + digest(result)],
     )
+
+
+async def live_check(adapter, directory):
+    """Two explicit, minimal CLI calls. Return evidence without model text or IDs."""
+    enabled([adapter])
+    directory = directory.resolve(strict=True)
+    if not directory.is_dir():
+        raise RunError("Select an existing work directory")
+    sample = "MAPLE-" + secrets.token_hex(6).upper()
+    previous = None
+
+    async def ignore(*args, **kwargs):
+        return None
+
+    for turn, prompt in enumerate(
+        (
+            "No tools, files or network. Remember this sample for one follow-up. Reply only with "
+            + sample,
+            "No tools, files or network. Reply only with the exact sample from my previous message.",
+        ),
+        1,
+    ):
+        job = {
+            "adapter": adapter,
+            "session": {"external_id": previous},
+            "task": {"model": None, "prompt": prompt},
+            "inputs": [],
+        }
+        try:
+            async with asyncio.timeout(120):
+                answer = await cli(job, ignore, directory)
+        except TimeoutError:
+            raise RunError(f"CLI check timed out on turn {turn}. Inspect the node.") from None
+        if not secrets.compare_digest(answer.message.strip().encode(), sample.encode()):
+            raise RunError(f"Turn {turn} did not return the expected sample. Inspect the node.")
+        previous = answer.external_session
+    return {"adapter": adapter, "turns": 2, "session_matched": True, "recall": True}

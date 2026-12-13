@@ -5,6 +5,7 @@ import asyncio
 import getpass
 import json
 import os
+import signal
 import sqlite3
 import sys
 from pathlib import Path
@@ -27,7 +28,8 @@ from .protocols.mcp import stdio
 from .registry import register_agent, register_worker
 from .security import json_text, require
 from .workers.local_model import LocalModel
-from .workers.node import Remote, RunError, enroll, poll
+from .workers.node import Remote, enroll, poll
+from .workers.runners import COMMANDS, RunError, live_check
 
 
 def arguments():
@@ -43,6 +45,14 @@ def arguments():
     init.add_argument("--password-file", type=Path)
     commands.add_parser("projects")
     commands.add_parser("doctor")
+    check = commands.add_parser(
+        "check-cli", help="Run a live two-turn provider check in an isolated workspace"
+    )
+    check.add_argument("adapter", choices=sorted(COMMANDS))
+    check.add_argument("--directory", type=Path, required=True)
+    check.add_argument(
+        "--live", action="store_true", required=True, help="Send two test prompts using provider quota"
+    )
     network = commands.add_parser(
         "network", help="Inspect configured routes without opening the database"
     )
@@ -76,9 +86,16 @@ def arguments():
     pair.add_argument("--file", required=True, type=Path)
     pair.add_argument("--code-file", type=Path)
     worker = commands.add_parser("worker", help="Poll outbound for approved work")
-    worker.add_argument("--file", required=True, type=Path)
+    worker.add_argument(
+        "--file", required=True, type=Path, help="Private node file, or - for service stdin"
+    )
     worker.add_argument("--directory", type=Path, required=True)
     worker.add_argument("--adapters", nargs="+", default=["text"])
+    worker.add_argument(
+        "--check-login",
+        action="store_true",
+        help="Withhold codex, claude-code or agy work when the provider status command fails",
+    )
     worker.add_argument("--local-model", help="Exact model ID for the local-model adapter")
     worker.add_argument("--local-port", type=int, help="Loopback model server port, default 11434")
     worker.add_argument("--local-key-file", type=Path, help="Optional private model-server credential")
@@ -189,8 +206,24 @@ def migrate(tx, args):
     return {"output": str(args.output), "owner": record["owner"]}
 
 
+async def worker_service(node):
+    loop = asyncio.get_running_loop()
+    task = asyncio.create_task(poll(node))
+    if os.name == "posix":
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    try:
+        await task
+    except asyncio.CancelledError:
+        return
+    finally:
+        if os.name == "posix":
+            loop.remove_signal_handler(signal.SIGTERM)
+
+
 def run(args):
     cmd = args.cmd
+    if cmd == "check-cli":
+        return asyncio.run(live_check(args.adapter, args.directory))
     if cmd == "mcp":
         return stdio(args.origin)
     if cmd == "pair":
@@ -206,7 +239,11 @@ def run(args):
             )
         elif any(v is not None for v in (args.local_model, args.local_port, args.local_key_file)):
             raise RunError("Enable --adapters local-model for model server options.")
-        return asyncio.run(poll(Remote(args.file, args.directory, args.adapters, model)))
+        return asyncio.run(
+            worker_service(
+                Remote(args.file, args.directory, args.adapters, model, check_login=args.check_login)
+            )
+        )
     if cmd == "restore":
         maintenance.restore(args.snapshot, args.key, args.to)
         return {"status": "fenced", "home": str(args.to)}

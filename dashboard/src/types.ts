@@ -54,6 +54,8 @@ export type Worker = Item & {
     free_disk_bytes?: number;
     memory_bytes?: number;
     local_model?: string;
+    cli_login?: Record<string, boolean> | null;
+    cli_checked_at?: number;
   };
   adapters: string[];
   heartbeat?: number;

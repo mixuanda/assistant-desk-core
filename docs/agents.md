@@ -4,7 +4,7 @@ A name in the catalog identifies a client and a target interface. Registration d
 
 ## External MCP or REST clients
 
-Use this procedure separately for each row below. For Codex CLI, Claude Code and Gemini CLI, the registration form has a **Connection method** field. Select **External client · MCP / REST** when the existing client will call ADC. Select **Paired worker · CLI execution** when ADC will assign work to the executable on a node. Give the two roles different ADC identities even if their provider account label matches.
+Use this procedure separately for each row below. For Codex CLI, Claude Code, Antigravity CLI and Gemini CLI, the registration form has a **Connection method** field. Select **External client · MCP / REST** when the existing client will call ADC. Select **Paired worker · CLI execution** when ADC will assign work to the executable on a node. Give the two roles different ADC identities even if their provider account label matches.
 
 1. Verify that the exact account, region, workspace and client version expose the needed connector or agent interface. Check applicable organization policies. Record missing capabilities as unknown or unavailable. Do not substitute browser automation for a missing API.
 2. Choose **Agents → Register agent**, select the matching provider, role and boundary, and add a local alias. Start with `read inbox`. Add `dispatch` for a coordinator or `execute` for an authorized executor. Issue a distinct scoped credential or use [MCP OAuth](mcp.md).
@@ -27,8 +27,8 @@ Use this procedure separately for each row below. For Codex CLI, Claude Code and
 | Claude Code | Pair an isolated [Claude Code worker](workers.md) or configure MCP for a separate coordinating client. | Verify actual subprocess output and the resumed session. Avoid using a Claude web credential. |
 | Cowork | Use the installed client's approved connector path with its own grants. | Verify permitted directories and tools separately. Keep the client disabled if the interface is absent. |
 | Gemini | Select the actual Google account and an approved client interface. | Test the Gemini client separately from Google Workspace OAuth and Gemini API billing. |
-| Gemini CLI | Use [Gemini CLI worker instructions](workers.md) for a signed-in node. | Check stream format and supported session IDs before enabling recurring work. |
-| Antigravity | Register its own external identity for documented MCP support in the installed client, or use a compatible custom worker. | Do not assume Gemini CLI flags, login context or wake-up support. |
+| Gemini CLI | Use [Gemini CLI worker instructions](workers.md) for eligible Code Assist accounts. | Check stream format and supported session IDs before enabling recurring work. |
+| Antigravity CLI | For an eligible Google AI account use a dedicated [agy worker](workers.md#cli-clients) or its own MCP identity. | Check sign-in and run two text turns on one conversation. Keep the identity independent of Gemini CLI and Google Workspace. |
 | Gemini Agent | Confirm organization rollout and supported tools, then bind a separate external identity. | Verify per-agent grants and inbound delivery. Fall back to manual handling if closed. |
 | Minis | Enable only if the individual client provides a supported connector. | No inferred API, cloud launch or subscription entitlement. Record unavailability explicitly. |
 | Workspace Agent | Obtain admin approval and use the organization boundary. Configure [Google Workspace](integrations/google.md) separately for documents and mail. | Check actual tool readback. Workspace OAuth alone does not prove agent execution. |

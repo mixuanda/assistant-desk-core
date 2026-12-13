@@ -7,6 +7,7 @@ import logging
 import os
 import platform
 import shutil
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from ..identity import NODE_GRANTS, Actor
 from ..models import Progress
 from ..security import json_text, now, uid
 from .local_model import LocalModel
-from .runners import RunError, analyze, cli, enabled
+from .runners import COMMANDS, LOGIN_COMMANDS, RunError, analyze, cli, enabled, login_status
 
 log = logging.getLogger("adc.worker")
 
@@ -67,15 +68,42 @@ def enroll(origin, code, path):
 
 
 class Remote:
-    def __init__(self, path: Path, directory: Path, adapters, model: LocalModel | None = None):
-        if path.stat().st_mode & 0o077:
-            raise ValueError("Worker credentials must be private (0600)")
-        data = json.loads(path.read_text())
+    def __init__(
+        self,
+        path: Path,
+        directory: Path,
+        adapters,
+        model: LocalModel | None = None,
+        *,
+        check_login=False,
+    ):
+        if path == Path("-"):
+            # systemd can open a root-only file before dropping privileges.
+            if sys.stdin.isatty():
+                raise ValueError(
+                    "Supply a worker credential file through a closed pipe or service manager"
+                )
+            with sys.stdin.buffer as channel:
+                raw = channel.read(16385)
+        else:
+            if path.stat().st_mode & 0o077:
+                raise ValueError("Worker credentials must be private (0600)")
+            with path.open("rb") as channel:
+                raw = channel.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("Worker credentials are too large")
+        data = json.loads(raw)
         self.directory = directory.resolve(strict=True)
         self.adapters = enabled(adapters)
+        self.login = {a: False for a in self.adapters if a in COMMANDS and check_login}
+        if check_login and (not self.login or self.login.keys() - LOGIN_COMMANDS.keys()):
+            raise RunError("Login status commands are available for codex, claude-code and agy.")
+        self.checked_at = 0
         self.model = model
         if ("local-model" in self.adapters) != bool(self.model):
             raise RunError("Pin a model when enabling local-model.")
+        if not self.directory.is_dir():
+            raise ValueError("Select an existing work directory")
         self.client = httpx.AsyncClient(
             base_url=f"{valid_origin(data['origin'])}/api/v1/projects/{data['project_id']}/",
             headers={**access_headers(), "Authorization": "Bearer " + data["token"]},
@@ -96,6 +124,14 @@ class Remote:
     async def heartbeat(self, running):
         details = resources(self.directory)
         available = list(self.adapters)
+        if self.login:
+            # Avoid delaying lease renewal while any turn is running.
+            if not running and now() >= self.checked_at + 300:
+                statuses = await asyncio.gather(*(login_status(a, self.directory) for a in self.login))
+                self.login = dict(zip(self.login, statuses, strict=True))
+                self.checked_at = now()
+            available = [a for a in available if self.login.get(a, True)]
+            details.update(cli_login=self.login, cli_checked_at=self.checked_at)
         if self.model:
             details["local_model"] = self.model.model
             if not await self.model.available():
@@ -112,7 +148,7 @@ class Remote:
         return await self.send(f"runs/{key}/events", body.model_dump(exclude_none=True))
 
     async def execute(self, job, progress):
-        if job["adapter"] not in self.adapters:
+        if job["adapter"] not in self.adapters or not self.login.get(job["adapter"], True):
             raise RunError("This adapter is not enabled by the node operator.")
         if job["adapter"] == "text":
             return await analyze(job, progress)

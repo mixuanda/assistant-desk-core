@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.0b1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.1.0b2. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -40,16 +40,16 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | ChatGPT personal / Pro | Account-authorized remote MCP if available | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
 | Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
-| Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Worker poll, thread ID and resume |
+| Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Paired worker, approvals, readback and thread resume verified |
 | Codex Cloud | Official connector or authorized task host if available | Unknown | Check cloud-specific events and execution ownership |
 | Business Workspace Agent | Organization-authorized MCP where available | Unknown | Verify workspace policy and per-agent inbox |
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
 | Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
-| Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | CLI result and resumed session |
+| Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | Paired worker, approvals, readback and session resume verified |
 | Cowork | Supported client connector where available | Unknown | Client-side tool confirmation and return path |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
 | Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
-| Antigravity | External connector or compatible worker | Unknown | Its own grants and event handling |
+| Antigravity CLI | Experimental `agy` worker or separate external identity | Signed-in CLI 1.5.30 on Linux ARM64. Structured stdin, two approved turns, matching conversation ID, correct recall and reported token counts. | Worker poll verified. Client-native wake-up untested. |
 | Gemini Agent | Authorized external interface when offered | Unknown | Verify its own wake-up semantics |
 | Minis | Authorized external interface when offered | Unknown | Verify availability first |
 | Workspace Agent | Organization-approved connector | Unknown | Agent permissions and events separate from office access |

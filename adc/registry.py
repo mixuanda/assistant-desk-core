@@ -156,7 +156,10 @@ def list_agents(tx, pid, lease):
             state = "disabled"
         elif worker:
             state = worker["availability"]
-            if (
+            login = worker["resources"].get("cli_login") or {}
+            if state == "online" and login.get(a["adapter"]) is False:
+                state = "disconnected"
+            elif (
                 state == "online"
                 and a["adapter"] == "local-model"
                 and (

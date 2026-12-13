@@ -9,7 +9,7 @@ def entry(
         "adapter": adapter,
         "status": status,
         "note": note,
-        "external_client": adapter in {"external", "codex", "claude-code", "gemini-cli"},
+        "external_client": adapter in {"external", "codex", "claude-code", "gemini-cli", "agy"},
     }
 
 
@@ -41,11 +41,21 @@ AGENTS = {
     ),
     "cowork": entry("Cowork"),
     "gemini": entry("Gemini"),
-    "agy": entry("Antigravity"),
+    "agy": entry(
+        "Antigravity CLI",
+        "agy",
+        "experimental",
+        "Use agy on a dedicated node for eligible Google AI accounts. Separate from Gemini CLI and Workspace.",
+    ),
     "gemini-agent": entry("Gemini Agent"),
     "minis": entry("Minis"),
     "workspace-agent": entry("Workspace Agent"),
-    "gemini-cli": entry("Gemini CLI", "gemini-cli", "experimental", "Use a trusted Gemini CLI node."),
+    "gemini-cli": entry(
+        "Gemini CLI",
+        "gemini-cli",
+        "experimental",
+        "For eligible Code Assist organizations. For personal Google AI plans, choose Antigravity CLI.",
+    ),
     "openai": entry(
         "OpenAI API", "model-api", "experimental", "Billed API. Requires a separate API key."
     ),

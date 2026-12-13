@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.2 · 2026-12-13
+
+- Added an independent Antigravity CLI worker for eligible Google AI accounts. Existing external Antigravity identities remain external.
+- Added optional sign-in checks, service-manager credential input and a two-turn `adc check-cli` command. Tightened final result, session, size and cancellation handling.
+- Verified paired Codex, Claude Code and Antigravity CLI execution on Linux ARM64. Each completed two approved synthetic tasks with a matched session, correct recall and usage evidence. See [compatibility](docs/compatibility.md).
+
 ## 0.1.0-beta.1 · 2026-12-13
 
 - Added five network layouts, a dashboard planner, anonymous route checks and the `adc network` command.

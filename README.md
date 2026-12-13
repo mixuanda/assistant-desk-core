@@ -26,7 +26,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 3. Dispatch a short text sample. Inspect the result, input digest, task history and execution receipts.
 4. Choose **Continue** to process another sample with the same session. The turn count and cumulative word count should advance.
 
-The text analyst is an offline reference executor. For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
+The text analyst is an offline reference executor. To use your own Codex CLI, Claude Code or Antigravity profile, pair a [dedicated signed-in worker](docs/workers.md#cli-clients). For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
 [Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
 
