@@ -2,6 +2,12 @@
 
 This branch holds reproducible distribution files. Use [the main branch](https://github.com/mixuanda/assistant-desk-core) for development and [Releases](https://github.com/mixuanda/assistant-desk-core/releases) for notes and links pinned to an exact build.
 
+## 0.7.0
+
+- [Source tag](https://github.com/mixuanda/assistant-desk-core/tree/v0.7.0) at `571b3e48a11588dd50da85f631c5c6f3b4c17b6a`
+- [Download directory](0.7.0) with the source archive, prebuilt wheel, hashed Python requirements, CycloneDX inventory and SHA-256 manifest
+- [Install](https://github.com/mixuanda/assistant-desk-core/blob/v0.7.0/docs/installation.md) · [Verify and rebuild](https://github.com/mixuanda/assistant-desk-core/blob/v0.7.0/CONTRIBUTING.md#build-and-test-a-release) · [Compatibility](https://github.com/mixuanda/assistant-desk-core/blob/v0.7.0/docs/compatibility.md)
+
 ## 0.6.0
 
 - [Source tag](https://github.com/mixuanda/assistant-desk-core/tree/v0.6.0) at `8c76f86452048d56993eb52f332864a172e65c9b`
