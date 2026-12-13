@@ -26,11 +26,13 @@ STATIC = Path(__file__).parent / "static"
 MAX_BODY = 2 * 1024 * 1024
 
 
-async def periodic(store, fn, delay):
+async def periodic(store, fn, delay, faults):
     while True:
         try:
             busy = await fn(store)
+            faults.discard(fn.__name__)
         except Exception as exc:
+            faults.add(fn.__name__)
             log.error("Background service %s needs attention (%s)", fn.__name__, type(exc).__name__)
             busy = False
         await asyncio.sleep(0.05 if busy else delay)
@@ -46,6 +48,8 @@ def create_app(settings: Settings | None = None):
     store = Store(settings)
     with store.tx(write=False) as tx:
         fenced = tx.meta("fenced", False)
+    faults = set()
+    tasks = []
 
     @asynccontextmanager
     async def lifespan(app):
@@ -55,20 +59,21 @@ def create_app(settings: Settings | None = None):
 
     @asynccontextmanager
     async def services():
-        tasks = []
+        tasks.clear()
+        faults.clear()
         if settings.run_background and not fenced:
             mcp_events.apply_policy(store)
-            tasks = [
-                asyncio.create_task(periodic(store, fn, delay))
+            tasks.extend(
+                asyncio.create_task(periodic(store, fn, delay, faults), name=fn.__name__)
                 for fn, delay in (
                     (reconcile_jobs, 2),
                     (delivery.deliver_one, 1),
                     (execute_one, 1),
                     (maintenance.due_backup, 60),
                 )
-            ]
+            )
             if settings.local_worker:
-                tasks.append(asyncio.create_task(supervise(store)))
+                tasks.append(asyncio.create_task(supervise(store), name="managed_workers"))
         try:
             yield
         finally:
@@ -167,6 +172,25 @@ def create_app(settings: Settings | None = None):
             "schema": SCHEMA_VERSION,
             "time": now(),
         }
+
+    @app.get("/readyz")
+    def ready():
+        """Keep service readiness separate from HTTP liveness and provider status."""
+        if fenced:
+            return JSONResponse({"status": "fenced"}, 503)
+        running = not settings.run_background or (bool(tasks) and not any(job.done() for job in tasks))
+        try:
+            with store.tx(write=False) as tx:
+                valid = (
+                    tx.one("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
+                    and tx.meta("key_fingerprint") is not None
+                    and not tx.meta("fenced", False)
+                )
+        except (sqlite3.Error, ValueError):
+            valid = False
+        if not running or faults or not valid:
+            return JSONResponse({"status": "unavailable"}, 503)
+        return {"status": "ready"}
 
     for module in (
         accounts,

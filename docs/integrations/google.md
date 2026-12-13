@@ -17,6 +17,16 @@ Connect a user in **Connections → Workspace**. ADC uses the official Gmail, Dr
 
 ADC uses authorization code flow with S256 PKCE, a short-lived single-use state bound to the owner session and offline access. The verified email, OpenID subject and Workspace `hd` are checked at authorization and refresh. A hosted identity cannot connect through a personal profile. A changed subject requires a separate connection even if the email matches. A partial grant or missing offline credential stops the flow.
 
+## Check service access
+
+Select **Check access** on a connected account. This confirms the identity, then requests only one field from each selected read endpoint. It checks Gmail's own address through `gmail.profile`, the list response type for an exact random test name through `drive.list`, and the response type for a synthetic query through `calendar.list`. The check never asks for message bodies, filenames or event details.
+
+To include Docs, supply a test document ID with `docs.get` or `docs.text`. For Sheets supply a test spreadsheet ID with `sheets.info`. These checks request only the corresponding ID. Leave the fields empty to skip. The receipt contains operation names, status and time. A failed service is shown independently. A successful check does not claim the contents were read or that a write would succeed.
+
+An interactive owner can also call `POST /api/v1/projects/{project_id}/connections/{id}/workspace-check` with `{}` and optional `document_id` and `spreadsheet_id`. The trusted host command `adc check-workspace PROJECT_ID CONNECTION_ID` checks only the applicable Gmail, Drive and Calendar endpoints. It exits nonzero on failure. Neither path enables any new operation.
+
+For a functional test choose **Open**. Use the returned list to select a message header, revision, document tab or cell range. Additional reads open a separate review form. The operation receipt includes the underlying provider response. Only open content in a project whose owners may see it.
+
 ## Scope selection
 
 All profiles request `openid email`. The table abbreviates scopes under `https://www.googleapis.com/auth/`. Google OAuth grants can be broader than the selected ADC operations. Every write requires an interactive owner decision. Agent requests, including reads, require a matching account boundary, an explicit tool grant and an owner decision. A connection by itself grants no agent access.

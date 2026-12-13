@@ -220,6 +220,11 @@ class Connection(Model):
     secrets: dict[str, str] = {}
 
 
+class WorkspaceCheck(Model):
+    document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$")
+    spreadsheet_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$")
+
+
 class ToolGrant(Model):
     operations: list[Identifier] = Field(max_length=64)
 

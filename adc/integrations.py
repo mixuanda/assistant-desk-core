@@ -255,6 +255,47 @@ async def connected(store, pid, key, *, test=False, actor="system", authorizatio
             ) from None
 
 
+async def check_workspace(store, actor, key, samples):
+    """Test specific provider endpoints without storing provider data or sample IDs."""
+    with store.tx(write=False) as tx:
+        record = tx.get("connections", actor.project, key)
+        require(
+            record["provider"] == "google" and record["status"] == "connected",
+            "Connect and verify a Google account first",
+        )
+        require(not tx.meta("fenced"), "Restored installation is fenced", 423)
+    client = await connected(store, actor.project, key, test=True, actor=actor.id)
+    probes = client.service_checks(samples)
+    require(probes, "Select a supported read operation or supply a test file ID.", 422)
+
+    async def run_check(probe):
+        result = {"operation": probe[0]}
+        try:
+            async with asyncio.timeout(15):
+                await client.check_service(probe)
+            return {**result, "ok": True}
+        except TimeoutError:
+            return {**result, "ok": False, "detail": "Check timed out. Try again later."}
+        except AdapterError as exc:
+            if exc.auth:
+                failure(store, client.record, str(exc), "expired", actor.id)
+                raise
+            return {**result, "ok": False, "detail": str(exc)}
+
+    checks = await asyncio.gather(*(run_check(probe) for probe in probes))
+    result = {"ok": all(item["ok"] for item in checks), "checks": checks, "at": now()}
+    with store.tx() as tx:
+        current = tx.get("connections", actor.project, key)
+        require(
+            current["status"] == "connected" and current["encrypted"] == client.record["encrypted"],
+            "Connection changed. Repeat the check.",
+        )
+        emit(
+            tx, actor.project, actor.id, "connection.services_checked", connection_id=key, report=result
+        )
+    return result
+
+
 def revoke(tx, actor, key):
     tx.get("connections", actor.project, key)
     tx.sql(

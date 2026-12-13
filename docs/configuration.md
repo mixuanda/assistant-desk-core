@@ -64,6 +64,22 @@ When unattended, pass `--password-file /run/secrets/initial-password` to `init`.
 
 Connection entries use the same fields as `POST /connections` with `secret_env` instead of `secrets`. For instance, a webhook entry may contain `"secret_env": {"signing_secret": "STUDIO_SIGNING_SECRET"}`. Supply this variable only to the configuration command. The operator still tests or authorizes the connection and then binds any dependent agent. OAuth requires the account owner's consent.
 
+## Prepare workers before the first sign-in
+
+A host operator can enroll executors without choosing the administrator's password or signing into the dashboard. This is optional. On an empty installation use the same private `ADC_HOME`, origin and binary as the service. Edit a private copy of [first-workers.json](../examples/first-workers.json) for the approved profiles. Remove any unneeded worker and its corresponding agent.
+
+```sh
+umask 077
+export ADC_HOME="$HOME/.local/share/adc"
+adc prepare examples/first-workers.json --output "$ADC_HOME/enrollment.json"
+```
+
+1. Start ADC. The setup page shows only the prepared counts. The project has no human owner yet. The host can pair each non-managed node using its own one-use code under `workers` in the private output. See [pair a worker](workers.md) and do this within 15 minutes. Keep the inventory on the host, pass each worker only its own code and retire the inventory after enrollment.
+2. Register one owner with the setup code and choose the project name. The same project, agents, worker IDs and pairings are retained. Verify each online status. Reissue any expired worker codes from the dashboard.
+3. Dispatch a controlled text check. CLI jobs require explicit approval and a separate provider sign-in under each worker's operating system account. No login or provider key is imported by the manifest.
+
+The host command accepts only the version, workers and worker-bound executors with at most `read`, `execute` and `inbox`. Policies, connectors, tool grants, non-executors and references to other workers are rejected. Automated routing stays off. The command fails if a project or user already exists or if the output path is occupied. Once the owner registers, use `configure` for additional resources.
+
 ## Connect a read-only dashboard
 
 1. Create a separate monitoring user in the intended project, or use a host-authorized member ID. From the host issue a narrowly scoped credential using `adc token PROJECT_ID --subject USER_ID --scopes monitor --days 7 --output /private/monitor.key`. A project owner can also issue a personal token in **Settings → Credentials** with only **monitor** selected.

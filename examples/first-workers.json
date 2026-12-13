@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "workers": [
+    {
+      "name": "Local worker",
+      "kind": "managed",
+      "capacity": 2
+    },
+    {
+      "name": "Codex CLI worker",
+      "kind": "local",
+      "capacity": 1,
+      "labels": [
+        "cli",
+        "codex"
+      ]
+    },
+    {
+      "name": "Claude Code worker",
+      "kind": "local",
+      "capacity": 1,
+      "labels": [
+        "cli",
+        "claude-code"
+      ]
+    },
+    {
+      "name": "Antigravity worker",
+      "kind": "local",
+      "capacity": 1,
+      "labels": [
+        "cli",
+        "agy"
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "Text analyst",
+      "provider": "text",
+      "adapter": "text",
+      "worker": "Local worker",
+      "boundary": "personal",
+      "account": "local",
+      "capabilities": [
+        "text-analysis"
+      ],
+      "permissions": [
+        "read",
+        "execute",
+        "inbox"
+      ]
+    },
+    {
+      "name": "Codex CLI",
+      "provider": "codex",
+      "adapter": "codex",
+      "worker": "Codex CLI worker",
+      "boundary": "personal",
+      "account": "Private CLI profile",
+      "capabilities": [
+        "text",
+        "codex"
+      ],
+      "permissions": [
+        "read",
+        "execute",
+        "inbox"
+      ]
+    },
+    {
+      "name": "Claude Code",
+      "provider": "claude-code",
+      "adapter": "claude-code",
+      "worker": "Claude Code worker",
+      "boundary": "personal",
+      "account": "Private CLI profile",
+      "capabilities": [
+        "text",
+        "claude-code"
+      ],
+      "permissions": [
+        "read",
+        "execute",
+        "inbox"
+      ]
+    },
+    {
+      "name": "Antigravity",
+      "provider": "agy",
+      "adapter": "agy",
+      "worker": "Antigravity worker",
+      "boundary": "personal",
+      "account": "Private CLI profile",
+      "capabilities": [
+        "text",
+        "agy"
+      ],
+      "permissions": [
+        "read",
+        "execute",
+        "inbox"
+      ]
+    }
+  ]
+}

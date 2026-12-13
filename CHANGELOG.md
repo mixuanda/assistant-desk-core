@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-rc.1 · 2026-12-13
+
+- Added optional host-side preparation of first-project workers without an administrator password. The owner claims the prepared project with the one-time setup code.
+- Added minimal Google Workspace service checks and readable mail, file, calendar, document and spreadsheet receipts. Further requests require an explicit action.
+- Added a readiness endpoint and container health check that distinguish a running web server from a fenced or unavailable control plane.
+- Rehearsed a native upgrade with enrolled Linux ARM64 workers and a fenced rollback snapshot. Verified the resulting project, browser session and completed task.
+
 ## 0.1.0-beta.4 · 2026-12-13
 
 - Added optional [MCP Events](docs/mcp-events.md) for scoped inbox notifications, with signed callback verification, durable leases, renewal and key rotation.

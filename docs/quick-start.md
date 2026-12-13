@@ -6,7 +6,7 @@ Start with a disposable project. This path requires no external account, domain,
 
 1. Use [Docker or the native installation](installation.md). Read the setup code from the server's private data directory.
 2. Open the configured origin. Enter the code, local administrator name, a unique password of at least 12 characters and a project name. The setup file is consumed on success. The first user owns the first project and administers this installation.
-3. Open **Setup guide**. Add a worker named `Local worker`, select **Managed by this server** and keep one concurrent slot. Wait for **Online** and inspect its system, CPU and storage report.
+3. If your host [prepared executors](configuration.md#prepare-workers-before-the-first-sign-in), verify the existing worker and agent before adding anything. Otherwise open **Setup guide**. Add a worker named `Local worker`, select **Managed by this server** and keep one concurrent slot. Wait for **Online** and inspect its system, CPU and storage report.
 4. Register an agent named `Text analyst` with provider **Local text analyst**, account label `local`, personal boundary, role `executor`, the worker from step 3 and capability `text-analysis`. Keep read, inbox and execute enabled.
 5. Skip the optional tools step. Choose **Run a check**. Inspect the task result and the four timestamps. The managed worker must actually return the result. An external agent instead receives an inbox probe that requires acknowledgment.
 

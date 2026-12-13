@@ -78,6 +78,10 @@ const route = () =>
   location.hash.slice(2).split("?")[0].split("/")[0] || "overview";
 
 function App() {
+  const [prepared, setPrepared] = useState<{
+    workers: number;
+    agents: number;
+  }>();
   const [setup, setSetup] = useState<boolean>(),
     [me, setMe] = useState<Account | null>(),
     [catalog, setCatalog] = useState<Catalog>(),
@@ -97,11 +101,15 @@ function App() {
     const expired = () => setMe(null);
     window.addEventListener("adc:expired", expired);
     Promise.all([
-      api<{ initialized: boolean }>(root + "/setup"),
+      api<{
+        initialized: boolean;
+        prepared?: { workers: number; agents: number };
+      }>(root + "/setup"),
       api<{ version: string; status: string }>("/healthz"),
     ])
       .then(async ([data, h]) => {
         setHealth(h);
+        setPrepared(data.prepared);
         setSetup(!data.initialized);
         if (data.initialized) {
           try {
@@ -132,7 +140,8 @@ function App() {
       </div>
     );
   if (setup === undefined || me === undefined || !health) return <Wait />;
-  if (!me || !catalog) return <Auth setup={setup} done={reload} />;
+  if (!me || !catalog)
+    return <Auth setup={setup} prepared={prepared} done={reload} />;
   const project = me.projects.find((r) => r.id === pid) || me.projects[0];
   if (!project)
     return (

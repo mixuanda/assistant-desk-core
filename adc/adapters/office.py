@@ -273,6 +273,75 @@ class Google(Adapter):
         self.secrets["google_subject"] = subject
         return recipient(user["email"])
 
+    def service_checks(self, samples):
+        """Only use explicitly enabled read methods. Limit Google responses to one field."""
+        grants = self.config.get("operations", [])
+        marker = "adc-check-" + secrets.token_hex(16)
+        checks = []
+
+        def add(op, url, field, expected, **params):
+            checks.append((op, url, {"fields": field, **params}, field, expected))
+
+        if "gmail.profile" in grants:
+            add(
+                "gmail.profile",
+                "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+                "emailAddress",
+                self.record["identity"],
+            )
+        if "drive.list" in grants:
+            add(
+                "drive.list",
+                "https://www.googleapis.com/drive/v3/files",
+                "kind",
+                "drive#fileList",
+                q=f"name = '{marker}' and trashed = false",
+                pageSize=1,
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
+            )
+        if "calendar.list" in grants:
+            add(
+                "calendar.list",
+                "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+                "kind",
+                "calendar#events",
+                q=marker,
+                maxResults=1,
+            )
+        if samples.document_id:
+            op = next((s for s in ("docs.get", "docs.text") if s in grants), None)
+            if not op:
+                raise AdapterError("Choose a connection with Docs read access")
+            add(
+                op,
+                "https://docs.googleapis.com/v1/documents/" + component(samples.document_id),
+                "documentId",
+                samples.document_id,
+            )
+        if samples.spreadsheet_id:
+            if "sheets.info" not in grants:
+                raise AdapterError("Choose a connection with spreadsheet information access")
+            add(
+                "sheets.info",
+                "https://sheets.googleapis.com/v4/spreadsheets/" + component(samples.spreadsheet_id),
+                "spreadsheetId",
+                samples.spreadsheet_id,
+            )
+        return checks
+
+    async def check_service(self, check):
+        op, url, params, field, expected = check
+        if op not in self.config.get("operations", []) or self.operations[op].write:
+            raise AdapterError("Read access required")
+        value = await self.api("GET", url, params=params)
+        actual = value.get(field) if isinstance(value, dict) else None
+        if field == "emailAddress":
+            if not isinstance(actual, str) or actual.casefold() != expected.casefold():
+                raise AdapterError("Mailbox differs from the connected Google account", auth=True)
+        elif actual != expected:
+            raise AdapterError("Unexpected response. Check API availability and the test file.")
+
     async def perform(self, op, p):
         self.check_operation(op, p)
         ident = component(p["id"]) if "id" in p else None

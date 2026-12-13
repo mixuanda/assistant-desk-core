@@ -11,17 +11,21 @@ import {
   Settings2,
   Sheet,
   ShieldCheck,
+  ShieldQuestion,
   Upload,
 } from "lucide-react";
 import type { Connection, Spec } from "./types";
 import {
+  api,
   Badge,
   CopyText,
   ErrorLine,
+  Form,
   fullTime,
   Panel,
   useDesk,
   useResource,
+  val,
 } from "./ui";
 
 const apps = [
@@ -336,6 +340,81 @@ type Activity = {
   last_attempt: number;
   last_success: number | null;
 };
+type CheckReport = {
+  ok: boolean;
+  at: number;
+  checks: { operation: string; ok: boolean; detail?: string }[];
+};
+const automaticChecks = ["gmail.profile", "drive.list", "calendar.list"];
+const documentReads = ["docs.get", "docs.text"];
+function ServiceCheck({ connection }: { connection: Connection }) {
+  const { p, refresh, close, notify } = useDesk();
+  const enabled = connection.config.operations || [];
+  const checks = automaticChecks.filter((k) => enabled.includes(k));
+  const docs = documentReads.some((k) => enabled.includes(k));
+  const sheets = enabled.includes("sheets.info");
+  return (
+    <Form
+      label="Run read-only checks"
+      submit={async (form) => {
+        const document_id = val(form, "document_id") || undefined;
+        const spreadsheet_id = val(form, "spreadsheet_id") || undefined;
+        if (!checks.length && !document_id && !spreadsheet_id)
+          throw new Error("Enter a test file ID to check access.");
+        const report = await api<CheckReport>(
+          p + "/connections/" + connection.id + "/workspace-check",
+          "POST",
+          { document_id, spreadsheet_id },
+        );
+        refresh();
+        close();
+        notify(
+          report.ok
+            ? "Access checks passed. Review the tested services below."
+            : "Some checks failed. Review the affected services below.",
+        );
+      }}
+    >
+      <p>
+        Check <b>{connection.name}</b> as {connection.identity}. ADC requests
+        only the mailbox address, list type or test file ID. It stores the check
+        outcome without message bodies, filenames, calendar events or file
+        contents.
+      </p>
+      {checks.length > 0 && (
+        <div className="notice">
+          <ShieldCheck />
+          <span>{checks.join(" · ")}</span>
+        </div>
+      )}
+      {docs && (
+        <label>
+          Test document ID
+          <input
+            name="document_id"
+            placeholder="Optional Google Docs file ID"
+            autoComplete="off"
+          />
+        </label>
+      )}
+      {sheets && (
+        <label>
+          Test spreadsheet ID
+          <input
+            name="spreadsheet_id"
+            placeholder="Optional Google Sheets file ID"
+            autoComplete="off"
+          />
+        </label>
+      )}
+      {(docs || sheets) && (
+        <small>
+          Use an accessible test file. Leave its ID empty to skip that check.
+        </small>
+      )}
+    </Form>
+  );
+}
 type Props = {
   items: Connection[];
   create: () => void;
@@ -343,7 +422,7 @@ type Props = {
   operate: (c: Connection, operation: string) => void;
 };
 export function Workspace({ items, create, inspect, operate }: Props) {
-  const { p, catalog } = useDesk();
+  const { p, catalog, show } = useDesk();
   const [selected, select] = useState(
     new URLSearchParams(location.hash.split("?")[1]).get("connection") || "",
   );
@@ -354,9 +433,13 @@ export function Workspace({ items, create, inspect, operate }: Props) {
   const spec = catalog.connections.google;
   const { data: proof, error } = useResource<{
     operation_activity: Activity[];
+    service_check?: CheckReport;
   }>(c ? p + "/connections/" + c.id + "/diagnostics" : null);
   const enabled = c?.config.operations || [];
   const writes = enabled.filter((k) => spec.operations[k]?.write);
+  const checkable = [...automaticChecks, ...documentReads, "sheets.info"].some(
+    (k) => enabled.includes(k),
+  );
   return (
     <div className="workspace-layout">
       <Panel
@@ -401,6 +484,25 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                   : "Personal Google account"}{" "}
                 · {enabled.length} operations · {writes.length} writes
               </small>
+              {c.status === "connected" && checkable && (
+                <div className="ws-status">
+                  <button
+                    onClick={() =>
+                      show(
+                        "Check Workspace access",
+                        <ServiceCheck connection={c} />,
+                      )
+                    }
+                  >
+                    <ShieldQuestion /> Check access
+                  </button>
+                  {proof?.service_check && (
+                    <small>
+                      Last check · {fullTime(proof.service_check.at)}
+                    </small>
+                  )}
+                </div>
+              )}
               <ErrorLine text={c.diagnostic || error} />
             </>
           ) : (
@@ -417,6 +519,9 @@ export function Workspace({ items, create, inspect, operate }: Props) {
             .filter((row) => ops.includes(row.operation) && row.last_success)
             .sort((a, b) => (b.last_success || 0) - (a.last_success || 0))[0];
           const first = ops.find((k) => !spec.operations[k]?.write) || ops[0];
+          const check = proof?.service_check?.checks.find((row) =>
+            ops.includes(row.operation),
+          );
           return (
             <section key={key} className={"ws-row service-" + key}>
               <span className="ws-icon">
@@ -426,13 +531,22 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                 <h3>{name}</h3>
                 <p>{description}</p>
                 {ops.length > 0 && <small>{ops.join(" · ")}</small>}
+                {check?.ok && (
+                  <small className="ga-pass">
+                    <CheckCircle2 size={14} /> {check.operation} · Access check
+                    passed
+                  </small>
+                )}
+                {check && !check.ok && (
+                  <ErrorLine text={check.operation + " · " + check.detail} />
+                )}
                 {successful?.last_success && (
                   <small className="ga-pass">
                     <CheckCircle2 size={14} /> {successful.operation} succeeded
                     · {fullTime(successful.last_success)}
                   </small>
                 )}
-                {c && ops.length > 0 && !successful && proof && (
+                {c && ops.length > 0 && !successful && !check && proof && (
                   <small>No successful operations recorded</small>
                 )}
               </div>

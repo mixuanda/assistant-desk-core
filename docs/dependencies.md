@@ -1,6 +1,6 @@
 # Dependencies and distribution
 
-The application uses [uv.lock](../uv.lock) and [package-lock.json](../dashboard/package-lock.json). Inspect these files for the exact versions, sources and hashes. Build from reviewed lockfiles. This inventory records upstream metadata for the beta. Check the actual package files and bundled notices when redistributing.
+The application uses [uv.lock](../uv.lock) and [package-lock.json](../dashboard/package-lock.json). Inspect these files for the exact versions, sources and hashes. Build from reviewed lockfiles. This inventory records upstream metadata for this distribution. Check the actual package files and bundled notices when redistributing.
 
 ## Python runtime
 

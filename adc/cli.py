@@ -15,15 +15,15 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from . import __version__, maintenance, transfer
-from .accounts import Setup, bootstrap
+from .accounts import Setup, bootstrap, empty_project
 from .adapters.base import AdapterError
 from .config import Settings, private_write
 from .db import SCHEMA_VERSION, Store, verify
 from .events import emit
-from .identity import ROLES, issue
-from .integrations import setup_connection
+from .identity import ROLES, Actor, issue
+from .integrations import check_workspace, setup_connection
 from .main import STATIC, create_app
-from .models import Agent, Connection, Policy, Worker
+from .models import Agent, Connection, Policy, Worker, WorkspaceCheck
 from .protocols.mcp import stdio
 from .registry import register_agent, register_worker
 from .security import json_text, require
@@ -45,6 +45,12 @@ def arguments():
     init.add_argument("--password-file", type=Path)
     commands.add_parser("projects")
     commands.add_parser("doctor")
+    office = commands.add_parser(
+        "check-workspace",
+        help="Check granted Gmail, Drive and Calendar endpoints without requesting contents",
+    )
+    office.add_argument("project")
+    office.add_argument("connection")
     check = commands.add_parser(
         "check-cli", help="Run a live two-turn provider check in an isolated workspace"
     )
@@ -63,6 +69,11 @@ def arguments():
     configure.add_argument("project")
     configure.add_argument("manifest", type=Path)
     configure.add_argument("--output", type=Path, required=True)
+    prepare = commands.add_parser(
+        "prepare", help="Stage first-project executors before the owner sets a password"
+    )
+    prepare.add_argument("manifest", type=Path)
+    prepare.add_argument("--output", type=Path, required=True)
     key = commands.add_parser("token", help="Issue a scoped key into a new private file")
     key.add_argument("project")
     key.add_argument("--subject", required=True)
@@ -125,8 +136,26 @@ def private_input(file, prompt):
 
 
 def configure(store, tx, args):
-    actor = transfer.host_owner(tx, args.project)
     data = json.loads(args.manifest.read_text())
+    staging = args.cmd == "prepare"
+    if staging:
+        require(
+            not tx.one("SELECT 1 FROM users") and not tx.one("SELECT 1 FROM projects"),
+            "Preparation is only available on an empty installation. Use configure after setup.",
+        )
+        require(
+            isinstance(data, dict)
+            and set(data) == {"version", "workers", "agents"}
+            and data.get("workers")
+            and data.get("agents"),
+            "Prepare only workers and execution agents. Set policy and connections after setup.",
+        )
+        pid = empty_project(tx, "Pending setup")["id"]
+        tx.set_meta("setup_project", pid)
+        actor = Actor("host", "host", pid)
+        emit(tx, pid, actor.id, "project.prepared")
+    else:
+        actor = transfer.host_owner(tx, args.project)
     require(
         not set(data) - {"workers", "agents", "connections", "policy", "version"}
         and data["version"] == 1,
@@ -142,9 +171,24 @@ def configure(store, tx, args):
         con = setup_connection(store, tx, actor, Connection.model_validate(entry))
         outcome["connections"][con["name"]] = con["id"]
     for entry in data.get("agents", []):
+        if staging:
+            require(
+                entry.get("worker") in outcome["workers"] and "worker_id" not in entry,
+                "Use a worker from the same manifest",
+            )
         if "worker" in entry:
             entry["worker_id"] = outcome["workers"][entry.pop("worker")]["id"]
-        agent = register_agent(tx, actor, Agent.model_validate(entry))
+        model = Agent.model_validate(entry)
+        if staging:
+            require(
+                model.role == "executor"
+                and model.adapter != "external"
+                and not model.connection_id
+                and "execute" in model.permissions
+                and set(model.permissions) <= {"read", "execute", "inbox"},
+                "Only worker-bound executors with read, execute and inbox permissions may be prepared",
+            )
+        agent = register_agent(tx, actor, model)
         outcome["agents"][agent["name"]] = agent["id"]
     if "policy" in data:
         policy = Policy.model_validate(data["policy"])
@@ -272,6 +316,10 @@ def run(args):
         )
         return
     store = Store(cfg)
+    if cmd == "check-workspace":
+        with store.tx(write=False) as tx:
+            actor = transfer.host_owner(tx, args.project)
+        return asyncio.run(check_workspace(store, actor, args.connection, WorkspaceCheck()))
     if cmd == "init":
         password = private_input(args.password_file, "New administrator password: ")
         with store.tx(write=False) as tx:
@@ -307,7 +355,7 @@ def run(args):
         require(not tx.meta("fenced"), "Restored installation is fenced")
         if cmd == "token":
             return local_token(tx, args)
-        if cmd == "configure":
+        if cmd in ("configure", "prepare"):
             return configure(store, tx, args)
         if cmd == "migrate":
             return migrate(tx, args)

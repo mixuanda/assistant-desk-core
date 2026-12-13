@@ -92,6 +92,9 @@ def test_shadow_import_single_owner_rollback_and_fenced_restore(client, tmp_path
     cfg = Settings(dest, run_background=False)
     with TestClient(create_app(cfg), base_url=cfg.origin) as api:
         assert api.get("/healthz").json()["status"] == "fenced"
+        assert api.get("/readyz").status_code == 503 and api.get("/readyz").json() == {
+            "status": "fenced"
+        }
         assert api.post(c.p + "/claim").status_code == 423
         with pytest.raises(ValueError, match="control lock"):
             maintenance.activate(Store(cfg), "live inspection must finish first")

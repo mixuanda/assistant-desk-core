@@ -146,7 +146,7 @@ async def ingress(request: Request, cfg: Settings):
     if len(request.headers.getlist("authorization")) > 1:
         return reject(400, "Ambiguous credentials")
     aud = cfg.audiences.get(role)
-    if aud and not (path == "/healthz" and request.method == "GET"):
+    if aud and not (path in {"/healthz", "/readyz"} and request.method == "GET"):
         assertions = request.headers.getlist("cf-access-jwt-assertion")
         if len(assertions) != 1 or not await request.app.state.access.verify(assertions[0], aud):
             return reject(403, "A verified Cloudflare Access assertion is required")

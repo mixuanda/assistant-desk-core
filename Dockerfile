@@ -22,6 +22,6 @@ COPY --from=build /app/.venv /app/.venv
 COPY LICENSE /app/LICENSE
 USER adc
 EXPOSE 8787
-HEALTHCHECK --interval=20s --timeout=4s --start-period=8s --retries=3 CMD ["python","-c","import os,http.client,urllib.parse; c=http.client.HTTPConnection('127.0.0.1',8787,timeout=3); c.request('GET','/healthz',headers={'Host':urllib.parse.urlsplit(os.getenv('ADC_ORIGIN','http://127.0.0.1:8787')).netloc}); assert c.getresponse().status==200"]
+HEALTHCHECK --interval=20s --timeout=4s --start-period=8s --retries=3 CMD ["python","-c","import os,http.client,urllib.parse; c=http.client.HTTPConnection('127.0.0.1',8787,timeout=3); c.request('GET','/readyz',headers={'Host':urllib.parse.urlsplit(os.getenv('ADC_ORIGIN','http://127.0.0.1:8787')).netloc}); assert c.getresponse().status==200"]
 ENTRYPOINT ["adc"]
 CMD ["serve", "--host", "0.0.0.0"]

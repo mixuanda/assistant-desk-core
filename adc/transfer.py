@@ -330,4 +330,5 @@ def export(tx, pid, key):
 
 def host_owner(tx, project):
     require(tx.one("SELECT 1 FROM projects WHERE id=?", project), "Unknown project", 404)
+    require(tx.meta("setup_project") != project, "Complete initial owner setup first")
     return Actor("host", "user", project, frozenset({"founder", "dispatch", "manage", "read"}))

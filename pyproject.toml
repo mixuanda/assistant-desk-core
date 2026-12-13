@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "assistant-desk-core"
-version = "0.1.0b4"
+version = "0.1.0rc1"
 description = "Self-hosted control plane for independently authorized agents"
 readme = "README.md"
 license = "MIT"

@@ -35,8 +35,8 @@ class LoginLimits:
                 )
 
 
-def new_project(tx: Tx, user_id, name):
-    project = tx.add(
+def empty_project(tx: Tx, name):
+    return tx.add(
         "projects",
         id=uid("prj"),
         name=name,
@@ -44,6 +44,23 @@ def new_project(tx: Tx, user_id, name):
         policy=Policy().model_dump(),
         automation=False,
     )
+
+
+def new_project(tx: Tx, user_id, name, *, prepared=None):
+    if prepared:
+        project = tx.one("SELECT * FROM projects WHERE id=?", prepared)
+        require(
+            project
+            and not tx.one("SELECT 1 FROM members WHERE project_id=?", prepared)
+            and not project["automation"]
+            and project["policy"] == Policy().model_dump(),
+            "Review the prepared project on the host before setup.",
+        )
+        tx.edit("projects", prepared, name=name)
+        project["name"] = name
+        tx.sql("DELETE FROM meta WHERE key='setup_project'")
+    else:
+        project = empty_project(tx, name)
     tx.add("members", project_id=project["id"], user_id=user_id, role="owner")
     emit(tx, project["id"], user_id, "project.created", name=name)
     return project
@@ -65,7 +82,7 @@ def bootstrap(store, body):
             admin=True,
             created_at=now(),
         )
-        project = new_project(tx, user["id"], body.project)
+        project = new_project(tx, user["id"], body.project, prepared=tx.meta("setup_project"))
     store.setup_file.unlink(missing_ok=True)
     return user["id"], project["id"]
 
@@ -91,7 +108,16 @@ def sign_in(request, response, user_id):
 def status(request: Request):
     store = request.app.state.store
     with store.tx(write=False) as tx:
-        return {"initialized": bool(tx.one("SELECT 1 FROM users LIMIT 1"))}
+        initialized = bool(tx.one("SELECT 1 FROM users LIMIT 1"))
+        result = {"initialized": initialized}
+        if not initialized and (pid := tx.meta("setup_project")):
+            result["prepared"] = tx.one(
+                "SELECT (SELECT count(*) FROM workers WHERE project_id=?) AS workers, "
+                "(SELECT count(*) FROM agents WHERE project_id=?) AS agents",
+                pid,
+                pid,
+            )
+        return result
 
 
 @router.post("/setup", status_code=201)

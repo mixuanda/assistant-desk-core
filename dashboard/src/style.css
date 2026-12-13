@@ -2395,3 +2395,69 @@ footer.actions {
     margin-left: 0;
   }
 }
+.ws-result,
+.ws-result article {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.ws-result article {
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbfe;
+}
+.ws-heading,
+.ws-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ws-heading svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.ws-links {
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ws-links:empty {
+  display: none;
+}
+.ws-links button {
+  min-height: 32px;
+  font-size: 12px;
+}
+.ws-result article > code {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ws-result article p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.ws-result summary {
+  color: var(--accent-dark);
+  cursor: pointer;
+  font-weight: 550;
+}
+.ws-table {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ws-table td {
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  min-width: 95px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+.ws-table tr:nth-child(even) {
+  background: #f7f9fd;
+}

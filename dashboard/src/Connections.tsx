@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { McpSetup } from "./McpSetup";
 import { GoogleClient, GooglePermissions, Workspace } from "./Workspace";
+import { WorkspaceResult } from "./WorkspaceResult";
 import {
   ArrowUpRight,
   ChevronRight,
@@ -511,14 +512,22 @@ function Connect({ initial }: { initial: Connection }) {
 function OperationForm({
   connection: c,
   initial,
+  defaults,
 }: {
   connection: Connection;
   initial?: string;
+  defaults?: Record<string, string>;
 }) {
   const { p, refresh, catalog, show } = useDesk();
   const [op, setOp] = useState(initial || c.config.operations![0]),
     [key] = useState(requestId);
   const spec = catalog.connections[c.provider].operations[op];
+  const choices = c.config.operations?.filter(
+    (k) =>
+      !initial ||
+      c.provider !== "google" ||
+      k.split(".")[0] === initial.split(".")[0],
+  );
   return (
     <Form
       label={spec.write ? "Request approval" : "Queue read"}
@@ -526,7 +535,12 @@ function OperationForm({
         const params: Record<string, unknown> = {};
         for (const k of [...spec.required, ...spec.optional])
           if (val(f, k))
-            params[k] = k === "values" ? JSON.parse(val(f, k)) : val(f, k);
+            params[k] =
+              k === "values"
+                ? JSON.parse(val(f, k))
+                : ["text", "description"].includes(k)
+                  ? String(f.get(k))
+                  : val(f, k);
         const action = await api<Action>(
           p + "/connections/" + c.id + "/actions",
           "POST",
@@ -534,14 +548,20 @@ function OperationForm({
           key,
         );
         refresh();
-        show("Operation receipt", <ActionData id={action.id} />, true);
+        show(
+          "Operation receipt",
+          <ActionData id={action.id} connection={c} />,
+          true,
+        );
       }}
     >
       <label>
         Operation
         <select value={op} onChange={(e) => setOp(e.target.value)}>
-          {c.config.operations?.map((k) => (
-            <option key={k}>{k}</option>
+          {choices?.map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
           ))}
         </select>
       </label>
@@ -564,14 +584,19 @@ function OperationForm({
             ) : (
               <input
                 name={k}
+                defaultValue={op === initial ? defaults?.[k] : ""}
                 placeholder={
-                  ["start", "end", "after", "before"].includes(k)
-                    ? "ISO-8601 with timezone"
-                    : k === "range"
-                      ? "Sheet1!A1:D10"
-                      : k === "tab"
-                        ? "Document tab ID"
-                        : ""
+                  k === "query" && op === "drive.list"
+                    ? "name contains 'Sample' and trashed = false"
+                    : k === "query" && op === "gmail.list"
+                      ? "label:adc-test newer_than:7d"
+                      : ["start", "end", "after", "before"].includes(k)
+                        ? "ISO-8601 with timezone"
+                        : k === "range"
+                          ? "Sheet1!A1:D10"
+                          : k === "tab"
+                            ? "Document tab ID"
+                            : ""
                 }
                 required={spec.required.includes(k)}
               />
@@ -582,8 +607,14 @@ function OperationForm({
     </Form>
   );
 }
-function ActionData({ id }: { id: string }) {
-  const { p, close, refresh, notify } = useDesk();
+function ActionData({
+  id,
+  connection,
+}: {
+  id: string;
+  connection?: Connection;
+}) {
+  const { p, close, refresh, notify, show } = useDesk();
   const { data: a, error } = useResource<Action>(p + "/actions/" + id);
   if (!a) return <Wait error={error} />;
   return (
@@ -594,7 +625,27 @@ function ActionData({ id }: { id: string }) {
       </div>
       <CopyText text={id} />
       <Json value={a.params} />
-      {a.result && <Json value={a.result} />}
+      {a.result &&
+        (connection?.provider === "google" &&
+        connection.id === a.connection_id &&
+        a.status === "succeeded" ? (
+          <WorkspaceResult
+            action={a}
+            connection={connection}
+            open={(operation, params) =>
+              show(
+                "Review read request",
+                <OperationForm
+                  connection={connection}
+                  initial={operation}
+                  defaults={params}
+                />,
+              )
+            }
+          />
+        ) : (
+          <Json value={a.result} />
+        ))}
       <ErrorLine text={a.error} />
       {["uncertain", "failed"].includes(a.status) && (
         <Form
@@ -1184,7 +1235,16 @@ export function Connections() {
                   className="linkrow"
                   key={a.id}
                   onClick={() =>
-                    show("Operation receipt", <ActionData id={a.id} />, true)
+                    show(
+                      "Operation receipt",
+                      <ActionData
+                        id={a.id}
+                        connection={items?.find(
+                          (c) => c.id === a.connection_id,
+                        )}
+                      />,
+                      true,
+                    )
                   }
                 >
                   <span>

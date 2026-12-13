@@ -14,7 +14,7 @@ docker compose exec adc adc doctor
 docker compose exec adc cat /var/lib/adc/setup-code
 ```
 
-Open [the local dashboard](http://127.0.0.1:8787). Use the setup code in a private terminal. A missing file after registration is expected. Verify `curl -fsS http://127.0.0.1:8787/healthz` and follow [first run](quick-start.md).
+Open [the local dashboard](http://127.0.0.1:8787). Use the setup code in a private terminal. A missing file after registration is expected. Verify `curl -fsS http://127.0.0.1:8787/healthz` and follow [first run](quick-start.md). Check `GET /readyz` for admission to service. It returns HTTP 503 when the installation is fenced, required background tasks stop, an active background operation fails until its next successful cycle, or the schema check fails. The container health check uses this endpoint. An unclaimed installation can be ready for setup. A healthy host alone does not verify connected providers.
 
 The service runs as UID/GID 10001, with a read-only root filesystem, writable named volume at `/var/lib/adc` and temporary storage at `/tmp`. If you replace the named volume with a host directory, create it for that UID with mode 0700. Rootless Docker may map the UID. Use the engine's ownership mapping. Never loosen the directory to world access.
 
@@ -29,19 +29,21 @@ The build stages read the secret from a temporary mount. Do not copy a private c
 
 ## Install a prebuilt wheel
 
-For a trusted build that includes the dashboard, use a dedicated Python 3.12 environment. Node and Docker are optional for this path. Verify the artifact against the checksum received through a trusted channel. When both archives and `SHA256SUMS` are in the same directory, run `sha256sum -c SHA256SUMS`.
+For a trusted build that includes the dashboard, use a dedicated Python 3.12 environment. Node and Docker are optional for this path. Verify the artifact against the checksum received through a trusted channel. When the source archive, wheel, hashed runtime requirements and `SHA256SUMS` are in the same directory, run `sha256sum -c SHA256SUMS`.
 
 ```sh
 umask 077
 export ADC_HOME="$HOME/.local/share/adc"
 uv venv --python 3.12 "$HOME/.local/share/adc-venv"
 export PATH="$HOME/.local/share/adc-venv/bin:$PATH"
-uv pip install --python "$HOME/.local/share/adc-venv/bin/python" ./assistant_desk_core-0.1.0b1-py3-none-any.whl
+uv pip sync --require-hashes --python "$HOME/.local/share/adc-venv/bin/python" runtime-0.1.0rc1.txt
+uv pip install --python "$HOME/.local/share/adc-venv/bin/python" --no-index --no-deps ./assistant_desk_core-0.1.0rc1-py3-none-any.whl
+uv pip check --python "$HOME/.local/share/adc-venv/bin/python"
 adc doctor
 adc serve
 ```
 
-Use an unused environment directory. In another terminal read `$HOME/.local/share/adc/setup-code` and follow [first run](quick-start.md). The wheel contains ADC, migrations, dashboard assets and license notices. Python dependencies are downloaded separately. For an installation with the exact reviewed Python lock, use the source instructions below.
+Use an unused environment directory. In another terminal read `$HOME/.local/share/adc/setup-code` and follow [first run](quick-start.md). Check `GET /readyz` for admission to service. It returns HTTP 503 when the installation is fenced, required background tasks stop, an active background operation fails until its next successful cycle, or the schema check fails. The container health check uses this endpoint. An unclaimed installation can be ready for setup. A healthy host alone does not verify connected providers. The wheel contains ADC, migrations, dashboard assets and license notices. The hashed runtime file installs the reviewed dependencies before the local wheel. Use the source instructions below to rebuild the dashboard.
 
 ## Native Linux
 

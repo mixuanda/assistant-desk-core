@@ -434,3 +434,89 @@ def test_plain_file_limits(monkeypatch):
     response["headers"] = {"Content-Type": "application/pdf"}
     with pytest.raises(AdapterError, match="UTF-8"):
         get()
+
+
+def test_read_only_service_checks_keep_business_data_out_of_receipts(client, provider, monkeypatch):
+    c = client
+    provider["token"]["scope"] += " " + CAL + ".readonly"
+    ops = ["gmail.profile", "drive.list", "calendar.list", "docs.text", "sheets.info"]
+    key = post(c, "/connections", config(ops))["id"]
+    finish(c, authorize(c, key))
+    path = "/connections/" + key
+    calls = []
+    userinfo = base.request
+
+    async def api(method, url, **kw):
+        if url.endswith("/userinfo"):
+            return await userinfo(method, url, **kw)
+        assert method == "GET"
+        p = kw["params"]
+        calls.append(p)
+        if url.endswith("/profile"):
+            assert p == {"fields": "emailAddress"}
+            return {"emailAddress": EMAIL}
+        if url.endswith("/files"):
+            assert (
+                p["fields"] == "kind" and p["pageSize"] == 1 and p["q"].startswith("name = 'adc-check-")
+            )
+            return {"kind": "drive#fileList"}
+        if url.endswith("/events"):
+            assert p["fields"] == "kind" and p["maxResults"] == 1 and p["q"].startswith("adc-check-")
+            return {"kind": "calendar#events"}
+        if url.endswith("/doc_sample"):
+            assert p == {"fields": "documentId"}
+            return {"documentId": "doc_sample", "title": "Sensitive sample"}
+        if url.endswith("/sheet_sample"):
+            assert p == {"fields": "spreadsheetId"}
+            return {"spreadsheetId": "sheet_sample"}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(base, "request", api)
+    report = post(c, path + "/workspace-check")
+    assert report["ok"] and len(report["checks"]) == 3
+    body = {"document_id": "doc_sample", "spreadsheet_id": "sheet_sample"}
+    report = post(c, path + "/workspace-check", body)
+    assert report["ok"] and {x["operation"] for x in report["checks"]} == set(ops)
+    assert len(calls) == 8
+    proof = c.get(c.p + path + "/diagnostics").json()
+    assert proof["service_check"] == report and proof["operation_activity"] == []
+    assert proof["last_successful_operation"] is None
+    with c.store.tx(write=False) as tx:
+        receipts = tx.all("SELECT data FROM events WHERE type='connection.services_checked'")
+        assert len(receipts) == 2 and not tx.one("SELECT 1 FROM actions")
+        for value in ["Sensitive sample", "doc_sample", "sheet_sample", EMAIL, "adc-check-"]:
+            assert value not in str(receipts)
+    assert (
+        c.post(c.p + path + "/workspace-check", json={"spreadsheet_id": "../unexpected"}).status_code
+        == 422
+    )
+    assert c.post(c.p + path + "/workspace-check", json={"operation": "gmail.send"}).status_code == 422
+    assert len(calls) == 8
+
+
+def test_service_check_uses_only_granted_reads_and_records_partial_failure(
+    client, provider, monkeypatch
+):
+    c = client
+    key = post(c, "/connections", config(["gmail.profile", "drive.list", "gmail.draft"]))["id"]
+    finish(c, authorize(c, key))
+    path = c.p + "/connections/" + key + "/workspace-check"
+    userinfo = base.request
+
+    async def block_drive(method, url, **kw):
+        if url.endswith("/files"):
+            raise AdapterError("Upstream HTTP 403. Check account and scopes.")
+        return await userinfo(method, url, **kw)
+
+    monkeypatch.setattr(base, "request", block_drive)
+    assert c.post(path, json={"document_id": "ungranted"}).status_code == 422
+    assert c.post(path, json={"spreadsheet_id": "ungranted"}).status_code == 422
+    result = c.post(path, json={}).json()
+    assert result["ok"] is False
+    assert {x["operation"]: x["ok"] for x in result["checks"]} == {
+        "gmail.profile": True,
+        "drive.list": False,
+    }
+    assert record(c, key)["status"] == "connected"
+    assert c.delete(c.p + "/connections/" + key).is_success
+    assert c.post(path, json={}).status_code == 409

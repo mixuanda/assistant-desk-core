@@ -8,7 +8,8 @@ Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on ev
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/v1/setup` | Check whether initialization is complete |
+| `GET /readyz` | Readiness for use or initial setup. HTTP 503 for a fenced installation, failed service cycle or stopped supervisor. |
+| `GET /api/v1/setup` | Check whether initialization is complete and whether executors were prepared on the host |
 | `POST /api/v1/setup` | First use only. Submit `code`, `name`, `password` and `project`. Returns the administrator and project IDs and a session cookie. |
 | `POST /api/v1/login` | Local `name` and `password`. Interactive session lasts 12 hours. |
 | `POST /api/v1/logout`, `POST /api/v1/password` | Revoke this session or submit `current` and `password` to rotate the password and other personal grants |

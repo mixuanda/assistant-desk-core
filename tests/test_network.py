@@ -368,3 +368,45 @@ def test_schema_four_upgrade_preserves_non_oauth_grants(tmp_path):
             "agent",
             "worker",
         }
+
+
+def test_readiness_monitors_background_jobs_and_fencing(tmp_path, monkeypatch):
+    import time
+
+    from adc import main
+
+    settings = Settings(tmp_path)
+    blocked = True
+
+    async def delivery_test(store):
+        if blocked:
+            raise RuntimeError("test cause")
+
+    monkeypatch.setattr(main.delivery, "deliver_one", delivery_test)
+    app = main.create_app(settings)
+    with TestClient(app, base_url=settings.origin) as c:
+        assert c.get("/healthz").status_code == 200
+        response = c.get("/readyz")
+        assert response.status_code == 503 and response.json() == {"status": "unavailable"}
+        blocked = False
+        limit = time.monotonic() + 5
+        while time.monotonic() < limit:
+            if c.get("/readyz").status_code == 200:
+                break
+            time.sleep(0.1)
+        assert c.get("/readyz").json() == {"status": "ready"}
+        with app.state.store.tx() as tx:
+            tx.set_meta("fenced", True)
+        assert c.get("/readyz").status_code == 503
+
+
+def test_readiness_catches_stopped_worker_supervisor(tmp_path, monkeypatch):
+    from adc import main
+
+    async def exited(store):
+        return
+
+    monkeypatch.setattr(main, "supervise", exited)
+    settings = Settings(tmp_path)
+    with TestClient(main.create_app(settings), base_url=settings.origin) as c:
+        assert c.get("/readyz").status_code == 503

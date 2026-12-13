@@ -104,9 +104,11 @@ function Constellation() {
 
 export function Auth({
   setup,
+  prepared,
   done,
 }: {
   setup: boolean;
+  prepared?: { workers: number; agents: number };
   done: () => Promise<void>;
 }) {
   const [error, setError] = useState(""),
@@ -163,6 +165,19 @@ export function Auth({
                 : "Sign in to your control plane."}
             </p>
           </div>
+          {setup && prepared && (
+            <div className="notice">
+              <ShieldCheck size={16} />
+              <span>
+                Your host prepared {prepared.agents}{" "}
+                {prepared.agents === 1 ? "agent" : "agents"} and{" "}
+                {prepared.workers}{" "}
+                {prepared.workers === 1 ? "worker" : "workers"} for this
+                project. Review their status before dispatching work. Automation
+                is off.
+              </span>
+            </div>
+          )}
           {setup && (
             <label>
               One-time setup code

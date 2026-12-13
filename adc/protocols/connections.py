@@ -13,7 +13,17 @@ from ..adapters.base import AdapterError
 from ..adapters.catalog import AGENTS
 from ..events import emit, record_once
 from ..identity import Actor, manager, member, reader
-from ..models import Action, Connection, Decision, InboxReview, Reconciliation, Route, Routing, ToolGrant
+from ..models import (
+    Action,
+    Connection,
+    Decision,
+    InboxReview,
+    Reconciliation,
+    Route,
+    Routing,
+    ToolGrant,
+    WorkspaceCheck,
+)
 from ..orchestrator import cancel, decide
 from ..security import now, redact, require, uid
 from .authorization import read_state
@@ -84,8 +94,19 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
             actor.project,
             key,
         )
+        check = (
+            tx.one(
+                "SELECT data FROM events WHERE project_id=? AND type='connection.services_checked' "
+                "AND json_extract(data,'$.connection_id')=? ORDER BY seq DESC LIMIT 1",
+                actor.project,
+                key,
+            )
+            if record["provider"] == "google"
+            else None
+        )
         return {
             "as_of": now(),
+            "service_check": check["data"]["report"] if check else None,
             "status": record["status"],
             "last_signed_event": latest,
             "last_successful_operation": success,
@@ -99,6 +120,14 @@ async def test(key: str, request: Request, actor: Actor = Depends(manager)):
     store = request.app.state.store
     client = await service.connected(store, actor.project, key, test=True, actor=actor.id)
     return service.present(store, client.record)
+
+
+@router.post(P + "/connections/{key}/workspace-check")
+async def check_workspace(
+    key: str, body: WorkspaceCheck, request: Request, actor: Actor = Depends(manager)
+):
+    require(actor.interactive, "Use the owner dashboard to check Workspace services", 403)
+    return await service.check_workspace(request.app.state.store, actor, key, body)
 
 
 @router.post(P + "/connections/{key}/authorize")
