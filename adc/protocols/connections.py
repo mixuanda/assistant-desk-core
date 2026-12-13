@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
 from .. import integrations as service
-from .. import tool_access
+from .. import replies, tool_access
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
 from ..adapters.base import AdapterError
@@ -111,6 +111,9 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
             "last_signed_event": latest,
             "last_successful_operation": success,
             "last_writeback": reply,
+            "last_reply_check": replies.latest(tx, actor.project, connection=key)
+            if record["provider"] in {"slack", "linear", "github"}
+            else None,
             "operation_activity": activity,
         }
 
@@ -284,7 +287,12 @@ def list_actions(
 def action_detail(key: str, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx(write=False) as tx:
         item = tx.get("actions", actor.project, key)
-        return {**item, "read_only": read_action(tx, item)}
+        return {**item, "read_only": read_action(tx, item), "reply_check": replies.describe(tx, item)}
+
+
+@router.post(P + "/actions/{key}/verify-reply")
+async def verify_reply(key: str, request: Request, actor: Actor = Depends(manager)):
+    return await replies.verify(request.app.state.store, actor, key)
 
 
 @router.post(P + "/actions/{key}/reconcile")

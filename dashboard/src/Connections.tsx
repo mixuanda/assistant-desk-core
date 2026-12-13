@@ -2,6 +2,7 @@ import { useState } from "react";
 import { McpSetup } from "./McpSetup";
 import { GoogleClient, GooglePermissions, Workspace } from "./Workspace";
 import { WorkspaceResult } from "./WorkspaceResult";
+import { ReplyCheck } from "./ReplyCheck";
 import {
   ArrowUpRight,
   ChevronRight,
@@ -47,6 +48,7 @@ import type {
   Connection,
   Delivery,
   Incoming,
+  ReplyReport,
   Subscription,
 } from "./types";
 
@@ -330,6 +332,7 @@ function Connect({ initial }: { initial: Connection }) {
     last_signed_event?: { at: number; kind: string };
     last_successful_operation?: { updated_at: number; operation: string };
     last_writeback?: { status: string };
+    last_reply_check?: ReplyReport;
   }>(path + "/diagnostics");
   async function verify(oauth: boolean) {
     setBusy(true);
@@ -412,6 +415,14 @@ function Connect({ initial }: { initial: Connection }) {
                 fullTime(proof.last_successful_operation.updated_at)
               : "Unknown",
             "Latest writeback": proof?.last_writeback?.status,
+            ...(proof?.last_reply_check
+              ? {
+                  "Last reply check":
+                    titleCase(proof.last_reply_check.state) +
+                    " · " +
+                    fullTime(proof.last_reply_check.at),
+                }
+              : {}),
           }}
         />
         <small>
@@ -631,7 +642,7 @@ function OperationForm({
 function waitingForResult(action: Action) {
   return ["queued", "sending"].includes(action.status);
 }
-function ActionData({
+export function ActionData({
   id,
   connection,
 }: {
@@ -651,7 +662,10 @@ function ActionData({
         <Badge value={a.status} />
       </div>
       <CopyText text={id} />
-      {a.status === "succeeded" && a.read_only ? (
+      {a.reply_check && (
+        <ReplyCheck key={a.id} action={a} info={a.reply_check} />
+      )}
+      {a.status === "succeeded" && (a.read_only || a.reply_check) ? (
         <details>
           <summary>Request parameters</summary>
           <Json value={a.params} />
@@ -677,6 +691,11 @@ function ActionData({
               )
             }
           />
+        ) : a.reply_check ? (
+          <details>
+            <summary>Original provider receipt</summary>
+            <Json value={a.result} />
+          </details>
         ) : (
           <Json value={a.result} />
         ))}

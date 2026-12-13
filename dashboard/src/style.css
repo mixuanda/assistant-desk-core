@@ -1203,6 +1203,7 @@ td a {
   background: #e9efff;
   color: #364dbf;
 }
+.badge.state-matched,
 .badge.state-succeeded,
 .badge.state-approved,
 .badge.state-online,
@@ -1213,6 +1214,7 @@ td a {
   background: #e3f7ef;
   color: #0d765b;
 }
+.badge.state-different,
 .badge.state-failed,
 .badge.state-error,
 .badge.state-interrupted,
@@ -1224,6 +1226,7 @@ td a {
   background: #fdecee;
   color: #b13948;
 }
+.badge.state-unavailable,
 .badge.state-pending,
 .badge.state-blocked,
 .badge.state-awaiting_approval,
@@ -1388,6 +1391,82 @@ td a {
   align-items: stretch;
   padding: 21px;
   overflow-wrap: anywhere;
+}
+.reply-check {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  overflow-wrap: anywhere;
+  background: #f8faff;
+}
+.reply-check .between {
+  flex-wrap: wrap;
+}
+.reply-check p {
+  color: #4b5974;
+  font-size: 13px;
+}
+.reply-check code {
+  color: var(--accent-dark);
+}
+.reply-check [role="status"]:empty {
+  display: none;
+}
+.reply-check [role="status"] {
+  display: grid;
+  gap: 12px;
+}
+.reply-check dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.reply-check dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+}
+@container (max-width: 550px) {
+  .reply-check dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 259px) {
+  .reply-check dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reply-check dl > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.reply-check dt {
+  color: #52617c;
+  font-size: 12px;
+}
+.reply-check dd {
+  display: flex;
+  align-self: end;
+  white-space: nowrap;
+  align-items: center;
+  font-weight: 625;
+  font-size: 13px;
+  gap: 6px;
+  color: var(--red);
+}
+.reply-check dd.match {
+  color: var(--green);
+}
+.reply-check button {
+  justify-self: start;
 }
 .identity-card {
   gap: 19px;

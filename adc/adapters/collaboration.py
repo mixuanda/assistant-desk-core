@@ -146,6 +146,40 @@ class Slack(Adapter):
             data["channels"] = [c for c in data.get("channels", []) if c["id"] == self.config["channel"]]
         return data
 
+    def reply_permission(self, operation, params):
+        if operation == "message.post":
+            return "thread.read" if "thread_ts" in params else "messages.list"
+
+    async def check_reply(self, action):
+        params, receipt = action["params"], action["result"]
+        channel, ts = params["channel"], receipt["ts"]
+        root = params.get("thread_ts")
+        target = {"channel": channel, **({"ts": root} if root else {})}
+        self.check_operation(self.reply_permission(action["operation"], params), target)
+        if not isinstance(ts, str) or not ts or receipt["channel"] != channel:
+            raise AdapterError("Check the original Slack receipt")
+        if await self.probe() != self.record["identity"]:
+            raise AdapterError("Slack bot identity changed", auth=True)
+        # A replies response may also contain the thread parent. Never accept it as the reply.
+        result = await self.call(
+            "conversations.replies" if root else "conversations.history",
+            {**target, "oldest": ts, "latest": ts, "inclusive": "true", "limit": 2},
+        )
+        matches = [m for m in result["messages"] if m.get("ts") == ts]
+        if len(matches) != 1:
+            raise AdapterError("The exact Slack message is unavailable")
+        message = matches[0]
+        team, user = self.record["identity"].split(":", 1)
+        return {
+            "object": True,
+            "target": message.get("channel", channel) == channel
+            and (message.get("thread_ts") or ts) == (root or ts),
+            "author": message["user"] == user
+            and message.get("team", team) == team
+            and receipt["author"] == self.record["identity"],
+            "text": message["text"] == params["text"],
+        }
+
     def verify(self, headers, body):
         timestamp = headers["x-slack-request-timestamp"]
         fresh(timestamp)
@@ -165,6 +199,8 @@ class Slack(Adapter):
         if (data["team"]["id"] if interactive else data["team_id"]) != team:
             raise AdapterError("Unexpected team")
         if interactive:
+            if self.config.get("channel", data["channel"]["id"]) != data["channel"]["id"]:
+                raise AdapterError("Unexpected review channel")
             action = data["actions"][0]
             if action["action_id"] not in ("adc_approve", "adc_reject") or data["user"][
                 "id"
@@ -217,6 +253,11 @@ class Slack(Adapter):
 class Linear(Adapter):
     name = "Linear"
     automatic_reply = "session.response"
+    activities = {
+        "session.response": "response",
+        "session.error": "error",
+        "session.progress": "thought",
+    }
     authorize_url = "https://linear.app/oauth/authorize"
     token_url = "https://api.linear.app/oauth/token"
     api_base = "https://api.linear.app/graphql"
@@ -266,6 +307,15 @@ class Linear(Adapter):
             raise AdapterError("Check the actual Linear author before continuing.", uncertain=True)
         return {**response, "author": org + ":" + author}
 
+    def same_issue(self, issue, requested):
+        team = self.config.get("team")
+        return bool(
+            issue
+            and issue.get("id")
+            and requested in (issue["id"], issue.get("identifier"))
+            and (not team or (issue.get("team") or {}).get("id") == team)
+        )
+
     async def perform(self, op, p):
         self.check_operation(op, p)
         team = self.config.get("team")
@@ -275,8 +325,8 @@ class Linear(Adapter):
                 "team{id} state{id name} delegate{id name}}}",
                 {"id": p["issue"]},
             )
-            if team and issue["team"]["id"] != team:
-                raise AdapterError("Issue outside this team")
+            if not self.same_issue(issue, p["issue"]):
+                raise AdapterError("Check the Linear issue and team")
             if op == "issue.read":
                 return issue
             p = {**p, "issue": issue["id"]}
@@ -294,36 +344,53 @@ class Linear(Adapter):
                 fields["parentId"] = p["parent"]
             result = await self.gql(
                 "mutation($input:CommentCreateInput!){commentCreate(input:$input)"
-                "{success comment{id url user{id}}}}",
+                "{success comment{id url user{id} issue{id identifier team{id}} parent{id}}}}",
                 {"input": fields},
             )
+            comment = result["comment"]
+            if not self.same_issue(comment.get("issue"), p["issue"]) or (
+                comment.get("parent") or {}
+            ).get("id") != p.get("parent"):
+                raise AdapterError(
+                    "Inspect the original Linear issue and comment thread.", uncertain=True
+                )
             return self.authored(result, "comment")
         if op in ("issue.delegate", "issue.state"):
             fields = {"delegateId": p["delegate"]} if op == "issue.delegate" else {"stateId": p["state"]}
-            return await self.gql(
+            result = await self.gql(
                 "mutation($id:String!,$input:IssueUpdateInput!){issueUpdate(id:$id,input:$input)"
-                "{success issue{id url}}}",
+                "{success issue{id identifier url team{id} state{id} delegate{id}}}}",
                 {"id": p["issue"], "input": fields},
             )
+            field = "delegate" if op == "issue.delegate" else "state"
+            issue = result["issue"]
+            if not self.same_issue(issue, p["issue"]) or (issue.get(field) or {}).get("id") != p[field]:
+                raise AdapterError("Verify the issue and its updated field in Linear.", uncertain=True)
+            return result
         if op == "session.start":
             result = await self.gql(
                 "mutation($input:AgentSessionCreateOnIssue!){agentSessionCreateOnIssue(input:$input)"
-                "{success agentSession{id appUser{id}}}}",
+                "{success agentSession{id appUser{id} issue{id identifier team{id}}}}}",
                 {"input": {"issueId": p["issue"]}},
             )
+            if not self.same_issue(result["agentSession"].get("issue"), p["issue"]):
+                raise AdapterError("Check the Linear session's original issue.", uncertain=True)
             return self.authored(result, "agentSession", "appUser")
-        if team or op == "session.read":
+        if op in self.activities or op == "session.read":
             session = await self.gql(
-                "query($id:String!){agentSession(id:$id){id status issue{id team{id}}}}",
+                "query($id:String!){agentSession(id:$id){id status appUser{id} issue{id team{id}}}}",
                 {"id": p["session"]},
             )
+            if (
+                session["id"] != p["session"]
+                or session["appUser"]["id"] != self.record["identity"].split(":", 1)[1]
+            ):
+                raise AdapterError("Session belongs to a different Linear agent")
             if team and ((session.get("issue") or {}).get("team") or {}).get("id") != team:
                 raise AdapterError("Session outside this team")
             if op == "session.read":
                 return session
-        kind = {"session.response": "response", "session.error": "error", "session.progress": "thought"}[
-            op
-        ]
+        kind = self.activities[op]
         result = await self.gql(
             "mutation($input:AgentActivityCreateInput!){agentActivityCreate(input:$input)"
             "{success agentActivity{id user{id} agentSession{id}}}}",
@@ -332,6 +399,53 @@ class Linear(Adapter):
         if result["agentActivity"]["agentSession"]["id"] != p["session"]:
             raise AdapterError("Check the original Linear session before continuing.", uncertain=True)
         return self.authored(result, "agentActivity")
+
+    def reply_permission(self, operation, params):
+        if operation == "issue.comment":
+            return "issue.read"
+        if operation in self.activities:
+            return "session.read"
+
+    async def check_reply(self, action):
+        op, params, receipt = action["operation"], action["params"], action["result"]
+        org, user = self.record["identity"].split(":", 1)
+        if op == "issue.comment":
+            self.check_operation("issue.read", {"issue": params["issue"]})
+            saved = receipt["comment"]
+            item = await self.gql(
+                "query($id:String!){comment(id:$id){id body user{id} parent{id} "
+                "issue{id identifier team{id}}}}",
+                {"id": saved["id"]},
+            )
+            target = self.same_issue(item.get("issue"), params["issue"]) and (
+                item.get("parent") or {}
+            ).get("id") == params.get("parent")
+            body = item["body"]
+        else:
+            self.check_operation("session.read", {"session": params["session"]})
+            saved = receipt["agentActivity"]
+            item = await self.gql(
+                "query($id:String!){agentActivity(id:$id){id user{id} "
+                "agentSession{id appUser{id} issue{id team{id}}} content{__typename "
+                "... on AgentActivityResponseContent{body} ... on AgentActivityThoughtContent{body} "
+                "... on AgentActivityErrorContent{body}}}}",
+                {"id": saved["id"]},
+            )
+            session, content = item["agentSession"], item["content"]
+            team = self.config.get("team")
+            target = (
+                session["id"] == params["session"] == saved["agentSession"]["id"]
+                and session["appUser"]["id"] == user
+                and (not team or ((session.get("issue") or {}).get("team") or {}).get("id") == team)
+                and content["__typename"] == f"AgentActivity{self.activities[op].title()}Content"
+            )
+            body = content["body"]
+        return {
+            "object": item["id"] == saved["id"],
+            "target": target,
+            "author": item["user"]["id"] == user and receipt["author"] == org + ":" + user,
+            "text": body == params["text"],
+        }
 
     def verify(self, headers, body):
         verify_mac(self.secrets.get("signing_secret"), body, headers.get("linear-signature"))

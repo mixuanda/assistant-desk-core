@@ -10,6 +10,10 @@ The [compatibility matrix](docs/compatibility.md) records the tested platforms a
 
 Check worker readiness, rehearse a fenced restore and encrypt a verified snapshot for off-host storage. A two-machine test covered outbound pairing, continued work after restarting the worker and recovery on a different CPU architecture. Every deployment still needs its own recovery key custody and off-host drill.
 
+## 0.3.0 · Collaboration receipts
+
+An owner can check an acknowledged reply against its original object in GitHub, Linear or Slack. The audit history preserves both the write receipt and subsequent checks. Synthetic coverage includes each supported operation, changed authors and destinations, unavailable reads, approval boundaries and continuation.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

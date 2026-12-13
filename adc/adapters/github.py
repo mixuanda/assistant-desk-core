@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -58,15 +59,17 @@ class GitHub(Adapter):
             raise AdapterError("Enter the GitHub App RSA private key in PEM format") from None
         return message.decode() + "." + b64(sig)
 
-    async def installation(self):
+    async def installation(self, scopes=None):
         headers = {"Authorization": "Bearer " + self.jwt(), "Accept": "application/vnd.github+json"}
         repo = self.config["repository"]
         app = await request("GET", self.api_base + "/app", headers=headers)
+        if str(app["id"]) != self.secrets["app_id"]:
+            raise AdapterError("GitHub App mismatch", auth=True)
         installed = await request("GET", self.api_base + f"/repos/{repo}/installation", headers=headers)
         if str(installed["id"]) != self.secrets["installation_id"]:
             raise AdapterError("Installation mismatch", auth=True)
         perms = {"metadata": "read"}
-        for scope in self.scopes():
+        for scope in self.scopes() if scopes is None else scopes:
             name, level = scope.split(":")
             if perms.get(name) != "write":
                 perms[name] = level
@@ -86,14 +89,21 @@ class GitHub(Adapter):
             raise AdapterError("Repository mismatch", auth=True)
         return identity
 
+    async def authorize_operation(self, op):
+        if await self.installation(self.operations[op].scopes) != self.record["identity"]:
+            raise AdapterError("GitHub App identity changed", auth=True)
+
+    def check_operation(self, op, p):
+        spec = super().check_operation(op, p)
+        if "number" in p and not re.fullmatch(r"[1-9][0-9]{0,18}", p["number"]):
+            raise AdapterError("Expected a positive issue or PR number")
+        return spec
+
     async def perform(self, op, p):
         self.check_operation(op, p)
-        if await self.installation() != self.record["identity"]:
-            raise AdapterError("GitHub App identity changed", auth=True)
+        await self.authorize_operation(op)
         path = "/repos/" + self.config["repository"]
         number = p.get("number", "1")
-        if not number.isdigit():
-            raise AdapterError("Expected issue or PR number")
         if op == "issue.comment":
             data = await self.api("POST", path + f"/issues/{number}/comments", json={"body": p["text"]})
             if (
@@ -112,6 +122,27 @@ class GitHub(Adapter):
         }[op]
         return await self.api("GET", path + suffix, params={"per_page": 15})
 
+    def reply_permission(self, operation, params):
+        return "issue.read" if operation == "issue.comment" else None
+
+    async def check_reply(self, action):
+        params, receipt = action["params"], action["result"]
+        number = params["number"]
+        self.check_operation("issue.read", {"number": number})
+        comment_id = str(receipt["id"])
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", comment_id):
+            raise AdapterError("Invalid GitHub comment ID")
+        await self.authorize_operation("issue.read")
+        path = "/repos/" + self.config["repository"]
+        comment = await self.api("GET", path + "/issues/comments/" + comment_id)
+        expected = self.api_base + path + "/issues/" + number
+        return {
+            "object": str(comment["id"]) == comment_id,
+            "target": comment["issue_url"].casefold() == expected.casefold(),
+            "author": comment["user"]["login"] == receipt["author"] == self.record["identity"],
+            "text": comment["body"] == params["text"],
+        }
+
     def verify(self, headers, body):
         sig = headers.get("x-hub-signature-256", "")
         if not sig.startswith("sha256="):
@@ -128,14 +159,13 @@ class GitHub(Adapter):
             or e["repository"]["full_name"].lower() != self.config["repository"].lower()
         ):
             raise AdapterError("Wrong installation or repository")
-        if event not in {"issues", "issue_comment", "pull_request", "workflow_run", "check_run"} or (
-            e["sender"]["type"] == "Bot"
-        ):
+        if event not in {"issues", "issue_comment", "pull_request", "workflow_run", "check_run"}:
             return {"ignored": True}
-        item = e.get("issue") or e.get(event) or {}
-        description = (
-            (e.get("comment") or {}).get("body") or item.get("title") or item.get("name") or event
-        )
+        if event not in {"workflow_run", "check_run"} and e["sender"]["type"] == "Bot":
+            return {"ignored": True}
+        item = e["issue"] if event in {"issues", "issue_comment"} else e[event]
+        comment = e["comment"] if event == "issue_comment" else {}
+        description = comment.get("body") or item.get("title") or item.get("name") or event
         source = {
             "repository": self.config["repository"],
             "delivery": headers["x-github-delivery"],
@@ -144,11 +174,19 @@ class GitHub(Adapter):
             "number": item.get("number"),
             "url": item.get("html_url"),
             "user": e["sender"]["login"],
+            "user_id": e["sender"].get("id"),
             "conclusion": item.get("conclusion"),
         }
+        if comment:
+            source.update(comment_id=comment["id"], comment_url=comment.get("html_url"))
         mention = self.config.get("mention")
         dispatch = bool(
-            mention and event == "issue_comment" and e["action"] == "created" and mention in description
+            mention
+            and event == "issue_comment"
+            and e["action"] == "created"
+            and e["sender"]["type"] == "User"
+            and (comment.get("user") or {}).get("login") == e["sender"]["login"]
+            and re.search(r"(?<![\w@-])" + re.escape(mention) + r"(?![\w-])", comment.get("body") or "")
         )
         # The body is signed. Delivery headers are retained as evidence, never as replay keys.
         return Incoming(digest(body), event + "." + e["action"], description, source, dispatch)

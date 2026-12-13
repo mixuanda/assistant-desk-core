@@ -62,7 +62,8 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `GET /tools` | Agent-only list of explicitly granted connectors and operation parameters |
 | `POST /tools/{connection_id}/actions` | Agent with `tools` permission requests an operation with `operation` and `params`. Requires `Idempotency-Key` and an interactive owner decision for reads and writes. |
 | `GET /tools/actions/{action_id}` | Agent reads the result of its own request with its original active grant |
-| `GET /actions`, `GET /actions/{id}` | Owner-only recent list and detailed read result or write receipt. Details include `read_only`. A failed read needs a fresh request. |
+| `GET /actions`, `GET /actions/{id}` | Owner-only recent list and detailed read result or write receipt. Details include `read_only` and optional `reply_check` with `permission`, `available`, `reason` and `last`. A failed read needs a fresh request. |
+| `POST /actions/{id}/verify-reply` | Interactive project owner only. Check a [supported successful reply](reply-verification.md) using its existing read grant. No body or caller-supplied upstream ID. Returns `state`, `checks`, `action_id`, `connection_id`, `operation`, `at` and an optional `detail`. Each check appends a `reply.checked` event. Connection diagnostics include `last_reply_check`. |
 | `POST /actions/{id}/reconcile` | For an unresolved write only, an interactive owner verifies the upstream object and records `confirmed` or `not_applied` and evidence. This never sends the request again. |
 | `GET /incoming`, `POST /incoming/{id}/route` | Owner-only signed inbox and one-time routing with `agent_id` and optional `writeback` |
 | `GET /incoming/{id}`, `PUT /incoming/{id}/reviewed` | Inspect the full signed entry or set `reviewed` to true or false on a pending or reviewed event. No dispatch or reply follows. |

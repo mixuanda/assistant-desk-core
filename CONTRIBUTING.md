@@ -30,6 +30,17 @@ Exercise the changed path using [independent acceptance](docs/acceptance.md). Fo
 
 Schema upgrades use a new sequential file in `adc/migrations`. Update `SCHEMA_VERSION`, verify a prior database upgrades and document rollback. New protocol fields should be optional within v1. Keep platform behavior in [adapters](docs/adapters.md).
 
+## Check the Linear schema
+
+The [offline collaboration tests](tests/test_reply_checks.py) use HTTP fixtures and temporary signing keys. To validate all fixed GraphQL documents against the [upstream SDK schema](https://github.com/linear/linear/blob/b797096f0d5a3a53c88e6203da9b657542e9d776/packages/sdk/src/schema.graphql) used for this release, save it outside the checkout and run the following. The schema and optional development tool stay outside the application distribution.
+
+```sh
+printf '%s  %s\n' 4dc7750383f906a7b772af021101c6a43b8976204b2c508361388f83441e0694 ../schema.graphql | sha256sum -c -
+uv run --no-project --python 3.12 --with graphql-core==3.2.14 python scripts/check_linear.py ../schema.graphql
+```
+
+A schema check covers operation names, argument types and selected fields. Validate real grants, IDs, rate limits, webhook behavior and activity timing separately.
+
 ## Before publishing a release
 
 - Review provenance, project licensing, [third-party terms](docs/dependencies.md), notices, lockfiles and generated artifacts. Include the static dashboard and migrations in the wheel. Inspect container users, mounted files and image contents.

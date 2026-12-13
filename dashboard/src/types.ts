@@ -229,6 +229,15 @@ export type Connection = Item & {
   expires_at?: number;
   callback?: string;
 };
+export type ReplyReport = {
+  action_id: string;
+  connection_id: string;
+  operation: string;
+  at: number;
+  state: "matched" | "different" | "unavailable";
+  checks: Partial<Record<"object" | "target" | "author" | "text", boolean>>;
+  detail?: string;
+};
 export type Action = {
   id: string;
   read_only?: boolean;
@@ -241,6 +250,12 @@ export type Action = {
   error?: string;
   created_at: number;
   params?: object;
+  reply_check?: {
+    available: boolean;
+    permission: string;
+    reason?: string;
+    last?: ReplyReport;
+  };
 };
 export type Incoming = {
   id: string;

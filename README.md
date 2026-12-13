@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.2.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.2.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.3.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.3.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -51,7 +51,7 @@ Open **Settings → Maintenance**, choose **Back up now**, then **Verify restore
 | Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Tailscale and public endpoints](docs/networking.md) · [Workers and CLI adapters](docs/workers.md) |
 | Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
 | Grant tool access | [Delegate exact operations to agents](docs/tools.md) |
-| Connect work tools | [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |
+| Connect work tools | [Verify original replies](docs/reply-verification.md) · [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |
 | Build extensions | [Architecture](docs/architecture.md) · [REST reference](docs/api.md) · [Events and bidirectional delivery](docs/events.md) · [Adapter developer guide](docs/adapters.md) |
 | Operate safely | [Security](SECURITY.md) · [Troubleshooting](docs/troubleshooting.md) · [Backup and restore](docs/backup.md) · [Upgrade and migration](docs/migration.md) |
 | Evaluate readiness | [Compatibility](docs/compatibility.md) · [Acceptance](docs/acceptance.md) · [Migration coverage](docs/coverage.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) |

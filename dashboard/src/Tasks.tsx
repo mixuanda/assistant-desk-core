@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ActionData } from "./Connections";
 import {
   ArrowLeft,
   ArrowRight,
@@ -669,7 +670,7 @@ function Attempt({ run }: { run: Run }) {
   );
 }
 export function TaskDetail({ id }: { id: string }) {
-  const { p, overview, show, dispatch, approve } = useDesk();
+  const { p, overview, show, dispatch, approve, manage } = useDesk();
   const { data: t, error } = useResource<Task>(
     p + "/tasks/" + encodeURIComponent(id),
   );
@@ -821,6 +822,19 @@ export function TaskDetail({ id }: { id: string }) {
                     </div>
                     {a.result && <Json value={a.result} />}
                     <ErrorLine text={a.error} />
+                    {manage && (
+                      <button
+                        onClick={() =>
+                          show(
+                            "Operation receipt",
+                            <ActionData id={a.id} />,
+                            true,
+                          )
+                        }
+                      >
+                        View operation
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

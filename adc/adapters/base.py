@@ -236,3 +236,11 @@ class Adapter:
 
     def writeback(self, source, text):
         raise AdapterError("No writeback mapping for this event")
+
+    def reply_permission(self, operation, params):
+        """The existing read grant needed to inspect this kind of reply."""
+        return None
+
+    async def check_reply(self, action):
+        """Compare the saved receipt with the original object, without returning its body."""
+        raise AdapterError("Reply verification is unavailable for this operation")

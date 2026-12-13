@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 · 2026-12-13
+
+- Project owners can [verify a reply](docs/reply-verification.md) from a task or operation receipt. ADC reads the original GitHub comment, Slack message or Linear activity or comment. It compares the object, destination, author and exact text, and records a separate audit event. Checks require the matching read permission and never replay a write.
+- GitHub App access uses a token limited to the selected operation for each request. ADC verifies the app and installation IDs, retains bot-generated CI evidence, ignores bot comments and matches complete mentions. Follow-up comments can reuse a successful session for the same agent, connection, repository, issue and sender.
+- Slack checks use a bounded timestamp window. Resolved reviews and revoked reviewer assignments withdraw unsent buttons. Linear checks the owning agent and original session, team, issue and parent when applicable.
+- Added offline coverage for all 21 operations across these three adapters, including approval, identity loss, repeated events, readback and cancellation. Real accounts and native notification behavior require [separate acceptance](docs/acceptance.md#optional-platform-checks).
+- No new runtime dependency or storage migration. The release uses schema 6 and protocol v1. Review [upgrade guidance](docs/migration.md) for existing connections.
+
 ## 0.2.0 · 2026-12-13
 
 - Review installation health under **Settings → Maintenance** or with `adc status`. See outstanding work, worker logins and versions, expiring credentials and callback subscriptions, pending decisions and unresolved receipts. `adc status --check` exits nonzero when operator review is needed. Readiness probes remain independent.

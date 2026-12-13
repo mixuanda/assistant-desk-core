@@ -28,6 +28,8 @@ With `age` and `age-keygen` on PATH, run the same wheel check with `--age` to en
 
 ## Optional platform checks
 
+Run `uv run --locked pytest -q tests/test_reply_checks.py` for the offline collaboration contracts. For P1, P2 and P4, [verify the original reply](reply-verification.md) in a sandbox after the provider acknowledges it. Record the four comparison results separately from the provider's initial receipt. Inspect the source if a message has changed or the API cannot read it.
+
 For self-hosted inference, use the [two-turn model procedure](local-model.md#3-register-and-verify). Set a small prompt budget. Require the configured model, original worker and returned evidence. Leave unsupported usage unknown.
 
 Use a new restricted identity and one controlled object. Start with the narrowest read, record the actual account returned by the provider and compare it to the expected identity. Obtain a separate owner decision before a write. Read back the same upstream object. Revoke the grant and verify denial.

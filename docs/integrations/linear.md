@@ -31,6 +31,8 @@ Use canonical object IDs for mutations. Each write is reviewed separately. The a
 - When the task completes, review the proposed `session.response`. Check the returned activity ID and the author on the original Linear issue. A normal issue event can instead use `issue.comment`. A follow-up prompt in the same session can reuse a successfully bound ADC session.
 - If no event appears, verify app installation, team access, webhook subscription, clock and exact callback. For a rejected mutation check ownership of the session, app grant and target IDs. Do not post an independent replacement issue as a workaround.
 
+Select `session.read` to [verify saved activities](../reply-verification.md) or `issue.read` for comments. The check uses the activity or comment ID returned by the write. It examines the app user, destination and body, including the expected activity type or parent comment. A session belonging to a different app user cannot receive progress, responses or errors. The [schema check](../../CONTRIBUTING.md#check-the-linear-schema) validates the fixed GraphQL documents offline. Each deployment still needs authorization and a live test.
+
 Disconnect by disabling the app webhook, revoking the connection in ADC, uninstalling the Linear integration and rotating the application secret if needed. Pending actions are withdrawn locally. Verify any in-flight write directly in Linear.
 
 [Linear agents](https://linear.app/developers/agents) · [OAuth](https://linear.app/developers/oauth-2-0-authentication) · [Webhooks](https://linear.app/developers/webhooks)

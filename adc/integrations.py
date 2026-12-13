@@ -463,8 +463,42 @@ def queue_writeback(tx, actor, task):
         )
 
 
+def withdraw_stale_notices(tx):
+    """A delayed review button must still have a pending gate and a mapped reviewer."""
+    notices = tx.all(
+        "SELECT a.* FROM actions a JOIN connections c ON c.id=a.connection_id "
+        "WHERE a.status IN ('awaiting_approval','queued') AND a.operation='review.notify' "
+        "AND NOT EXISTS (SELECT 1 FROM approvals g JOIN members m ON m.project_id=g.project_id "
+        "WHERE g.id=json_extract(a.params,'$.approval_id') AND g.project_id=a.project_id "
+        "AND g.kind='review' AND g.status='pending' AND m.role IN ('reviewer','owner') "
+        "AND m.user_id=json_extract(c.config,'$.reviewer_user'))"
+    )
+    for item in notices:
+        tx.sql(
+            "UPDATE approvals SET status='withdrawn',decided_at=? WHERE action_id=? AND status='pending'",
+            now(),
+            item["id"],
+        )
+        tx.edit(
+            "actions",
+            item["id"],
+            status="cancelled",
+            updated_at=now(),
+            error="Review or reviewer no longer available",
+        )
+        emit(
+            tx,
+            item["project_id"],
+            "system",
+            "action.cancelled",
+            action_id=item["id"],
+            recipients=[item["requester"]] if item["grant_id"] else [],
+        )
+
+
 async def execute_one(store):
     with store.tx() as tx:
+        withdraw_stale_notices(tx)
         action = tx.one("SELECT * FROM actions WHERE status='queued' ORDER BY rowid LIMIT 1")
         if not action:
             return False
@@ -535,7 +569,28 @@ def route(tx, actor, record, agent_id, writeback, approval):
         provider.check_operation(op, params)
     session_id = None
     previous = None
-    if source.get("session") or source.get("thread_ts"):
+    if (
+        connection["provider"] == "github"
+        and record["kind"] == "issue_comment.created"
+        and all(source.get(k) for k in ("repository", "object_id", "number", "user_id", "comment_id"))
+    ):
+        # A repository may receive comments from many different people. Continue only
+        # the same sender's conversation on the same issue with the same ADC agent.
+        previous = tx.one(
+            "SELECT t.* FROM tasks t JOIN incoming i ON i.task_id=t.id "
+            "WHERE t.project_id=? AND t.agent_id=? AND i.connection_id=? AND i.kind='issue_comment.created' "
+            "AND json_extract(t.source_json,'$.repository')=? AND json_extract(t.source_json,'$.object_id')=? "
+            "AND json_extract(t.source_json,'$.number')=? AND json_extract(t.source_json,'$.user_id')=? "
+            "ORDER BY t.rowid DESC LIMIT 1",
+            actor.project,
+            agent_id,
+            connection["id"],
+            source["repository"],
+            source["object_id"],
+            source["number"],
+            source["user_id"],
+        )
+    elif source.get("session") or source.get("thread_ts"):
         previous = tx.one(
             "SELECT t.* FROM tasks t WHERE t.agent_id=? AND "
             "json_extract(t.source_json,'$.connection_id')=? AND "
@@ -547,12 +602,12 @@ def route(tx, actor, record, agent_id, writeback, approval):
             source.get("thread_ts"),
             source.get("channel"),
         )
-        if previous and previous["status"] in ("cancelled", "rejected"):
-            previous = None
-        if previous and previous["status"] == "succeeded":
-            session = tx.get("sessions", actor.project, previous["session_id"])
-            if session["external_id"] or session["checkpoint"]:
-                session_id = session["id"]
+    if previous and previous["status"] in ("cancelled", "rejected"):
+        previous = None
+    if previous and previous["status"] == "succeeded":
+        session = tx.get("sessions", actor.project, previous["session_id"])
+        if session["external_id"] or session["checkpoint"]:
+            session_id = session["id"]
     text = record["summary"].strip() or "Review the linked event."
     task = create_task(
         tx,
