@@ -621,7 +621,9 @@ function Queue({ daily = false }: { daily?: boolean }) {
 }
 
 export function Workboard() {
-  const [tab, change] = useState("Work queue");
+  const [tab, change] = useState(
+    location.hash === "#/desk?tab=Plans" ? "Plans" : "Work queue",
+  );
   return (
     <>
       <Heading

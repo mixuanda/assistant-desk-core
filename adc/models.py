@@ -447,6 +447,10 @@ class PlanProposal(WorkSpec):
     request_id: Identifier
 
 
+class ThreadPlan(PlanProposal):
+    reply: Assignment
+
+
 class PlanReference(Model):
     plan_id: Identifier
 
@@ -457,6 +461,7 @@ class PlanLaunch(PlanReference):
 
 class Rebuild(PlanLaunch):
     request_id: Identifier
+    reply: Assignment | None = None
     ref: Identifier
     note: Note
 

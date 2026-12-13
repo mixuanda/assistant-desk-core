@@ -465,6 +465,18 @@ def stop_session(tx, pid, key, session):
     )
     for task in tasks:
         cancel(tx, actor, task["id"])
+    # A stop can also arrive while a failed integration is awaiting a replacement decision.
+    from ..threadplans import stop_plan
+
+    for root in tx.all(
+        "SELECT t.* FROM tasks t JOIN work_plans p ON p.thread_task=t.id "
+        "WHERE p.status IN ('pending','approved') AND t.project_id=? "
+        "AND json_extract(t.source_json,'$.connection_id')=? AND json_extract(t.source_json,'$.session')=?",
+        pid,
+        key,
+        session,
+    ):
+        stop_plan(tx, root)
     # A stop can arrive after the run has finished and before a human drafts the last reply.
     tx.sql(
         "UPDATE coordination SET stopped=1,ready=0 WHERE project_id=? AND connection_id=? "
@@ -584,7 +596,7 @@ def ingest(tx, connection, event):
     elif (
         config.get("route_agent")
         and event.dispatch
-        and decision != "context"
+        and decision in {None, "handoff"}
         and tx.one("SELECT automation FROM projects WHERE id=?", pid)["automation"]
     ):
         actor = Actor(key, "connection", pid, frozenset({"dispatch"}))

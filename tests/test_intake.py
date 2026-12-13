@@ -245,3 +245,27 @@ def test_first_receipt_does_not_authorize_execution_or_claim_live_latency(client
     check = post(c, "/actions/" + ref + "/verify-reply")
     assert check["state"] == "matched" and check["first_activity"]["elapsed_to_check_ms"] >= 0
     assert read(c, path)["first_action_check"] == check
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("What did the test cover?", "question"),
+        ("Thanks for the notes", "clarify"),
+        ("Please do not save this.", "context"),
+    ],
+)
+def test_mentions_without_an_assignment_do_not_auto_route(client, monkeypatch, text, intent):
+    c = client
+    send, agent = setup(c, monkeypatch, "slack", channel="C")
+    msg = {"type": "app_mention", "channel": "C", "ts": "22", "user": "member", "text": "<@app> " + text}
+    event = send(msg)
+    path = "/incoming/" + event["id"]
+    assert read(c, path)["decision"] == intent
+    assert send(dict(msg, type="message"))["duplicate"]
+    assert not read(c, "/tasks") and not read(c, "/approvals")
+    assert c.post(c.p + path + "/route", json={"agent_id": agent}).status_code == 409
+    c.put(
+        c.p + path + "/decision", json=dict(decision="handoff", note="Assignee confirmed")
+    ).raise_for_status()
+    assert post(c, path + "/route", {"agent_id": agent})["status"] == "awaiting_approval"

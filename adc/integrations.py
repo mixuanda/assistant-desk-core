@@ -718,6 +718,10 @@ def route(tx, actor, record, agent_id, writeback, approval, understanding=None, 
     require(
         agent["boundary"] == connection["boundary"], "Agent and connection must share a boundary", 403
     )
+    require(
+        record["decision"] in {None, "handoff"},
+        "Confirm the assignment before routing a question or ambiguous message",
+    )
     source = {**record["source_json"], "connection_id": connection["id"], "incoming": record["id"]}
     if writeback:
         provider = ADAPTERS[connection["provider"]](connection, {})

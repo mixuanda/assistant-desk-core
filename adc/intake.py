@@ -6,15 +6,15 @@ from .events import emit
 from .security import now, redact, require
 
 CONTEXT = re.compile(
-    r"\b(?:do not|don['’]t|never|no need to|please avoid)\s+(?:assign|delegate|start|work|dispatch|create|implement|send|open|file|do|act|take)\b"
+    r"\b(?:do not|don['’]t|never|no need to|please avoid)\s+(?:assign|delegate|start|work|dispatch|create|implement|review|save|fix|check|investigate|send|open|file|do|act|take)\b"
     r"|\b(?:context only|for (?:your )?(?:information|reference) only|no action (?:needed|required)|just (?:discussing|sharing)|fyi only)\b"
     r"|(?:不要|不用|不必|別|别|暂不|暫不|无需|無需|先不|禁止|勿)(?:再|先|直接)?(?:派|指派|分配|安排|交办|交辦|处理|處理|开工|開工|执行|執行|建[卡单單]|发[布送]|發[布送])"
     r"|(?:仅供参考|僅供參考|仅讨论|僅討論|只是讨论|只是討論|仅同步|僅同步|只是同步)",
     re.I,
 )
 HANDOFF = re.compile(
-    r"(?:^|[.!?]\s+)(?:(?:please|kindly|can you|could you|would you)\s+)*(?:assign|delegate|hand (?:this|it) (?:off|to)|dispatch|implement|fix|take (?:this|ownership)|create (?:an? |the )?(?:issue|ticket|task)|file (?:an? |the )?(?:issue|ticket|task))\b"
-    r"|(?:请|請|麻烦|麻煩|帮我|幫我|交给|交給|指派|分配|派单|派單|委派|安排)(?:你|把|将|將|一下|尽快|儘快|来|來|去|直接|\s)*.{0,80}?(?:处理|處理|负责|負責|交给|交給|派单|派單|指派|分配|完成|落实|落實|修好|修复|修復|实现|實現|创建|建立|建卡|建单|建單|做|送审|送審|提交|交付)"
+    r"(?:^|[.!?]\s+)(?:(?:please|kindly|can you|could you|would you)\s+)*(?:assign|delegate|hand (?:this|it) (?:off|to)|dispatch|implement|review|save|check|investigate|fix|take (?:this|ownership)|create (?:an? |the )?(?:issue|ticket|task)|file (?:an? |the )?(?:issue|ticket|task))\b"
+    r"|(?:请|請|麻烦|麻煩|帮我|幫我|交给|交給|指派|分配|派单|派單|委派|安排)(?:你|把|将|將|一下|尽快|儘快|来|來|去|直接|\s)*.{0,80}?(?:处理|處理|负责|負責|交给|交給|派单|派單|指派|分配|完成|落实|落實|修好|修复|修復|实现|實現|创建|建立|建卡|建单|建單|做|送审|送審|提交|交付|审核|審核|复核|複核|检查|檢查|保存)"
     r"|^(?:请|請)?(?:指派|委派|派单|派單|交给|交給)",
     re.I,
 )

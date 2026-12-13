@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Task } from "./types";
 import { Plus, ChevronLeft, ChevronRight, Layers3 } from "lucide-react";
 import {
   api,
@@ -39,6 +40,7 @@ type Proposed = {
   lead_id: string;
   successor?: string;
   previous?: string;
+  thread_task?: string;
   steps: Part[];
 };
 type Review = Proposed & {
@@ -46,6 +48,7 @@ type Review = Proposed & {
     spec: { goal: string; scope: string; parts: Spec[]; integration: Spec };
     inputs: Record<string, string[]>;
     rebuild?: { replace: string[]; note: string };
+    thread?: { reply: PlanReply; first_task: string; task_id: string };
   };
 };
 type Spec = {
@@ -58,21 +61,84 @@ type Spec = {
 };
 type Page = { items: Proposed[]; before?: number };
 
+export type PlanReply = {
+  phase: "plan";
+  responsibilities: string;
+  dependencies: string;
+  next_step: string;
+};
+export function ReplyFields({ approved }: { approved?: PlanReply }) {
+  return (
+    <>
+      {approved && (
+        <small>
+          The reviewed text is fixed. Check it against the original request.
+        </small>
+      )}
+      <label>
+        Responsibilities
+        <textarea
+          name="responsibilities"
+          rows={2}
+          required
+          maxLength={2000}
+          defaultValue={approved?.responsibilities}
+          readOnly={!!approved}
+        />
+      </label>
+      <label>
+        Dependencies
+        <textarea
+          name="dependencies"
+          rows={2}
+          required
+          maxLength={2000}
+          defaultValue={approved?.dependencies}
+          readOnly={!!approved}
+        />
+      </label>
+      <label>
+        Next step
+        <textarea
+          name="next_step"
+          rows={2}
+          required
+          maxLength={2000}
+          defaultValue={approved?.next_step}
+          readOnly={!!approved}
+        />
+      </label>
+    </>
+  );
+}
+
+function planReply(f: FormData): PlanReply {
+  return {
+    phase: "plan",
+    responsibilities: val(f, "responsibilities"),
+    dependencies: val(f, "dependencies"),
+    next_step: val(f, "next_step"),
+  };
+}
+
 function Unit({
   prefix,
   n,
   boundary,
   lead,
+  origin,
 }: {
   prefix: string;
   n?: number;
   boundary: string;
   lead: string;
+  origin?: Task;
 }) {
   const { overview } = useDesk();
-  const [id, assign] = useState("");
+  const [id, assign] = useState(n == null && origin ? origin.agent_id : "");
   const choices = overview.agents.filter(
     (a) =>
+      (n != null || !origin || a.id === origin.agent_id) &&
       a.id !== lead &&
       a.enabled &&
       a.permissions.includes("execute") &&
@@ -115,9 +181,11 @@ function Unit({
           <label>
             Model
             <select key={agent.id} name={prefix + "model"}>
-              {agent.models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
+              {agent.models
+                .filter((m) => !root || !origin || m === origin.model)
+                .map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
             </select>
           </label>
         )}
@@ -125,10 +193,23 @@ function Unit({
           Delivery review
           <select
             name={prefix + "acceptance"}
-            defaultValue={root ? "large" : "small"}
+            defaultValue={
+              root
+                ? origin?.review_level === "independent"
+                  ? "medium"
+                  : origin?.review_level && origin.review_level !== "none"
+                    ? origin.review_level
+                    : "large"
+                : "small"
+            }
           >
-            <option value="small">Small · lead</option>
-            <option value="medium">Medium · 1 service and lead</option>
+            {(!root ||
+              !["medium", "large", "independent"].includes(
+                origin?.review_level || "",
+              )) && <option value="small">Small · lead</option>}
+            {(!root || origin?.review_level !== "large") && (
+              <option value="medium">Medium · 1 service and lead</option>
+            )}
             <option value="large">Large · 2 services and lead</option>
           </select>
         </label>
@@ -142,6 +223,8 @@ function Unit({
         <textarea
           rows={2}
           required
+          defaultValue={root ? origin?.criteria : undefined}
+          readOnly={root && !!origin?.criteria}
           name={prefix + "criteria"}
           maxLength={2000}
         />
@@ -163,10 +246,14 @@ function Unit({
           </div>
         </div>
       )}
-      <label className="check">
-        <input type="checkbox" name={prefix + "founder"} />
-        Require an owner decision before execution
-      </label>
+      {origin ? (
+        <small>Owner approval required before execution</small>
+      ) : (
+        <label className="check">
+          <input type="checkbox" name={prefix + "founder"} />
+          Require an owner decision before execution
+        </label>
+      )}
       {!root && (
         <details className="plan-disclosure">
           <summary>Schedule & estimates</summary>
@@ -192,15 +279,20 @@ function unit(f: FormData, prefix: string) {
   };
 }
 
-function Propose() {
+export function Propose({ origin }: { origin?: Task }) {
   const { p, overview, refresh, notify, close } = useDesk();
   const [id] = useState(requestId);
   const [n, set] = useState(2);
-  const [lead, select] = useState("");
-  const [title, name] = useState("");
+  const [lead, select] = useState(origin?.lead_id || "");
+  const [title, name] = useState(origin?.title || "");
+  const target = overview.agents.find((a) => a.id === origin?.agent_id);
   const leads = overview.agents.filter(
     (a) =>
       a.enabled &&
+      (!origin ||
+        (a.id !== origin.agent_id &&
+          a.boundary === target?.boundary &&
+          (!origin.lead_id || origin.lead_id === a.id))) &&
       a.role === "coordinator" &&
       a.permissions.includes("read") &&
       a.permissions.includes("approve"),
@@ -225,17 +317,22 @@ function Propose() {
             ...unit(f, prefix),
           };
         });
-        await api(p + "/plans", "POST", {
-          request_id: id,
-          title,
-          goal,
-          scope,
-          distinct_tasks,
-          overlap_note,
-          lead_id: lead,
-          parts,
-          integration: unit(f, "integration."),
-        });
+        await api(
+          p + (origin ? "/tasks/" + origin.id : "") + "/plans",
+          "POST",
+          {
+            reply: origin ? planReply(f) : undefined,
+            request_id: id,
+            title,
+            goal,
+            scope,
+            distinct_tasks,
+            overlap_note,
+            lead_id: lead,
+            parts,
+            integration: unit(f, "integration."),
+          },
+        );
         refresh();
         close();
         notify("Plan submitted for review. No tasks launched.");
@@ -246,6 +343,17 @@ function Propose() {
         parts and the integration criteria. You can launch the approved version
         later.
       </p>
+      {origin && (
+        <div className="notice stack">
+          <b>Original request · {short(origin.id)}</b>
+          <p className="prose">{origin.prompt}</p>
+          <small>
+            Keep {target?.name} for the final result. Launch replaces the
+            unstarted instructions with the reviewed brief, keeps the original
+            event and session, and requires fresh owner decisions for all steps.
+          </small>
+        </div>
+      )}
       <label>
         Plan title
         <input
@@ -281,6 +389,8 @@ function Propose() {
           <Planning
             title={title}
             prefix="integration."
+            agent={origin?.agent_id}
+            session={origin?.session_id}
             boundary={boundary}
             requiredGoal
           />
@@ -288,6 +398,7 @@ function Propose() {
             <Unit
               key={i}
               n={i + 1}
+              origin={origin}
               prefix={"part-" + (i + 1) + "."}
               boundary={boundary}
               lead={lead}
@@ -306,7 +417,22 @@ function Propose() {
               </button>
             )}
           </div>
-          <Unit prefix="integration." boundary={boundary} lead={lead} />
+          <Unit
+            prefix="integration."
+            boundary={boundary}
+            lead={lead}
+            origin={origin}
+          />
+          {origin && (
+            <div className="stack plan-unit">
+              <h3>Reply on the original thread</h3>
+              <p>
+                Summarize the plan for the requester. Launch prepares this exact
+                text for separate approval. All steps wait for readback.
+              </p>
+              <ReplyFields />
+            </div>
+          )}
         </>
       )}
     </Form>
@@ -337,6 +463,16 @@ function Preview({ plan, action }: { plan: Proposed; action: string }) {
         </p>
       </div>
       <small className="wrap">Revision {data.revision}</small>
+      {data.material.thread && (
+        <div className="stack notice">
+          <b>Original thread · {short(data.material.thread.first_task)}</b>
+          <p>
+            Responsibilities · {data.material.thread.reply.responsibilities}
+          </p>
+          <p>Dependencies · {data.material.thread.reply.dependencies}</p>
+          <p>Next step · {data.material.thread.reply.next_step}</p>
+        </div>
+      )}
       {rebuild && (
         <p className="notice warn">
           Recheck {rebuild.replace.join(", ")} · {rebuild.note}. Each
@@ -384,7 +520,13 @@ function Preview({ plan, action }: { plan: Proposed; action: string }) {
           plan_id: data.id,
           revision: action === "withdraw" ? undefined : data.revision,
           note: val(f, "note") || undefined,
-          ...(rework ? { ref: val(f, "ref"), request_id: key } : {}),
+          ...(rework
+            ? {
+                ref: val(f, "ref"),
+                request_id: key,
+                reply: data.thread_task ? planReply(f) : undefined,
+              }
+            : {}),
         });
         close();
         refresh();
@@ -401,8 +543,9 @@ function Preview({ plan, action }: { plan: Proposed; action: string }) {
       {launching ? (
         <label className="check">
           <input type="checkbox" required />
-          Launch this version. Eligible tasks without additional gates may start
-          immediately.
+          {data.thread_task
+            ? "Launch this version. Wait for approval of each step and verified readback of the plan reply."
+            : "Launch this version. Eligible tasks without additional gates may start immediately."}
         </label>
       ) : (
         <>
@@ -423,6 +566,16 @@ function Preview({ plan, action }: { plan: Proposed; action: string }) {
                   ))}
                 </select>
               </label>
+              {data.thread_task && (
+                <div className="stack plan-unit">
+                  <h3>Revised plan reply</h3>
+                  <p>
+                    Explain the change on the same thread. The first confirmed
+                    understanding stays in place.
+                  </p>
+                  <ReplyFields />
+                </div>
+              )}
             </>
           )}
           <label>
@@ -471,7 +624,8 @@ export function Plans() {
         />
       ) : (
         data.items.map((r) => {
-          const mine = me.id === r.requester && dispatch;
+          const mine =
+            me.id === r.requester && dispatch && (!r.thread_task || manage);
           const root = r.steps.find((s) => s.ref === "integration");
           const next = (action: string, label: string) =>
             show(label, <Preview action={action} plan={r} />, true);
@@ -488,6 +642,11 @@ export function Plans() {
                 {short(r.id)} · {fullTime(r.created_at)} · Lead{" "}
                 {nameOf(overview.agents, r.lead_id)} · {short(r.revision)}
               </small>
+              {r.thread_task && (
+                <a href={"#/tasks/" + (root?.id || r.thread_task)}>
+                  Original thread · {short(root?.id || r.thread_task)}
+                </a>
+              )}
               {!!r.steps.length && (
                 <div className="desk-changes">
                   {r.steps.map((s) => (

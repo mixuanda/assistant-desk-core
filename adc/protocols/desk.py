@@ -18,6 +18,7 @@ from ..models import (
     ReleaseDecision,
     SourceLink,
     ThreadMessage,
+    ThreadPlan,
     Watch,
 )
 
@@ -148,6 +149,12 @@ def progress(request: Request, task_id: str, actor: Actor = Depends(reader)):
 def prepare(request: Request, task_id: str, body: ThreadMessage, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
         return threads.queue(tx, actor, task_id, body)
+
+
+@router.post("/tasks/{task_id}/plans", status_code=201)
+def propose_on_thread(request: Request, task_id: str, body: ThreadPlan, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return workplans.propose(tx, actor, body, thread_task=task_id)
 
 
 @router.get("/plans")

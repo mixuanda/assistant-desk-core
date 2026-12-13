@@ -1,6 +1,6 @@
 """Independently reviewed work breakdowns with explicit launch and scoped rebuilds."""
 
-from . import planning, reviews
+from . import planning, reviews, threadplans
 from .events import emit, record_once
 from .models import Task, WorkSpec
 from .security import digest, json_text, now, redact, require, uid
@@ -43,7 +43,7 @@ def page(tx, actor, before, limit):
     actor.human()
     actor.need("read")
     rows = tx.all(
-        "SELECT rowid AS cursor,id,title,revision,status,requester,lead_id,previous,successor,created_at,launched_at "
+        "SELECT rowid AS cursor,id,title,revision,status,requester,lead_id,previous,successor,thread_task,created_at,launched_at "
         "FROM work_plans WHERE project_id=? AND (?=0 OR rowid<?) ORDER BY rowid DESC LIMIT ?",
         actor.project,
         before,
@@ -143,8 +143,8 @@ def choose(tx, actor, spec):
     return lead["boundary"], agents
 
 
-def compare(tx, actor, spec, boundary):
-    found = planning.matches(tx, actor, spec.goal, boundary, title=spec.title)
+def compare(tx, actor, spec, boundary, session=None):
+    found = planning.matches(tx, actor, spec.goal, boundary, session, title=spec.title)
     require(
         {r["id"] for r in found} == set(spec.distinct_tasks) and (not found or spec.overlap_note),
         "Compare existing tasks before proposing or launching this plan",
@@ -162,19 +162,27 @@ def compare(tx, actor, spec, boundary):
     )
 
 
-def propose(tx, actor, body):
+def propose(tx, actor, body, *, thread_task=None):
     author(tx, actor)
+    if thread_task:
+        threadplans.authority(actor)
 
     def create():
-        spec = WorkSpec.model_validate(body.model_dump(exclude={"request_id"}))
+        spec = WorkSpec.model_validate(body.model_dump(exclude={"request_id", "reply"}))
         boundary, agents = choose(tx, actor, spec)
-        compare(tx, actor, spec, boundary)
-        return save(tx, actor, spec, boundary, agents)
+        thread = None
+        session = None
+        if thread_task:
+            thread = threadplans.prepare(tx, actor, thread_task, spec, agents, body.reply)
+            session = tx.get("tasks", actor.project, thread_task)["session_id"]
+        compare(tx, actor, spec, boundary, session)
+        return save(tx, actor, spec, boundary, agents, thread=thread)
 
-    return record_once(tx, actor, body.request_id, "propose_plan", body.model_dump(), create)
+    operation = "propose_plan" if not thread_task else "plan_thread_" + thread_task
+    return record_once(tx, actor, body.request_id, operation, body.model_dump(), create)
 
 
-def save(tx, actor, spec, boundary, agents, previous=None, rebuild=None):
+def save(tx, actor, spec, boundary, agents, previous=None, rebuild=None, thread=None):
     from .orchestrator import request_approval
 
     key = uid("pln")
@@ -188,6 +196,8 @@ def save(tx, actor, spec, boundary, agents, previous=None, rebuild=None):
         previous=previous,
         rebuild=rebuild,
     )
+    if thread:
+        material["thread"] = thread
     require(redact(material) == material, "Remove credentials from this plan", 422)
     revision = digest(json_text(material))
     gate = request_approval(
@@ -209,6 +219,7 @@ def save(tx, actor, spec, boundary, agents, previous=None, rebuild=None):
         material=material,
         status="pending",
         approval_id=gate["id"],
+        thread_task=thread["task_id"] if thread else None,
         previous=previous,
         created_at=now(),
     )
@@ -296,6 +307,8 @@ def withdraw(tx, actor, body):
         "Only the original proposer or owner can withdraw",
         403,
     )
+    if row["thread_task"]:
+        threadplans.authority(actor)
     require(row["status"] in {"approved", "pending"}, "Plan cannot be withdrawn")
     tx.sql(
         "UPDATE approvals SET status='withdrawn',decided_at=? WHERE id=? AND status='pending'",
@@ -386,9 +399,20 @@ def rebuild(tx, actor, body):
             agents == row["material"]["agents"] and boundary == row["boundary"],
             "Reconfirm the original assignments",
         )
-        return save(tx, actor, spec, boundary, agents, previous=row["id"], rebuild=changes)
+        thread = None
+        if row["thread_task"]:
+            target = changes["previous_steps"][ROOT]["id"]
+            thread = threadplans.prepare(tx, actor, target, spec, agents, body.reply, replacing=True)
+        else:
+            require(body.reply is None, "Only a linked plan can request a thread reply", 422)
+        return save(
+            tx, actor, spec, boundary, agents, previous=row["id"], rebuild=changes, thread=thread
+        )
 
-    return record_once(tx, actor, body.request_id, "rebuild_plan", body.model_dump(), create)
+    payload = body.model_dump()
+    if not body.reply:
+        payload.pop("reply")
+    return record_once(tx, actor, body.request_id, "rebuild_plan", payload, create)
 
 
 def approved(tx, actor, row, revision):
@@ -413,6 +437,7 @@ def approved(tx, actor, row, revision):
         and data["plan_id"] == row["id"],
         "This reviewed assignment changed. Withdraw and review again.",
     )
+    threadplans.fresh(tx, actor, row, spec, agents)
     if rebuilt := data.get("rebuild"):
         original = tx.get("work_plans", actor.project, row["previous"])
         require(
@@ -462,19 +487,29 @@ def launch(tx, actor, body):
                 )
             else:
                 payload["scope"] = spec.scope
-            new = create_task(
-                tx,
-                actor,
-                Task(
-                    **payload,
-                    title=spec.title if ref == ROOT else part.title,
-                    depends_on=[ids[k] for k in row["material"]["inputs"][ref]],
-                    lead_id=spec.lead_id,
-                    boundary=row["boundary"],
-                ),
-                workflow=row["id"],
-                stage=index,
+            request = Task(
+                **payload,
+                title=spec.title if ref == ROOT else part.title,
+                depends_on=[ids[k] for k in row["material"]["inputs"][ref]],
+                lead_id=spec.lead_id,
+                boundary=row["boundary"],
             )
+            linked = ref == ROOT and row["thread_task"]
+            if linked and not changes:
+                new = threadplans.integrate(tx, actor, row, request, index)
+            else:
+                source = (
+                    threadplans.anchor_for_rebuild(tx, actor, row)["source_json"] if linked else None
+                )
+                new = create_task(
+                    tx,
+                    actor,
+                    request,
+                    workflow=row["id"],
+                    stage=index,
+                    source=source,
+                    writeback=bool(linked),
+                )
             ids[ref] = new["id"]
             if changes:
                 previous = tx.get("tasks", actor.project, old[ref]["id"])
@@ -499,6 +534,8 @@ def launch(tx, actor, body):
     if changes:
         tx.edit("work_plans", row["previous"], successor=row["id"])
     tx.edit("work_plans", row["id"], status="launched", launched_at=now())
+    if row["thread_task"]:
+        threadplans.attach(tx, actor, row, ids[ROOT])
     emit(
         tx,
         actor.project,

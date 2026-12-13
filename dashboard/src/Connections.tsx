@@ -955,6 +955,13 @@ function IncomingData({
           <CopyText text={event.reply_action} />
         </div>
       )}
+      {event.status === "pending" &&
+        (event.decision === "question" || event.decision === "clarify") && (
+          <p className="muted">
+            Confirm an assignment under <b>Correct classification</b> before
+            routing work.
+          </p>
+        )}
       {event.decision === "question" && event.status === "pending" && (
         <details>
           <summary>Prepare a direct reply</summary>
@@ -1002,7 +1009,8 @@ function IncomingData({
           Open task <ChevronRight />
         </a>
       ) : (
-        event.status === "pending" && (
+        event.status === "pending" &&
+        (!event.decision || event.decision === "handoff") && (
           <Form
             label="Route to agent"
             submit={async (f) => {

@@ -11,6 +11,7 @@ import {
   Wait,
 } from "./ui";
 import { ActionData } from "./Connections";
+import { Propose, ReplyFields, type PlanReply } from "./Plans";
 import type { Task } from "./types";
 
 const names: Record<string, string> = {
@@ -32,9 +33,21 @@ type Tracker = {
   ready: boolean;
   steps: Stage[];
   next_phase?: string;
+  can_plan?: boolean;
+  plan_id?: string;
+  proposal?: { id: string; status: string };
+  reviewed_reply?: PlanReply;
 };
 
-function Prepare({ task, phase }: { task: Task; phase: string }) {
+function Prepare({
+  task,
+  phase,
+  approved,
+}: {
+  task: Task;
+  phase: string;
+  approved?: PlanReply;
+}) {
   const { p, close, refresh, notify } = useDesk();
   return (
     <Form
@@ -65,25 +78,7 @@ function Prepare({ task, phase }: { task: Task; phase: string }) {
           <textarea name="understanding" rows={4} maxLength={2000} required />
         </label>
       ) : phase === "plan" ? (
-        <>
-          <label>
-            Responsibilities
-            <textarea
-              name="responsibilities"
-              rows={2}
-              required
-              maxLength={2000}
-            />
-          </label>
-          <label>
-            Dependencies
-            <textarea name="dependencies" rows={2} required maxLength={2000} />
-          </label>
-          <label>
-            Next step
-            <textarea name="next_step" rows={2} required maxLength={2000} />
-          </label>
-        </>
+        <ReplyFields approved={approved} />
       ) : (
         <>
           <small>
@@ -174,13 +169,48 @@ export function ProgressThread({ task }: { task: Task }) {
             ))}
           </>
         )}
+        {manage && data.can_plan && (
+          <div className="notice stack">
+            <b>Does this need more than one task?</b>
+            <p>
+              Use this request for the integrated result. A separate coordinator
+              reviews the steps and the exact plan reply before you launch.
+            </p>
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={() =>
+                  show("Plan this request", <Propose origin={task} />, true)
+                }
+              >
+                Plan this request
+              </button>
+            </div>
+          </div>
+        )}
+        {(data.proposal || data.plan_id) && (
+          <div className="notice stack">
+            <b>
+              {data.proposal
+                ? "Plan " + titleCase(data.proposal.status)
+                : "Linked plan"}
+            </b>
+            <a href="#/desk?tab=Plans">
+              View work plans · {short(data.proposal?.id || data.plan_id)}
+            </a>
+          </div>
+        )}
         {manage && data.next_phase && (
           <div>
             <button
               onClick={() =>
                 show(
                   names[data.next_phase!],
-                  <Prepare task={task} phase={data.next_phase!} />,
+                  <Prepare
+                    task={task}
+                    phase={data.next_phase!}
+                    approved={data.reviewed_reply}
+                  />,
                   true,
                 )
               }

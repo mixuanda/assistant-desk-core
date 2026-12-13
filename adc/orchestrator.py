@@ -494,7 +494,22 @@ def cancel(tx, actor, task_id):
     actor.need("dispatch")
     task = tx.get("tasks", actor.project, task_id)
     require(actor.can_read_task(task), "Not allowed to cancel this task", 403)
+    if actor.kind == "agent" and task["workflow_id"]:
+        require(
+            not tx.one(
+                "SELECT 1 FROM plan_steps s JOIN work_plans p ON p.id=s.plan_id "
+                "WHERE s.task_id=? AND s.ref='integration' AND p.thread_task IS NOT NULL",
+                task_id,
+            ),
+            "Only an operator or the original source can stop a linked plan",
+            403,
+        )
+    return cancel_local(tx, actor.id, task)
+
+
+def cancel_local(tx, source, task):
     require(task["ownership"] == "local", "A different system owns this task")
+    task_id = task["id"]
     status = task["status"]
     if status in ("cancelled", "cancelling"):
         return task
@@ -502,7 +517,7 @@ def cancel(tx, actor, task_id):
     if status in ("accepted", "running"):
         tx.edit("runs", task["current_run"], status="cancelling")
         transition(
-            tx, task, actor.id, "cancelling", reason="Stop requested. Waiting for executor confirmation."
+            tx, task, source, "cancelling", reason="Stop requested. Waiting for executor confirmation."
         )
     else:
         if status == "dispatched":
@@ -512,8 +527,8 @@ def cancel(tx, actor, task_id):
             now(),
             task_id,
         )
-        transition(tx, task, actor.id, "cancelled", reason="Cancelled before acceptance")
-    return tx.get("tasks", actor.project, task_id)
+        transition(tx, task, source, "cancelled", reason="Cancelled before acceptance")
+    return tx.get("tasks", task["project_id"], task_id)
 
 
 def halt_execution(tx, actor, *, agent_id=None, worker_id=None):
@@ -545,10 +560,23 @@ def recover(tx, actor, task_id, body: Recover):
     )
     require(not task["superseded_by"], "This delivery has been superseded")
     from .followup import before_recovery
+    from .threadplans import outstanding
+
+    require(
+        not outstanding(tx, task_id), "Withdraw the proposed replacement before recovering this task"
+    )
 
     require(
         not tx.one("SELECT 1 FROM coordination WHERE task_id=? AND stopped=1", task_id),
         "This coordinated thread was stopped",
+    )
+    require(
+        not tx.one(
+            "SELECT 1 FROM plan_steps s JOIN coordination c ON c.task_id=s.task_id "
+            "WHERE s.plan_id=? AND s.ref='integration' AND c.stopped=1",
+            task["workflow_id"],
+        ),
+        "The original thread was stopped",
     )
     before_recovery(tx, actor, task)
     if task["status"] in {"interrupted", "timed_out"}:

@@ -11,12 +11,28 @@ from .security import now, redact, require
 PHASES = ("understanding", "plan", "delivery")
 REPLACEABLE = {"rejected", "cancelled", "not_applied", "failed"}
 PRE_START = {"queued", "blocked", "awaiting_approval"}
-WAIT = """EXISTS(SELECT 1 FROM coordination o JOIN connections cc ON cc.id=o.connection_id
+# New steps in a linked plan all wait for the same original thread.
+WAIT = """(EXISTS(SELECT 1 FROM coordination o JOIN connections cc ON cc.id=o.connection_id
   WHERE o.task_id=t.id AND (o.ready=0 OR o.stopped=1 OR cc.status<>'connected'
-  OR cc.identity IS NOT o.identity OR cc.boundary<>o.boundary))"""
+  OR cc.identity IS NOT o.identity OR cc.boundary<>o.boundary))
+ OR EXISTS(SELECT 1 FROM work_plans p
+  LEFT JOIN plan_steps ps ON ps.plan_id=p.id AND ps.ref='integration'
+  LEFT JOIN tasks parent ON parent.id=ps.task_id
+  LEFT JOIN coordination oc ON oc.task_id=parent.id
+  LEFT JOIN connections pc ON pc.id=oc.connection_id
+  WHERE p.id=t.workflow_id AND p.thread_task IS NOT NULL AND (
+   p.status<>'launched' OR p.successor IS NOT NULL OR parent.id IS NULL OR oc.ready IS NOT 1 OR oc.stopped IS NOT 0
+   OR pc.status IS NOT 'connected' OR pc.identity IS NOT oc.identity OR pc.boundary IS NOT oc.boundary
+   OR parent.status IN ('awaiting_approval','cancelling','cancelled','rejected')
+   OR EXISTS(SELECT 1 FROM followups WHERE task_id=parent.id AND kind='internal' AND status IN ('open','evidence'))
+  )))"""
 
 
 def current(tx, task_id, phase):
+    if phase == "understanding":
+        inherited = tx.one("SELECT first_task FROM coordination WHERE task_id=?", task_id)
+        if inherited and inherited["first_task"]:
+            task_id = inherited["first_task"]
     return tx.one(
         "SELECT id,phase,operation,status,updated_at FROM actions WHERE update_task_id=? "
         "AND phase=? ORDER BY rowid DESC LIMIT 1",
@@ -53,13 +69,18 @@ def context(tx, task):
 
 def describe(tx, actor, task_id):
     task = read_task(tx, actor, task_id)
+    from .threadplans import outstanding, stageable
+
     actor.human()
     info = context(tx, task)
+    proposal = outstanding(tx, task_id)
     steps = inspected(tx, task_id, actor.project)
     pending = None
     if (
         task["ownership"] == "local"
         and task["writeback"]
+        and not task["superseded_by"]
+        and not proposal
         and (task["source_json"] or {}).get("incoming")
         and not (info or {}).get("stopped")
     ):
@@ -74,11 +95,29 @@ def describe(tx, actor, task_id):
                 break
             if record.get("check") != "matched":
                 break
+    can_plan = bool(
+        pending == "plan"
+        and steps[1]["status"] == "not_requested"
+        and actor.interactive
+        and "manage" in actor.grants
+        and actor.id == task["requester"]
+        and stageable(tx, task)
+        and tx.get("incoming", actor.project, task["source_json"]["incoming"])["decision"]
+        in {None, "handoff"}
+    )
+    reviewed_reply = None
+    if pending == "plan" and task["workflow_id"]:
+        plan = tx.get("work_plans", actor.project, task["workflow_id"])
+        reviewed_reply = plan["material"].get("thread", {}).get("reply")
     return dict(
+        can_plan=can_plan,
+        reviewed_reply=reviewed_reply,
         active=bool(info),
         stopped=bool(info and info["stopped"]),
         ready=bool(info and info["ready"]),
         next_phase=pending,
+        proposal=proposal,
+        plan_id=task["workflow_id"] if info else None,
         steps=steps,
     )
 
@@ -138,6 +177,14 @@ def queue(tx, actor, task_id, body):
     task = read_task(tx, actor, task_id)
     view = describe(tx, actor, task_id)
     require(view["next_phase"] == body.phase, "Check the previous reply, task state and exact phase")
+    if body.phase == "plan" and task["workflow_id"]:
+        plan = tx.get("work_plans", actor.project, task["workflow_id"])
+        require(
+            plan["status"] == "launched"
+            and not plan["successor"]
+            and plan["material"].get("thread", {}).get("reply") == body.model_dump(),
+            "Use the reviewed plan reply for this request",
+        )
     source = task["source_json"]
     conn = tx.get("connections", actor.project, source["connection_id"])
     require(
@@ -211,12 +258,20 @@ def checked(tx, action):
     tid = action["update_task_id"]
     if not tid:
         return
-    steps = inspected(tx, tid, action["project_id"])
-    tx.sql(
-        "UPDATE coordination SET ready=? WHERE task_id=? AND stopped=0",
-        int(prior_match(steps, "delivery")),
+    for row in tx.all(
+        "SELECT task_id FROM coordination WHERE project_id=? AND stopped=0 AND "
+        "(task_id=? OR (first_task=? AND ?='understanding'))",
+        action["project_id"],
         tid,
-    )
+        tid,
+        action["phase"],
+    ):
+        steps = inspected(tx, row["task_id"], action["project_id"])
+        tx.sql(
+            "UPDATE coordination SET ready=? WHERE task_id=?",
+            int(prior_match(steps, "delivery")),
+            row["task_id"],
+        )
 
 
 def may_send(tx, conn, action):
@@ -230,6 +285,7 @@ def may_send(tx, conn, action):
         not info
         or not same_identity(conn, info)
         or task["ownership"] != "local"
+        or task["superseded_by"]
         or not task["writeback"]
     ):
         return False
@@ -241,6 +297,16 @@ def may_send(tx, conn, action):
         return False
     if not prior_match(inspected(tx, tid, task["project_id"]), phase):
         return False
+    if phase == "plan" and task["workflow_id"]:
+        plan = tx.get("work_plans", task["project_id"], task["workflow_id"])
+        if not plan["thread_task"] or plan["status"] != "launched" or plan["successor"]:
+            return False
+        from .models import Assignment
+
+        if action["params"].get("text") != content(
+            task, Assignment.model_validate(plan["material"]["thread"]["reply"])
+        ):
+            return False
     try:
         expected = routing(conn, task["source_json"], phase, action["params"]["text"])
     except (KeyError, AdapterError, HTTPException):
@@ -249,6 +315,9 @@ def may_send(tx, conn, action):
 
 
 def stop(tx, task):
+    from .threadplans import stop_plan
+
+    stop_plan(tx, task)
     tx.sql("UPDATE coordination SET stopped=1,ready=0 WHERE task_id=?", task["id"])
     for row in tx.all(
         "SELECT id FROM actions WHERE update_task_id=? AND status IN ('queued','awaiting_approval')",

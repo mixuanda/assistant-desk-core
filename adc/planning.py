@@ -40,9 +40,11 @@ def fields(body):
     return dict(due_at=body.due_at, eta_at=body.eta_at, estimate=estimate or None)
 
 
-def prepare(tx, actor, body, agent):
+def prepare(tx, actor, body, agent, *, current_session=None):
     if body.goal:
-        found = matches(tx, actor, body.goal, agent["boundary"], body.session_id, body.title)
+        found = matches(
+            tx, actor, body.goal, agent["boundary"], current_session or body.session_id, body.title
+        )
         require(len(found) <= 50, "Narrow the goal and title before comparing more than 50 tasks")
         require(
             {m["id"] for m in found} == set(body.distinct_tasks) and (not found or body.overlap_note),
