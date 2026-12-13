@@ -74,6 +74,7 @@ def grant(tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False,
     require(record, "Missing, revoked or expired credential", 401)
     kind, ident, cid = record["kind"], record["subject"], record["id"]
     if kind == "mcp" and mcp:
+        require(record["resource"] == tx.mcp_resource, "MCP resource changed", 401)
         kind = "agent"
     require(kind in {"agent", "user", "worker", "session"}, "Invalid credential type", 401)
     require(allow_cookie or kind != "session", "Session must use a cookie", 401)
@@ -125,6 +126,15 @@ def authenticated(request: Request, project="") -> Actor:
     with request.app.state.store.tx() as tx:
         actor = grant(tx, raw, project, allow_cookie=via_cookie)
         require(not via_cookie or actor.kind == "user", "Invalid session", 401)
+        cfg = request.app.state.store.settings
+        if cfg.worker_base != cfg.origin:
+            # External agents share claim and report paths with paired workers.
+            # Keep each type of credential on its own side of a split deployment.
+            require(
+                (actor.kind == "worker") == (request.state.network_role == "worker"),
+                "Credential is not valid on this origin",
+                403,
+            )
         return actor
 
 

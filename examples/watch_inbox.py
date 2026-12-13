@@ -19,7 +19,7 @@ async def listen(acknowledge):
     if key.stat().st_mode & 0o077:
         raise SystemExit("Use a private token file (0600)")
     headers = {**access_headers(), "Authorization": "Bearer " + key.read_text().strip()}
-    url = valid_origin(os.environ["ADC_ORIGIN"]) + "/mcp"
+    url = valid_origin(os.environ.get("ADC_MCP_ORIGIN") or os.environ["ADC_ORIGIN"]) + "/mcp"
     changes = asyncio.Event()
     uri = "adc://inbox/pending"
 

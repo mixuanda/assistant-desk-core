@@ -46,13 +46,15 @@ To remove the local entry use `codex mcp remove adc-studio`. Revoke its ADC cred
 
 ## 2B. Streamable HTTP with an explicit bearer
 
+The examples below use a shared hostname. When [routes are separate](networking.md), replace the entire MCP origin with `ADC_MCP_ORIGIN` for the endpoint, issuer, discovery, resource indicator and stdio bridge. Owner consent still uses the dashboard. The approving browser needs access to both origins.
+
 Use `https://desk.example.org/mcp` and secret-store injection for `Authorization: Bearer <scoped-credential>`. Never append the token to a URL. For Codex CLI, inject the secret into the client environment under `STUDIO_ADC_TOKEN`, then register only its variable name.
 
 ```sh
 codex mcp add adc-studio --url https://desk.example.org/mcp --bearer-token-env-var STUDIO_ADC_TOKEN
 ```
 
-Set `Accept: application/json, text/event-stream`, `Content-Type: application/json` and, after initialization, `MCP-Protocol-Version` to the negotiated version. Pass a bearer with **every** request. If an Origin header is supplied it must match the configured ADC origin. Cross-origin browser JavaScript is not enabled. For Cloudflare machine authentication, use the [Access instructions](cloudflare.md). The local bridge can supply both Access headers and the ADC bearer.
+Set `Accept: application/json, text/event-stream`, `Content-Type: application/json` and, after initialization, `MCP-Protocol-Version` to the negotiated version. Pass a bearer with **every** request. If an Origin header is supplied it must match the configured MCP origin. Cross-origin browser JavaScript is not enabled. For Cloudflare machine authentication, use the [Access instructions](cloudflare.md). The local bridge can supply both Access headers and the ADC bearer.
 
 ## 2C. Remote OAuth with PKCE
 

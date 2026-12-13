@@ -59,8 +59,8 @@ def read_state(tx, purpose, key, consume=False):
 def metadata(request: Request):
     cfg = request.app.state.store.settings
     return {
-        "resource": cfg.origin + "/mcp",
-        "authorization_servers": [cfg.origin] if cfg.oauth_redirects else [],
+        "resource": cfg.mcp_base + "/mcp",
+        "authorization_servers": [cfg.mcp_base] if cfg.oauth_redirects else [],
         "scopes_supported": sorted(AGENT_GRANTS),
         "bearer_methods_supported": ["header"],
     }
@@ -70,7 +70,7 @@ def metadata(request: Request):
 def server_metadata(request: Request):
     cfg = request.app.state.store.settings
     require(cfg.oauth_redirects, "MCP OAuth is not configured", 404)
-    origin = cfg.origin
+    origin = cfg.mcp_base
     return {
         "issuer": origin,
         "authorization_endpoint": origin + "/oauth/authorize",
@@ -85,13 +85,20 @@ def server_metadata(request: Request):
 
 
 def allowed(cfg, uri):
-    url = urlsplit(uri)
+    if uri not in cfg.oauth_redirects or len(uri) > 2048:
+        return False
+    try:
+        url = urlsplit(uri)
+        port = url.port
+    except ValueError:
+        return False
     return (
-        uri in cfg.oauth_redirects
-        and url.hostname
+        url.hostname
+        and port != 0
+        and not any(c.isspace() or ord(c) < 32 or c == chr(92) for c in uri)
         and not url.fragment
-        and not url.username
-        and not url.password
+        and url.username is None
+        and url.password is None
         and (
             url.scheme == "https"
             or url.scheme == "http"
@@ -143,16 +150,18 @@ def authorize(
     scopes = sorted(set(scope.split()))
     require(
         response_type == "code"
+        and len(request.query_params.multi_items()) == len(request.query_params)
         and state
         and len(state) <= 2048
         and code_challenge_method == "S256"
         and re.fullmatch("[a-zA-Z0-9_-]{43}", code_challenge)
-        and resource == store.settings.origin + "/mcp"
+        and resource == store.settings.mcp_base + "/mcp"
         and scopes
         and set(scopes) <= AGENT_GRANTS,
         "Invalid authorization parameters",
         400,
     )
+    request.app.state.limits.check(request.client.host, "oauth-consent")
     with store.tx() as tx:
         client = tx.one("SELECT * FROM oauth_clients WHERE id=?", client_id)
         require(
@@ -223,13 +232,15 @@ def consent(pending: str, body: Consent, request: Request, actor: Actor = Depend
 
 def exchange(store, params):
     client = params.get("client_id")
-    require(client and params.get("resource") == store.settings.origin + "/mcp", "invalid_target", 400)
+    resource = store.settings.mcp_base + "/mcp"
+    require(client and params.get("resource") == resource, "invalid_target", 400)
     with store.tx() as tx:
         if params.get("grant_type") == "authorization_code":
             data = read_state(tx, "code", params.get("code", ""), True)
             verifier = params.get("code_verifier", "")
             require(
                 data["client_id"] == client
+                and data["resource"] == resource
                 and data["redirect_uri"] == params.get("redirect_uri")
                 and allowed(store.settings, data["redirect_uri"])
                 and re.fullmatch("[a-zA-Z0-9._~-]{43,128}", verifier)
@@ -254,6 +265,7 @@ def exchange(store, params):
             registered = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", client)
             require(
                 entry
+                and entry["resource"] == resource
                 and registered
                 and all(allowed(store.settings, uri) for uri in registered["redirects"]),
                 "invalid_grant",
@@ -279,7 +291,12 @@ def exchange(store, params):
         require(agent["enabled"] and set(scopes) <= set(agent["permissions"]), "invalid_grant", 400)
         access = issue(tx, "mcp", subject, pid, scopes, "MCP access", 3600, family)
         refresh = issue(tx, "refresh", subject, pid, scopes, "MCP refresh", 30 * 86400, family)
-        tx.sql("UPDATE credentials SET client_id=? WHERE family=?", client, family)
+        tx.sql(
+            "UPDATE credentials SET client_id=?,resource=? WHERE family=? AND revoked_at IS NULL",
+            client,
+            resource,
+            family,
+        )
         return {
             "access_token": access["token"],
             "refresh_token": refresh["token"],
@@ -297,7 +314,7 @@ async def token_endpoint(request: Request):
         415,
     )
     try:
-        raw = parse_qs((await request.body()).decode(), max_num_fields=24)
+        raw = parse_qs((await request.body()).decode(), max_num_fields=24, keep_blank_values=True)
         require(all(len(v) == 1 for v in raw.values()), "invalid_request", 400)
         result = exchange(request.app.state.store, {k: v[0] for k, v in raw.items()})
     except (HTTPException, ValueError):

@@ -113,7 +113,7 @@ export function McpSetup() {
     /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(name) &&
     privatePath(command) &&
     privatePath(key);
-  const local = me.origin.startsWith("http:");
+  const local = me.mcp_origin.startsWith("http:");
   return (
     <div className="two-col">
       <Panel title="MCP client configuration">
@@ -171,7 +171,7 @@ export function McpSetup() {
                       : "MCP server entry"}
                   </h3>
                   <CopyText
-                    text={snippet(format, name, command, key, me.origin)}
+                    text={snippet(format, name, command, key, me.mcp_origin)}
                   />
                   <p>
                     {format === "codex"
@@ -188,7 +188,7 @@ export function McpSetup() {
           ) : (
             <>
               <h3>Streamable HTTP endpoint</h3>
-              <CopyText text={me.origin + "/mcp"} />
+              <CopyText text={me.mcp_origin + "/mcp"} />
               <h3>Connected inbox</h3>
               <p>
                 With the inbox grant and a live HTTP session, subscribe to{" "}

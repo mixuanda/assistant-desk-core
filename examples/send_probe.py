@@ -14,7 +14,7 @@ import httpx
 from adc.config import valid_origin
 from adc.workers.node import access_headers
 
-origin = valid_origin(os.environ["ADC_ORIGIN"])
+origin = valid_origin(os.environ.get("ADC_EVENTS_ORIGIN") or os.environ["ADC_ORIGIN"])
 connection = os.environ["ADC_CONNECTION"]
 if not connection.startswith("con_") or not connection[4:].isalnum():
     raise SystemExit("Use the connection ID from the signed webhook's detail view")

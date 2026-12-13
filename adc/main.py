@@ -5,14 +5,13 @@ import logging
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, accounts, maintenance, registry
+from . import __version__, accounts, maintenance, network, registry
 from .adapters.base import AdapterError
 from .config import Settings
 from .db import SCHEMA_VERSION, Store, control_lock
@@ -85,17 +84,16 @@ def create_app(settings: Settings | None = None):
         lifespan=lifespan,
     )
     app.state.store = store
+    app.state.access = network.AccessKeys(settings.access_team) if settings.access_team else None
     app.state.mcp_streams = mcp.Streams()
     app.state.limits = accounts.LoginLimits()
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        if denial := await network.ingress(request, settings):
+            return denial
         origin = request.headers.get("origin")
-        path = request.url.path
-        if request.headers.get("host", "").lower() != urlsplit(settings.origin).netloc.lower():
-            return JSONResponse({"detail": "Host does not match ADC_ORIGIN"}, 400)
-        if origin and origin != settings.origin and not path.startswith("/hooks/"):
-            return JSONResponse({"detail": "Unexpected Origin"}, 403)
+        path = request.scope["path"]
         if request.method not in ("HEAD", "OPTIONS", "GET"):
             if fenced and path not in {"/api/v1/login", "/api/v1/logout"}:
                 return JSONResponse(
@@ -108,7 +106,12 @@ def create_app(settings: Settings | None = None):
             ):
                 return JSONResponse({"detail": "Origin or X-ADC-Client required"}, 403)
             length = request.headers.get("content-length", "0")
-            if not length.isdigit() or int(length) > MAX_BODY:
+            if (
+                len(length) > 10
+                or not length.isascii()
+                or not length.isdigit()
+                or int(length) > MAX_BODY
+            ):
                 return JSONResponse({"detail": "Request too large"}, 413)
             data = bytearray()
             async for chunk in request.stream():
@@ -163,7 +166,17 @@ def create_app(settings: Settings | None = None):
             "time": now(),
         }
 
-    for module in (accounts, registry, rest, delivery, connections, authorization, mcp, maintenance):
+    for module in (
+        accounts,
+        registry,
+        rest,
+        delivery,
+        connections,
+        authorization,
+        mcp,
+        maintenance,
+        network,
+    ):
         app.include_router(module.router)
 
     @app.get("/", include_in_schema=False)

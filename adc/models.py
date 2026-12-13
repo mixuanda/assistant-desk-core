@@ -17,6 +17,14 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class DeploymentPlan(Model):
+    network_mode: Literal["local", "tailscale", "hybrid", "cloudflare", "reverse-proxy"]
+    origin: str = Field(min_length=1, max_length=300)
+    mcp_origin: str = Field("", max_length=300)
+    events_origin: str = Field("", max_length=300)
+    worker_origin: str = Field("", max_length=300)
+
+
 class Login(Model):
     name: Name
     password: str = Field(min_length=1, max_length=512)

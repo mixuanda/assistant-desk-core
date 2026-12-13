@@ -1,65 +1,56 @@
-# Optional Cloudflare Tunnel and Access
+# Cloudflare Tunnel and Access
 
-ADC works without Cloudflare. Local stdio, an outbound-only worker and a private REST client can all operate without a public hostname. This guide covers the case where a trusted network cannot reach the control plane directly. The examples use `desk.example.org`. Replace that name everywhere, including the OAuth callbacks.
+ADC can run entirely on loopback or a private network. Use this guide when a remote client needs approved HTTPS access. For personal infrastructure, the [hybrid layout](networking.md#tailscale--cloudflare) keeps the dashboard, owner consent, REST and worker traffic private. A tunnel connects out from the ADC machine. No public inbound ADC port is needed.
 
-## Plan the routes first
+## Plan one hostname per policy
 
-Use one canonical public origin. Keep the server bound to loopback on the origin host. Set up a **self-hosted Access application for the entire hostname before publishing it**. Give only the administrator group an Allow policy using your configured identity provider. Keep ADC login enabled. An Access identity does not grant an ADC role.
+All names below are examples. Verify ownership, existing records, the intended audience, billing and the administrator's approved change scope before creating anything. Keep a tested SSH recovery path. Configure the access policy before publishing a route.
 
-The table lists **optional** narrower rules. Start with none. More specific Access applications take precedence over less specific ones. Configure only paths required by the client you selected.
+| Host | Edge controls | ADC controls |
+| --- | --- | --- |
+| `desk.example.org` if using a public dashboard | Self-hosted Access application covering the host, approved group and MFA | Signed Access assertion for the dashboard audience, ADC login, membership and owner decisions |
+| `mcp.example.org` | For a controlled bridge, Service Auth with its own service token. For a hosted client that cannot set Access headers, use a dedicated, rate-limited MCP endpoint with ADC OAuth if policy permits. | MCP bearer on every request. Optional Access audience for the controlled bridge. Discovery and authorization follow the MCP hostname. |
+| `events.example.org` | Preserve POST bodies and provider signature headers. Allow only the required webhook routes and optional protocol marker. Avoid interactive challenges. | Signature, account binding, replay controls and deduplication. No dashboard or management routes. |
+| `node.example.org` if exposing remote worker access | Service Auth with a dedicated machine policy | Separate worker audience, one-use enrollment code, scoped worker credential and lease |
 
-| Path | Client | Edge policy | ADC verification |
-| --- | --- | --- | --- |
-| Entire host, including `/`, `/assets/*` and dashboard management APIs | Administrator browser | Allow the administrator group, require IdP MFA | Local login, project membership and owner decisions |
-| `/oauth/authorize` and `/oauth/callback` | Account owner's browser | Same interactive policy | Consent, browser-bound provider state and exact callbacks |
-| `/mcp` | Controlled bridge or compatible streaming client | Service Auth with a dedicated service token | Project or MCP bearer credential |
-| `/api/v1/enroll`, `/api/v1/projects/<project-id>/heartbeat`, `.../claim` and `.../runs/*` | A remote node | Service Auth for the node, preserve an appropriate Allow policy for browser calls to overlapping paths | One-time enrollment, scoped worker token and lease |
-| `/hooks/<connection-id>` | A vendor webhook unable to send Access headers | Only if needed, a narrowly scoped policy exception on this exact path, POST only at the edge | Provider HMAC, account checks, timestamp where supported and duplicate detection |
-| `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register` and `/oauth/token` | Remote OAuth client | Machine-readable discovery and token endpoints only if using remote OAuth | Exact client redirects, S256, audience, short codes and rotating refresh grants |
+The dashboard **never needs a public route for a hybrid installation**. Leave the dashboard and workers on loopback or tailnet HTTPS. Publish only approved machine hosts. A single shared hostname inherits the dashboard Access audience for MCP and worker routes. A webhook sender generally cannot satisfy an interactive sign-in. Avoid blanket Bypass rules or a publicly exposed catch-all upstream.
 
-A remote AI client that cannot add Cloudflare headers will hit an HTML login challenge on a Service Auth-only route. Prefer a managed bridge or a vendor-supported private tunnel. If policy permits public MCP over HTTPS, isolate only `/mcp` and the machine OAuth endpoints above with specific Access rules, method and rate limits. ADC still rejects missing bearer tokens. Keep the browser consent and control-plane routes protected. Never apply Bypass to the entire host, `/api/*` or `/oauth/*`. Bypass disables Access controls and Access logs for the matched path. If an exception is unacceptable, leave the integration disabled and use a private polling client.
+## Configure the application
 
-## 1. Prerequisites
+1. Initialize the private server. Confirm the account, zone, free hostnames, existing DNS records and applications, identity provider, outbound connectivity including port 7844, and a [supported cloudflared version](https://developers.cloudflare.com/tunnel/downloads/). For token files use 2025.4.0 or later.
+2. For a public dashboard, create a self-hosted application in Zero Trust Access covering the entire dashboard hostname. Add an Allow policy for the operator group with MFA. Record the application audience (AUD) and the **team slug** from `https://TEAM.cloudflareaccess.com`. For a machine client that can provide service-token headers, create a separate Service Auth application and token with a defined expiry.
+3. For a hybrid deployment use [the private dashboard environment](networking.md#tailscale--cloudflare). For an Access-protected dashboard and a same-machine worker, use the following values after replacing both placeholders.
 
-- An active Cloudflare zone, a free hostname, a Zero Trust account and a configured IdP. Verify the account, zone, existing DNS records and Access applications. Keep a separate local recovery path. Do not overwrite an existing application or DNS record.
-- A user allowed to manage the selected tunnel and route, DNS for this zone and the corresponding Access applications and policies. Split the work between operators if roles are separate. No account-wide API key belongs in ADC.
-- A running, initialized ADC host, outbound connectivity for `cloudflared` including port 7844, and [cloudflared](https://developers.cloudflare.com/tunnel/downloads/) version 2025.4.0 or later for token files.
-- Choose a single owner for each deployment change. Save the previous ADC origin and the identifiers of new resources in a private change record. Keep secrets in a local secret manager.
-
-## 2. Configure Access and the origin
-
-1. In Cloudflare, open **Zero Trust → Access controls → Applications → Create new application → Self-hosted and private**. Choose **Add public hostname**, select the active domain and the `desk` subdomain. Protect the whole hostname.
-2. Add the operator Allow policy. For a machine route use a dedicated service token under **Zero Trust → Access controls → Service credentials → Service Tokens**. Select **Service Auth** and include only that token. Set an expiration and rotation owner. Use a separate app per specific route when the policy differs.
-3. Set `ADC_ORIGIN=https://desk.example.org` in Compose `.env` or the server's service environment and restart. Do not add a trailing path or port unless present in the public URL. ADC requires a matching Host and browser Origin. The proxy connects to local HTTP.
-4. From the same host, check the upstream before publishing.
-
-```sh
-curl -fsS -H 'Host: desk.example.org' http://127.0.0.1:8787/healthz
+```dotenv
+ADC_NETWORK_MODE=cloudflare
+ADC_ORIGIN=https://desk.example.org
+ADC_MCP_ORIGIN=https://mcp.example.org
+ADC_EVENTS_ORIGIN=https://events.example.org
+ADC_WORKER_ORIGIN=http://127.0.0.1:8787
+ADC_CF_ACCESS_TEAM=replace-with-team-slug
+ADC_CF_ACCESS_AUD=replace-with-dashboard-audience
 ```
 
-## 3. Create and run the tunnel
+4. If a separate MCP or worker hostname is protected by Access, set `ADC_CF_MCP_AUD` or `ADC_CF_WORKER_AUD` to its own application audience. Set `ADC_CF_ACCESS_TEAM` whenever any audience is enabled. ADC verifies the `Cf-Access-Jwt-Assertion` signature against the configured team's public keys, issuer, audience and lifetime. This check does not grant an ADC identity. Signed webhooks have their own validation. `GET /healthz` is available to a local health checker with the right Host. Protect it with the same edge policy as the dashboard.
+5. Restart ADC and check the origin locally. For the public dashboard example, `curl -fsS -H 'Host: desk.example.org' http://127.0.0.1:8787/healthz` should return status `ok`. Without an Access assertion the same Host at `/api/v1/setup` should return 403. Keep ADC bound to loopback.
 
-1. Open **Networking → Tunnels → Create a tunnel**, choose the cloudflared connector if prompted, name it for this environment and select **Create Tunnel**.
-2. Install the official connector on the host running ADC. Save only this tunnel's connector token to `/etc/adc/tunnel.token` using a secret manager. Keep it readable only by the service account or root, mode 0600. Avoid command-line token arguments and shell history.
-3. For a foreground check, use `cloudflared tunnel run --token-file /etc/adc/tunnel.token` with the appropriate account. For systemd, use [the dedicated unit](../deploy/cloudflared-adc.service) instead. Confirm `command -v cloudflared` matches the unit. It uses systemd `LoadCredential`, which requires a compatible systemd version. Install the unit, run `systemctl daemon-reload` and `systemctl enable --now cloudflared-adc`. Run only one of these methods for the initial check.
-4. Wait for a connected tunnel. Under **Routes → Add route → Published application**, enter `desk.example.org` and set the service URL to `http://127.0.0.1:8787`. Keep the incoming host header. If a Host override is required, set it to `desk.example.org`. Check the new DNS route and certificate. A connector in a separate container needs a shared private network and `http://adc:8787` as its service URL.
-5. Disable edge caching for the application. Never log Authorization, cookies, OAuth codes, callback bodies, tunnel tokens or Access secrets. Keep signed request bodies unchanged.
+## Publish the tunnel
 
-## 4. Configure clients and verify
+1. In Cloudflare create a named tunnel with a cloudflared connector. Deliver the tunnel token directly to a private file such as `/etc/adc/tunnel.token` with mode 0600. Keep this token out of command arguments and shell history.
+2. Run `cloudflared tunnel run --token-file /etc/adc/tunnel.token` or use [the systemd unit](../deploy/cloudflared-adc.service) on a system with `LoadCredential` support. Verify the executable path. For a locally managed tunnel use [the hybrid example](../deploy/cloudflared.example.yml) with its own credentials file and validate ingress rules with `cloudflared tunnel ingress validate`.
+3. When the connector is healthy, create a published application route for each approved hostname to `http://127.0.0.1:8787`. Use a private service address if the connector runs in a separate container. Preserve the incoming Host exactly. Never map multiple public routes to the dashboard Host. Check the DNS record and certificate for each route.
+4. Disable caching and response buffering. Preserve the raw signed body and the MCP headers `Authorization`, `Accept`, `Mcp-Session-Id` and `MCP-Protocol-Version`. Keep secrets, cookies, callback queries, request bodies and token exchanges out of logs. Rate-limit by path. Keep GET, POST and DELETE available on `/mcp` for [streaming clients](mcp.md).
 
-- For a controlled worker or `adc mcp` bridge, inject `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` into that process using your service manager. ADC adds `CF-Access-Client-Id` and `CF-Access-Client-Secret` to its HTTP requests. The ADC bearer remains separate in `Authorization`. Do not configure Access single-header mode on that header.
-- For [MCP resource subscriptions](mcp.md#4-subscribe-to-a-connected-inbox), allow authenticated POST, GET and DELETE on `/mcp`. Preserve `Mcp-Session-Id` in both directions, `MCP-Protocol-Version` and `Accept`. Disable response buffering and caching for the event stream. A bridge that polls over stdio needs only POST. Check that edge policies allow the client to reconnect.
-- For [MCP OAuth](mcp.md), set `ADC_MCP_REDIRECTS` to the exact callback supplied by the client. Restart ADC. For an office provider, register `https://desk.example.org/oauth/callback` instead. These callbacks serve different clients.
-- From an unauthenticated browser verify the dashboard is challenged. From an approved browser verify the dashboard and Auth callback return to the correct project. Confirm that an unauthenticated machine request to MCP gets a challenge or ADC HTTP 401, never an authorized tool listing.
-- From an approved machine verify an actual `initialize` and `whoami`. For a worker, pair once and wait for a real heartbeat. For a vendor callback, send a provider test and require a valid signature. Verify an invalid signature fails. Use a disposable task to test the return path.
-- If the tunnel is healthy but requests fail, inspect the service URL, Host, exact path precedence, IdP policy, token expiration and clock skew. An HTML redirect on a machine endpoint usually means Access challenged the client. A 502 commonly indicates an unreachable origin. Do not disable TLS verification to diagnose it.
+## Choose a client identity
 
-## Rollback and rotation
+- **Controlled worker or bridge.** Inject `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` into the worker, pairing command or `adc mcp` process only. ADC sends both Access headers separately from its own bearer. Preserve `Authorization` for ADC. Each machine should have its own credentials and rotation plan.
+- **Remote OAuth client.** Use [ADC's public-client OAuth](mcp.md#2c-remote-oauth-with-pkce) and set `ADC_MCP_REDIRECTS` to the exact client callback. The machine needs the discovery documents, registration, token and MCP endpoints without an HTML challenge. The authorization entry redirects the browser to the private dashboard for owner consent. Do not enable Cloudflare Managed OAuth on top of ADC OAuth. It can replace the resource server's HTTP 401 challenge. This release does not exchange a Cloudflare OAuth credential for an ADC agent grant.
+- **Office integration.** The provider browser callback is `ADC_ORIGIN/oauth/callback`. Signed server-to-server callbacks use `ADC_EVENTS_ORIGIN/hooks/{connection_id}`. Configure these independently. Keep outbound event destinations in `ADC_WEBHOOK_HOSTS`.
 
-Remove the new published route and its dedicated DNS record, stop the connector and revoke or rotate its tunnel token. Remove only the service tokens, application exceptions and app policies introduced for this deployment. Revoke corresponding ADC credentials and upstream OAuth grants. Restore the previous `ADC_ORIGIN` and callbacks, restart, sign in again and verify the private health check. For rotation, update the secret manager and restart the appropriate client before retiring the old grant.
+## Verify, rotate and roll back
 
-## Upstream references
+Check **Settings → Network** from an operator session. From another device, verify a dashboard challenge, an authorized login and an owner-only action. For a machine client, require an actual `initialize` and `whoami`, or a paired node heartbeat. Check unsigned webhook refusal, then deliver a signed [probe](events.md). Confirm an unrelated host cannot serve the dashboard. A 502 usually points to a connector or upstream problem. An unexpected HTML login page on a machine endpoint usually means an Access policy intercepted the client. Check time synchronization, exact audience, DNS, policy precedence and the intended Host. Keep TLS verification enabled.
 
-[Create a remote tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/) · [Tunnel flags](https://developers.cloudflare.com/tunnel/reference/run-parameters/) · [Application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) · [Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) · [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+For rotation, provision the replacement in the target secret store, restart the affected client and verify it before retiring the old grant. For rollback, disable only the routes and DNS records introduced for this deployment, revoke their machine credentials, stop the dedicated connector and restore the prior ADC origins and callbacks. Confirm private sign-in and worker heartbeats. Retain existing unrelated tunnels and policies.
 
-The path design is an installation recipe. No public route, live tenant or identity provider is bundled or assumed.
+[Create a remote tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/) · [Access JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) · [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) · [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)

@@ -11,7 +11,7 @@ from pathlib import Path
 from .config import Settings, private_write
 from .security import Vault, digest, json_text, now, require
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 JSON_FIELDS = set(
     """policy scopes labels resources adapters config capabilities models permissions
 checkpoint source_json result evidence usage recipients data types params response payload redirects
@@ -35,9 +35,10 @@ def row_factory(cursor, row):
 
 
 class Tx:
-    def __init__(self, db: sqlite3.Connection, lease_seconds: int):
+    def __init__(self, db: sqlite3.Connection, lease_seconds: int, mcp_resource: str = ""):
         self.db = db
         self.lease_seconds = lease_seconds
+        self.mcp_resource = mcp_resource
 
     def sql(self, statement: str, *params):
         return self.db.execute(statement, tuple(map(encode, params)))
@@ -154,7 +155,7 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
-                yield Tx(db, self.settings.lease_seconds)
+                yield Tx(db, self.settings.lease_seconds, self.settings.mcp_base + "/mcp")
                 db.commit()
             except BaseException:
                 db.rollback()

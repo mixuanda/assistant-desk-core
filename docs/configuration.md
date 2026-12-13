@@ -7,7 +7,14 @@ ADC has one database-backed source of state. Host settings select the installati
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ADC_HOME` | `.adc` in the current directory | Private directory, mode 0700, for `control.sqlite3`, `master.key`, the first-run setup code and local backups |
-| `ADC_ORIGIN` | `http://127.0.0.1:8787` | Exact public scheme and authority, no path. HTTP is allowed on loopback only. The CLI defaults to its selected port. |
+| `ADC_ORIGIN` | `http://127.0.0.1:8787` | Exact dashboard scheme and authority, no path. HTTP is allowed on loopback only. The CLI defaults to its selected port. |
+| `ADC_NETWORK_MODE` | `auto` | [Network layout](networking.md). Choose `local`, `tailscale`, `cloudflare`, `hybrid` or `reverse-proxy`. Auto infers local or reverse proxy. |
+| `ADC_MCP_ORIGIN` | Dashboard origin | MCP endpoint, public-client OAuth issuer and resource. The CLI bridge also uses this if set. |
+| `ADC_EVENTS_ORIGIN` | Dashboard origin | Signed inbound callbacks and event marker. Outbound destinations are configured separately. |
+| `ADC_WORKER_ORIGIN` | Dashboard origin | Enrollment and paired worker traffic. Republish the node configuration when changing it. |
+| `ADC_CF_ACCESS_TEAM` | Empty | Cloudflare Access team slug. Set only with at least one Access audience. |
+| `ADC_CF_ACCESS_AUD` | Empty | Dashboard application audience. Required in Cloudflare mode. Shared MCP and worker routes inherit it. |
+| `ADC_CF_MCP_AUD`, `ADC_CF_WORKER_AUD` | Empty | Application audiences for separate HTTPS MCP or worker hosts protected by Access. |
 | `ADC_KEY_FILE` | `$ADC_HOME/master.key` | Optional existing private 32-byte binary key, mode 0600. Mount the same file on every restart. |
 | `ADC_SETUP_CODE` | Generated once | Optional high-entropy bootstrap value of at least 16 characters. The value is unusable after initialization. Remove it from the environment afterward. |
 | `ADC_LOCAL_WORKER` | `true` | Allow the managed worker for text and model APIs. Set `false` for a remote-only installation. |

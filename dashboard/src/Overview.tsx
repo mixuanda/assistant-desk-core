@@ -455,6 +455,7 @@ function Probe() {
   );
 }
 export function Guide() {
+  const { me } = useDesk();
   const {
     project,
     p,
@@ -554,6 +555,12 @@ export function Guide() {
         title="Setup guide"
         detail="Configure one independent project at a time."
       >
+        {me.admin && (
+          <button onClick={() => go("settings?tab=Network")}>
+            <Network />
+            Network setup
+          </button>
+        )}
         <See label="Overview" to="overview" />
       </Heading>
       <ErrorLine text={error} />

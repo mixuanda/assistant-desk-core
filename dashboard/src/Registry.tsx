@@ -884,7 +884,7 @@ function Pair({ code }: { code: string }) {
       <CopyText
         text={
           "adc pair --origin " +
-          me.origin +
+          me.worker_origin +
           ' --file "$HOME/.config/adc/node.json"'
         }
       />

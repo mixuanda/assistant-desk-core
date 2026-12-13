@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-This is a development alpha. The control plane, dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Provider adapters have different authorization and verification requirements. See the [compatibility matrix](docs/compatibility.md) before enabling an integration.
+This is a development beta. The control plane, dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Provider adapters have different authorization and verification requirements. See the [compatibility matrix](docs/compatibility.md) before enabling an integration.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -28,7 +28,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 
 The text analyst is an offline reference executor. For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
-[Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
+[Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
 
 ## How work moves
 
@@ -42,7 +42,7 @@ The text analyst is an offline reference executor. For AI inference, use a [self
 
 | Goal | Guides |
 | --- | --- |
-| Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Workers and CLI adapters](docs/workers.md) |
+| Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Tailscale and public endpoints](docs/networking.md) · [Workers and CLI adapters](docs/workers.md) |
 | Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
 | Grant tool access | [Delegate exact operations to agents](docs/tools.md) |
 | Connect work tools | [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |

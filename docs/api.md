@@ -2,7 +2,7 @@
 
 Read the running server's `GET /api/v1/openapi.json` for request schemas, types, validation bounds and query parameters. `GET /healthz` returns version, schema, server time and whether a restored installation is fenced. All times are Unix seconds unless supplied as provider metadata. The server caps request bodies at 2 MiB.
 
-Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on every programmatic request and `Content-Type: application/json` when submitting JSON. The dashboard uses an HttpOnly SameSite cookie. Unsafe cookie requests need the exact Origin or an explicit `X-ADC-Client` header for a non-browser operator. The Host must match `ADC_ORIGIN`.
+Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on every programmatic request and `Content-Type: application/json` when submitting JSON. The dashboard uses an HttpOnly SameSite cookie. Unsafe cookie requests need the exact Origin or an explicit `X-ADC-Client` header for a non-browser operator. Use the configured Host for [each role](networking.md). Dashboard and external REST clients use `ADC_ORIGIN`.
 
 ## Installation routes
 
@@ -14,6 +14,9 @@ Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on ev
 | `POST /api/v1/logout`, `POST /api/v1/password` | Revoke this session or submit `current` and `password` to rotate the password and other personal grants |
 | `GET /api/v1/me`, `GET /api/v1/catalog` | Interactive profile, memberships, supported clients, connector operations, credentials required and scopes |
 | `POST /api/v1/projects` | Installation administrator creates a project with `name` |
+| `GET /api/v1/network` | Installation administrator reads the active origins and Access flags |
+| `POST /api/v1/network/plan` | Administrator validates a proposed layout without writing it or making network requests |
+| `POST /api/v1/network/check` | Administrator checks the current origins anonymously without following redirects |
 | `PUT /api/v1/maintenance` | Administrator sets `backup_hours`, `retain` and `upgrade_channel` |
 | `POST /api/v1/maintenance/backup` | Create and verify a server-side snapshot |
 | `POST /api/v1/enroll` | Exchange a one-time `code` and `protocol: 1` for a worker credential |
@@ -79,14 +82,18 @@ base = os.environ["ADC_ORIGIN"] + "/api/v1/projects/" + os.environ["ADC_PROJECT"
 key = Path(os.environ["ADC_TOKEN_FILE"]).read_text().strip()
 client = httpx.Client(base_url=base, headers={"Authorization": "Bearer " + key})
 request_id = str(uuid4())
-response = client.post("tasks", headers={"Idempotency-Key": request_id}, json={
-    "title": "Count words",
-    "prompt": "blue blue sky",
-    "agent_id": os.environ["ADC_AGENT"],
-    "priority": 3,
-    "timeout": 300,
-    "approval": "none"
-})
+response = client.post(
+    "tasks",
+    headers={"Idempotency-Key": request_id},
+    json={
+        "title": "Count words",
+        "prompt": "blue blue sky",
+        "agent_id": os.environ["ADC_AGENT"],
+        "priority": 3,
+        "timeout": 300,
+        "approval": "none",
+    },
+)
 response.raise_for_status()
 task_id = response.json()["id"]
 print(task_id, client.get("tasks/" + task_id).json()["status"])

@@ -1,12 +1,12 @@
 # Dependencies and distribution
 
-The application uses [uv.lock](../uv.lock) and [package-lock.json](../dashboard/package-lock.json). Inspect these files for the exact versions, sources and hashes. Build from reviewed lockfiles. This inventory records upstream metadata for the alpha. Check the actual package files and bundled notices when redistributing.
+The application uses [uv.lock](../uv.lock) and [package-lock.json](../dashboard/package-lock.json). Inspect these files for the exact versions, sources and hashes. Build from reviewed lockfiles. This inventory records upstream metadata for the beta. Check the actual package files and bundled notices when redistributing.
 
 ## Python runtime
 
 | License in upstream package metadata | Packages |
 | --- | --- |
-| MIT | annotated-doc, annotated-types, anyio, FastAPI, Pydantic, pydantic-core, typing-inspection |
+| MIT | annotated-doc, annotated-types, anyio, FastAPI, Pydantic, pydantic-core, PyJWT, typing-inspection |
 | BSD-3-Clause | Click, h11, httpcore, HTTPX, idna, pycparser, Starlette, Uvicorn |
 | MIT-0 | cffi |
 | Apache-2.0 OR BSD-3-Clause | cryptography |

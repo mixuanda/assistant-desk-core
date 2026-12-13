@@ -14,6 +14,8 @@ export type Project = Item & {
 export type Account = Item & {
   projects: Project[];
   origin: string;
+  mcp_origin: string;
+  worker_origin: string;
   admin: boolean;
   local_worker: boolean;
   maintenance?: {

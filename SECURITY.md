@@ -1,6 +1,6 @@
 # Security
 
-ADC is a self-hosted development alpha. Run it in a restricted environment. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC is a self-hosted development beta. Run it in a restricted environment. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 ## Report a problem privately
 

@@ -15,7 +15,7 @@ Use a persistent Linux execution host for the bundled CLI runners. The control p
 
 1. On the control plane select **Workers & sessions → Add worker**, choose the matching environment, set a capacity and labels. Generate a single-use pairing code, valid for 15 minutes. Transfer it privately.
 2. On the node, as its unprivileged service user, prepare a credential directory outside the working tree. For Access-protected hosts inject the two [service-token variables](cloudflare.md) into both pairing and execution processes.
-3. From the checkout on the worker, pair and start the node. Use the control plane's canonical origin. Only use loopback HTTP if both processes are on the same host.
+3. From the checkout on the worker, pair and start the node. Use `ADC_WORKER_ORIGIN` when configured, otherwise the dashboard origin. See [network layouts](networking.md). Only use loopback HTTP if both processes are on the same host.
 
 ```sh
 umask 077

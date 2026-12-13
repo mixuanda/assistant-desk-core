@@ -1,28 +1,44 @@
 """Host-only configuration. Never send the environment to agents."""
 
 import os
+import re
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+MODES = ("local", "tailscale", "cloudflare", "hybrid", "reverse-proxy")
 
 
 def valid_origin(s: str) -> str:
     url = urlsplit(s)
     if (
         not url.hostname
-        or url.username
-        or url.password
+        or url.username is not None
+        or url.password is not None
         or url.query
         or url.fragment
-        or any(c.isspace() or ord(c) < 32 or c in "\\\\?#" for c in s)
+        or not s.isascii()
+        or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c in "\\?#%" for c in s)
+        or url.netloc.endswith(":")
+        or not re.fullmatch(r"[A-Za-z0-9.:\[\]-]+", url.netloc)
         or url.port == 0
         or url.path not in ("", "/")
         or url.scheme not in ("http", "https")
-        or (url.scheme != "https" and url.hostname not in {"localhost", "127.0.0.1", "::1"})
+        or (url.scheme != "https" and url.hostname not in LOOPBACK)
     ):
         raise ValueError("Use an HTTPS origin or HTTP on loopback")
-    return s.rstrip("/")
+    host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+    if ":" not in host and any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")
+    ):
+        raise ValueError("Invalid origin hostname")
+    port = url.port if url.port != {"http": 80, "https": 443}[url.scheme] else None
+    normalized = host + (f":{url.port}" if url.port else "")
+    if normalized != url.netloc.lower():
+        raise ValueError("Invalid origin authority")
+    return f"{url.scheme}://{host}" + (f":{port}" if port else "")
 
 
 @dataclass(frozen=True)
@@ -36,6 +52,93 @@ class Settings:
     local_worker: bool = True
     setup_code: str | None = None
     key_file: Path | None = None
+    mcp_origin: str = ""
+    events_origin: str = ""
+    worker_origin: str = ""
+    network_mode: str = "auto"
+    access_team: str = ""
+    access_aud: str = ""
+    mcp_aud: str = ""
+    worker_aud: str = ""
+
+    def __post_init__(self):
+        for name in ("origin", "mcp_origin", "events_origin", "worker_origin"):
+            value = getattr(self, name)
+            if value or name == "origin":
+                object.__setattr__(self, name, valid_origin(value))
+        # A request's Host field has no scheme. Ambiguity must fail at startup.
+        routes = set(self.origins.values())
+        if len({urlsplit(url).netloc for url in routes}) != len(routes):
+            raise ValueError("Use distinct hostnames or ports for different origins")
+        if self.network_mode not in (*MODES, "auto"):
+            raise ValueError("Invalid ADC_NETWORK_MODE")
+        if self.network_mode == "local" and any(urlsplit(o).hostname not in LOOPBACK for o in routes):
+            raise ValueError("Local mode only accepts loopback origins")
+        if self.network_mode == "hybrid" and (
+            self.origin in (self.mcp_base, self.events_base)
+            or not all(origin.startswith("https://") for origin in (self.mcp_base, self.events_base))
+        ):
+            raise ValueError(
+                "Hybrid mode requires separate HTTPS MCP and event ingress from the dashboard"
+            )
+        if self.network_mode == "cloudflare" and (
+            not self.origin.startswith("https://") or not self.access_aud
+        ):
+            raise ValueError("A Cloudflare dashboard needs an HTTPS origin and an Access audience")
+        if (
+            self.access_team == "replace-with-team-slug"
+            or self.access_aud == "replace-with-dashboard-audience"
+        ):
+            raise ValueError("Replace both Cloudflare Access placeholders before startup")
+        if self.worker_base != self.origin and self.worker_base in (self.mcp_base, self.events_base):
+            raise ValueError("A dedicated worker origin cannot also serve MCP or callbacks")
+        if self.access_team and not re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", self.access_team
+        ):
+            raise ValueError("ADC_CF_ACCESS_TEAM must be the team slug only")
+        if bool(self.access_team) != bool(self.access_aud or self.mcp_aud or self.worker_aud):
+            raise ValueError(
+                "Configure the Cloudflare team and at least one application audience together"
+            )
+        for role, aud in self.audiences.items():
+            if aud and (
+                not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", aud)
+                or not self.origins[role].startswith("https://")
+            ):
+                raise ValueError("Cloudflare Access requires an HTTPS origin and a valid audience")
+        if self.mcp_aud and self.mcp_base == self.origin and self.mcp_aud != self.access_aud:
+            raise ValueError("Use a dedicated MCP origin for a separate Access policy")
+        if self.worker_aud and self.worker_base == self.origin and self.worker_aud != self.access_aud:
+            raise ValueError("Use a dedicated worker origin for a separate Access policy")
+
+    @property
+    def mcp_base(self):
+        return self.mcp_origin or self.origin
+
+    @property
+    def events_base(self):
+        return self.events_origin or self.origin
+
+    @property
+    def worker_base(self):
+        return self.worker_origin or self.origin
+
+    @property
+    def origins(self):
+        return {
+            "dashboard": self.origin,
+            "mcp": self.mcp_base,
+            "events": self.events_base,
+            "worker": self.worker_base,
+        }
+
+    @property
+    def audiences(self):
+        return {
+            "dashboard": self.access_aud,
+            "mcp": self.mcp_aud or (self.access_aud if self.mcp_base == self.origin else ""),
+            "worker": self.worker_aud or (self.access_aud if self.worker_base == self.origin else ""),
+        }
 
     @classmethod
     def load(cls, port: int = 8787):
@@ -45,6 +148,14 @@ class Settings:
         return cls(
             home=Path(os.getenv("ADC_HOME", ".adc")).expanduser().resolve(),
             origin=valid_origin(os.getenv("ADC_ORIGIN", f"http://127.0.0.1:{port}")),
+            mcp_origin=os.getenv("ADC_MCP_ORIGIN", ""),
+            events_origin=os.getenv("ADC_EVENTS_ORIGIN", ""),
+            worker_origin=os.getenv("ADC_WORKER_ORIGIN", ""),
+            network_mode=os.getenv("ADC_NETWORK_MODE", "auto"),
+            access_team=os.getenv("ADC_CF_ACCESS_TEAM", ""),
+            access_aud=os.getenv("ADC_CF_ACCESS_AUD", ""),
+            mcp_aud=os.getenv("ADC_CF_MCP_AUD", ""),
+            worker_aud=os.getenv("ADC_CF_WORKER_AUD", ""),
             webhook_hosts=csv("ADC_WEBHOOK_HOSTS"),
             oauth_redirects=csv("ADC_MCP_REDIRECTS"),
             local_worker=os.getenv("ADC_LOCAL_WORKER", "true").lower() == "true",

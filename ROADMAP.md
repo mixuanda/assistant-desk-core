@@ -2,7 +2,7 @@
 
 ## Current development build
 
-The alpha targets an independent installation on a single control-plane host. Focused checks cover a local execution, a paired worker, scoped MCP and REST access, lifecycle evidence, account boundaries, retry behavior and a fenced recovery rehearsal. [Compatibility](docs/compatibility.md) records the exact verification boundary.
+The beta targets an independent installation on a single control-plane host. Focused checks cover a local execution, a paired worker, scoped MCP and REST access, lifecycle evidence, account boundaries, retry behavior and a fenced recovery rehearsal. [Compatibility](docs/compatibility.md) records the exact verification boundary.
 
 ## Before the first stable release
 

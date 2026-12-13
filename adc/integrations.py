@@ -24,7 +24,7 @@ def present(store, record):
     return {
         **{k: v for k, v in record.items() if k != "encrypted"},
         "scopes": ADAPTERS[record["provider"]](record, {}).scopes(),
-        "callback": store.settings.origin + "/hooks/" + record["id"]
+        "callback": store.settings.events_base + "/hooks/" + record["id"]
         if ADAPTERS[record["provider"]].inbound
         else None,
     }

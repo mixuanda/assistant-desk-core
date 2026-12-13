@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.0a1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.1.0b1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -17,7 +17,7 @@ This matrix describes ADC 0.1.0a1. A provider may document an interface while an
 | --- | --- | --- |
 | Native Linux x86_64 | Verified locally | Python 3.12, uv 0.13.9, Node 24, npm 11. Empty home, local owner, manifest, source and wheel, browser setup, worker and session continuation. |
 | Docker Compose, Linux x86_64 | Verified locally | Docker Engine 29, Compose v2, non-root image, loopback networking, setup, separate worker, return receipt, backup and persistence after restart. |
-| Linux ARM64 | Unknown | No native ARM64 execution evidence. Build from source on the actual host and repeat the platform checks. |
+| Linux ARM64 | Verified on a native host | Ubuntu, Python 3.12.16, locked wheel install and isolated CLI runners. Repeat the checks after operating system and client upgrades. |
 | macOS and Windows | Unknown | Use a Linux host or supported Linux container environment. Native CLI process control assumes POSIX. |
 | Local Chrome/Chromium | Verified locally | Fresh browser setup, manual task, result and second turn. Desktop and mobile-width layouts. |
 | VPS, OCI, GCP, other cloud workers | Experimental | Same outbound REST pair and lease protocol. A separate process was verified on Linux loopback. Public routing, IAM and the actual cloud host remain installation-specific. |
@@ -28,7 +28,7 @@ This matrix describes ADC 0.1.0a1. A provider may document an interface while an
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
 | MCP public-client OAuth | Local protocol checks | Allowlisted redirect, owner consent, S256, code exchange, refresh rotation and reuse rejection. Vendor clients must be checked independently. |
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
-| Cloudflare Tunnel and Access | Deployment recipe | Optional [network configuration](cloudflare.md). No provider account or DNS changes are required for local use. |
+| Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. [Tunnel and Access](cloudflare.md) still require validation against the chosen tenant. |
 | Multi-writer control planes, arbitrary shell over MCP, password or cookie delegation | Unsupported | One control-plane process owns the store. Use the scoped worker protocol. |
 
 ## AI clients
@@ -40,15 +40,15 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | ChatGPT personal / Pro | Account-authorized remote MCP if available | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
 | Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
-| Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Codex CLI 0.172.0-alpha.2 read the example TOML in an isolated home. Signed-in execution unknown. | Worker poll, thread ID and resume |
+| Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Worker poll, thread ID and resume |
 | Codex Cloud | Official connector or authorized task host if available | Unknown | Check cloud-specific events and execution ownership |
 | Business Workspace Agent | Organization-authorized MCP where available | Unknown | Verify workspace policy and per-agent inbox |
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
 | Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
-| Claude Code | Experimental local CLI adapter or separate MCP coordinator | Unknown | CLI result and resumed session |
+| Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | CLI result and resumed session |
 | Cowork | Supported client connector where available | Unknown | Client-side tool confirmation and return path |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
-| Gemini CLI | Experimental local CLI adapter | Unknown | Structured output, session ID and resume |
+| Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
 | Antigravity | External connector or compatible worker | Unknown | Its own grants and event handling |
 | Gemini Agent | Authorized external interface when offered | Unknown | Verify its own wake-up semantics |
 | Minis | Authorized external interface when offered | Unknown | Verify availability first |

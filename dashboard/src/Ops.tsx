@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NetworkSettings } from "./NetworkSettings";
 import {
   ArrowRight,
   Check,
@@ -835,7 +836,11 @@ function Maintenance() {
 }
 export function Settings() {
   const { project, me, show, close, manage, notify } = useDesk();
-  const [tab, change] = useState("Project");
+  const [tab, change] = useState(
+    me.admin && location.hash === "#/settings?tab=Network"
+      ? "Network"
+      : "Project",
+  );
   return (
     <>
       <Heading
@@ -853,7 +858,7 @@ export function Settings() {
         items={[
           "Project",
           ...(manage ? ["Members", "Credentials"] : []),
-          ...(me.admin ? ["Maintenance"] : []),
+          ...(me.admin ? ["Network", "Maintenance"] : []),
         ]}
         active={tab}
         change={change}
@@ -958,6 +963,7 @@ export function Settings() {
       )}
       {tab === "Members" && <Members />}
       {tab === "Credentials" && <Access />}
+      {tab === "Network" && me.admin && <NetworkSettings />}
       {tab === "Maintenance" && <Maintenance />}
     </>
   );

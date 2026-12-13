@@ -36,7 +36,7 @@ umask 077
 export ADC_HOME="$HOME/.local/share/adc"
 uv venv --python 3.12 "$HOME/.local/share/adc-venv"
 export PATH="$HOME/.local/share/adc-venv/bin:$PATH"
-uv pip install --python "$HOME/.local/share/adc-venv/bin/python" ./assistant_desk_core-0.1.0a1-py3-none-any.whl
+uv pip install --python "$HOME/.local/share/adc-venv/bin/python" ./assistant_desk_core-0.1.0b1-py3-none-any.whl
 adc doctor
 adc serve
 ```
@@ -65,7 +65,7 @@ For a headless setup, run `uv run adc init --project Studio` before the first lo
 
 1. Provision a Linux host with local persistent storage and an unprivileged service user. Apply OS updates, time synchronization and disk encryption. Reserve a separate off-host backup destination.
 2. Keep the ADC port on loopback. Use an authenticated SSH forward for the initial setup if necessary. Run `ssh -N -L 8787:127.0.0.1:8787 operator@your-host` on the administrator machine. Open the loopback URL, initialize the instance and close the forward after setup.
-3. For shared or provider access, choose a trusted domain with HTTPS. Set `ADC_ORIGIN=https://desk.example.org` in the service environment or Compose `.env`. Recreate the service. Preserve the original Host header. An example [Caddyfile](../deploy/Caddyfile) forwards to loopback. Use the optional [Cloudflare guide](cloudflare.md) for an outbound tunnel.
+3. Choose a [network layout](networking.md). Keep SSH forwarding for private access or configure a trusted HTTPS domain. Set `ADC_ORIGIN=https://desk.example.org` in the service environment or Compose `.env`. Recreate the service. Preserve the original Host header. An example [Caddyfile](../deploy/Caddyfile) forwards to loopback. Use the optional [Cloudflare guide](cloudflare.md) for an outbound tunnel.
 4. With a public reverse proxy, restrict network ingress to the proxy's TLS ports and your existing management controls. With a tunnel, no additional inbound ADC port is needed. In OCI, apply the same policy to the VCN security list or NSG. In GCP, verify VPC firewall rules, instance service account and egress. No cloud API key is needed by ADC.
 5. Verify `https://desk.example.org/healthz` through your access policy, then sign in again. Check **Settings**, worker heartbeats, and new provider callback URLs. Re-register all callback URLs when changing origins.
 6. For remote nodes install just the Python package, provision a private work directory and follow [worker pairing](workers.md). Do not distribute the control-plane key, database, browser cookies, or delegated account tokens to nodes.

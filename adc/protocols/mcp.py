@@ -347,7 +347,7 @@ async def endpoint(request: Request):
     store = request.app.state.store
     auth = request.headers.get("authorization", "")
     challenge = {
-        "WWW-Authenticate": f'Bearer resource_metadata="{store.settings.origin}/.well-known/oauth-protected-resource/mcp"'
+        "WWW-Authenticate": f'Bearer resource_metadata="{store.settings.mcp_base}/.well-known/oauth-protected-resource/mcp"'
     }
     if not auth.startswith("Bearer "):
         return JSONResponse({"error": "invalid_token"}, 401, headers=challenge)

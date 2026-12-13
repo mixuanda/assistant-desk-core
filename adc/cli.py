@@ -43,6 +43,12 @@ def arguments():
     init.add_argument("--password-file", type=Path)
     commands.add_parser("projects")
     commands.add_parser("doctor")
+    network = commands.add_parser(
+        "network", help="Inspect configured routes without opening the database"
+    )
+    network.add_argument(
+        "--check", action="store_true", help="Test each configured origin without credentials"
+    )
     configure = commands.add_parser("configure", help="Apply an additive JSON project manifest")
     configure.add_argument("project")
     configure.add_argument("manifest", type=Path)
@@ -61,7 +67,10 @@ def arguments():
     activate = commands.add_parser("activate")
     activate.add_argument("--source-stopped", required=True, metavar="EVIDENCE")
     mcp = commands.add_parser("mcp", help="Start a scoped stdio bridge")
-    mcp.add_argument("--origin", default=os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787"))
+    mcp.add_argument(
+        "--origin",
+        default=os.getenv("ADC_MCP_ORIGIN") or os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787"),
+    )
     pair = commands.add_parser("pair", help="Enroll a remote node")
     pair.add_argument("--origin", required=True)
     pair.add_argument("--file", required=True, type=Path)
@@ -202,6 +211,10 @@ def run(args):
         maintenance.restore(args.snapshot, args.key, args.to)
         return {"status": "fenced", "home": str(args.to)}
     cfg = Settings.load(getattr(args, "port", 8787))
+    if cmd == "network":
+        from .network import describe, probe
+
+        return {**describe(cfg), **(asyncio.run(probe(cfg)) if args.check else {})}
     if cmd == "serve":
         app = create_app(cfg)
         store = app.state.store
@@ -269,6 +282,8 @@ def main():
         result = run(arguments())
         if result is not None:
             print(json.dumps(result, indent=2))
+            if isinstance(result, dict) and "checks" in result and result.get("ok") is False:
+                sys.exit(1)
     except KeyboardInterrupt:
         return
     except ValidationError as exc:

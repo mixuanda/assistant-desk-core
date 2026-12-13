@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.0a1 · Unreleased
+## 0.1.0-beta.1 · 2026-12-13
+
+- Added five network layouts, a dashboard planner, anonymous route checks and the `adc network` command.
+- Separated dashboard, MCP, signed callbacks and paired worker hosts. Added optional origin-side Cloudflare Access verification and private owner consent.
+- Bound MCP OAuth credentials to their resource. Schema 5 requires a new consent for earlier OAuth clients. See [upgrade notes](docs/migration.md).
+- Added [deployment recipes](docs/networking.md) for Tailscale, Cloudflare Tunnel, combined deployments and existing HTTPS proxies.
+
+## 0.1.0-alpha.1 · 2026-12-13
 
 Initial development build of Assistant Desk Core under the [MIT License](LICENSE).
 
@@ -13,4 +20,4 @@ Initial development build of Assistant Desk Core under the [MIT License](LICENSE
 - Added versioned SQLite storage, verified backups, fenced restore, read-only inventory, explicit transfer and rollback. Schema 2 records the session for each execution attempt. Schema 3 binds each delegated connector request to one revocable tool grant. Schema 4 indexes recipients for scoped notifications.
 - Added Docker and native installation, configuration manifests, operator documentation and synthetic acceptance cases.
 
-This is an unreleased development build. No production workload, vendor account, DNS zone or external approval policy is automatically adopted.
+No production workload, vendor account, DNS zone or external approval policy is automatically adopted.
