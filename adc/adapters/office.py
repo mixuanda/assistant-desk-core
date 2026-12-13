@@ -117,7 +117,7 @@ def document_text(document, tab_id=None):
 
 class Google(Adapter):
     name = "Google Workspace / personal Google"
-    config_fields = ("domain", "file_access")
+    config_fields = ("domain", "file_access", "oauth_use")
     authorize_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
     base_scopes = ("openid", "email")
@@ -177,6 +177,12 @@ class Google(Adapter):
 
     def validate(self):
         super().validate()
+        if self.config.get("oauth_use", "interactive") not in {"interactive", "agent"}:
+            raise AdapterError(
+                "Choose a standard client for owner actions or an AI client for agent tools"
+            )
+        if not self.secrets["client_id"].strip() or not self.secrets["client_secret"].strip():
+            raise AdapterError("Enter your Google web client ID and secret")
         if self.config.get("file_access", "selected") not in {"selected", "existing"}:
             raise AdapterError("Choose selected files or existing file reads")
         if self.record["boundary"] == "organization" and not self.config.get("domain"):
@@ -229,6 +235,26 @@ class Google(Adapter):
             ),
             **({"hd": self.config["domain"]} if "domain" in self.config else {}),
         }
+
+    @staticmethod
+    def oauth_declined(error):
+        return {
+            "access_denied": (
+                "Google authorization declined. If unexpected, check the app audience, "
+                "test user list and Workspace policy."
+            ),
+            "admin_policy_enforced": (
+                "Workspace policy blocked access. Ask your administrator to review the client ID "
+                "and requested scopes."
+            ),
+            "org_internal": (
+                "This Google app is internal. Choose a managed account in the project's organization."
+            ),
+            "invalid_scope": "Review the Google app's Data Access settings and requested permissions.",
+            "redirect_uri_mismatch": (
+                "Check the exact callback under Authorized redirect URIs on the Google web client."
+            ),
+        }.get(error, "Google authorization did not finish. Review the web client and try again.")
 
     def oauth_data(self, data):
         new = super().oauth_data(data)

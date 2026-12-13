@@ -242,6 +242,54 @@ def test_invalid_google_grants_are_never_connected(client, provider, change, dia
         assert client.store.vault.open(key, row["encrypted"]) == OAUTH_CLIENT
 
 
+@pytest.mark.parametrize(
+    "reason,guidance",
+    [
+        ("access_denied", "test user"),
+        ("admin_policy_enforced", "administrator"),
+        ("org_internal", "managed account"),
+        ("invalid_scope", "Data Access"),
+        ("redirect_uri_mismatch", "Authorized redirect URIs"),
+        ("untrusted-return-value", "did not finish"),
+    ],
+)
+def test_google_declined_authorization_has_safe_guidance(client, provider, reason, guidance):
+    c = client
+    key = post(c, "/connections", config([]))["id"]
+    params = authorize(c, key)
+    response = c.get(
+        "/oauth/callback",
+        params={
+            "state": params["state"],
+            "error": reason,
+            "error_description": "untrusted-return-value",
+            "code": "code-must-not-be-exchanged",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303 and response.headers["location"].endswith("connection=" + key)
+    item = record(c, key)
+    assert item["status"] == "pending" and guidance in item["diagnostic"]
+    assert "untrusted-return-value" not in str(item) and "code-must-not-be-exchanged" not in str(item)
+    assert not provider["calls"]
+    assert finish(c, params).status_code >= 400
+
+
+def test_cancelled_google_reauthorization_explains_existing_grant(client, provider):
+    c = client
+    key = post(c, "/connections", config([]))["id"]
+    finish(c, authorize(c, key))
+    params = authorize(c, key)
+    c.get(
+        "/oauth/callback",
+        params={"state": params["state"], "error": "access_denied"},
+        follow_redirects=False,
+    )
+    item = record(c, key)
+    assert item["status"] == "connected" and item["identity"] == EMAIL
+    assert "kept the previous authorization" in item["diagnostic"]
+
+
 def test_google_subject_cannot_change_on_reauthorization(client, provider):
     key = post(client, "/connections", config(["gmail.profile"]))["id"]
     finish(client, authorize(client, key))
@@ -549,3 +597,149 @@ def test_failed_read_cannot_be_recorded_as_an_external_write(client, provider, m
         tx.edit("actions", action["id"], status="sending", updated_at=now() - 350)
         reconcile(tx)
     assert c.get(c.p + route).json()["status"] == "failed"
+
+
+@pytest.mark.parametrize("purpose", ["", "personal", "both", True])
+def test_invalid_google_client_purpose_refused(client, purpose):
+    data = config(["gmail.profile"], oauth_use=purpose)
+    assert client.post(client.p + "/connections", json=data).status_code == 422
+
+
+@pytest.mark.parametrize("first,second", [("interactive", "agent"), ("agent", "interactive")])
+def test_google_client_purpose_is_shared_across_projects_even_after_revocation(client, first, second):
+    c = client
+    body = config([], oauth_use=first)
+    initial = post(c, "/connections", body)
+    assert initial["config"]["oauth_use"] == first
+    other = c.post("/api/v1/projects", json={"name": "Another sandbox"}).json()["id"]
+    url = f"/api/v1/projects/{other}/connections"
+    candidate = config([], oauth_use=second)
+    candidate["secrets"]["client_id"] = OAUTH_CLIENT["client_id"].upper()
+    for _ in range(2):
+        response = c.post(url, json=candidate)
+        assert response.status_code == 409 and "different Google OAuth" in response.json()["detail"]
+        assert OAUTH_CLIENT["client_id"] not in response.text.lower()
+        assert c.delete(c.p + "/connections/" + initial["id"]).is_success
+    assert c.post(url, json=body).is_success
+    with c.store.tx(write=False) as tx:
+        reservations = tx.all("SELECT key,value FROM meta WHERE key LIKE 'google.client.%'")
+        assert len(reservations) == 1 and OAUTH_CLIENT["client_id"] not in str(reservations)
+
+
+def test_google_only_agent_client_can_be_delegated_and_owner_cannot_run_its_operations(client, provider):
+    c = client
+    ops = ["gmail.profile"]
+    agent, token = external(c, permissions=["tools"], boundary="organization")
+    direct = post(c, "/connections", config(ops))
+    assert direct["config"]["oauth_use"] == "interactive"
+    finish(c, authorize(c, direct["id"]))
+    grants = c.p + f"/agents/{agent}/tools/"
+    assert c.put(grants + direct["id"], json={"operations": ops}).status_code == 403
+    body = config(ops, oauth_use="agent")
+    body["name"] = "Approved agents"
+    body["secrets"]["client_id"] = "agent.apps.googleusercontent.com"
+    key = post(c, "/connections", body)["id"]
+    finish(c, authorize(c, key))
+    assert record(c, key)["status"] == "connected"
+    action = {"operation": "gmail.profile", "params": {}}
+    path = c.p + "/connections/" + key
+    assert (
+        c.post(path + "/actions", json=action, headers={"Idempotency-Key": "direct"}).status_code == 403
+    )
+    assert c.post(path + "/workspace-check", json={}).status_code == 403
+    assert c.put(grants + key, json={"operations": ops}).is_success
+    auth = {"Authorization": "Bearer " + token}
+    listed = c.get(c.p + "/tools", headers=auth).json()
+    assert len(listed) == 1 and listed[0]["connection_id"] == key
+    item = post(c, "/tools/" + key + "/actions", action, token, **{"Idempotency-Key": "delegated"})
+    assert item["status"] == "awaiting_approval" and not asyncio.run(integrations.execute_one(c.store))
+    gate = c.get(c.p + "/approvals?pending=true").json()[0]
+    post(
+        c, "/approvals/" + gate["id"], {"approve": True, "note": "Delegated Google test on sample data"}
+    )
+    assert asyncio.run(integrations.execute_one(c.store))
+    result = c.get(c.p + "/tools/actions/" + item["id"], headers=auth).json()
+    assert result["status"] == "succeeded" and result["result"]["emailAddress"] == EMAIL
+    assert c.put(grants + key, json={"operations": []}).is_success
+    assert c.get(c.p + "/tools/actions/" + item["id"], headers=auth).status_code == 403
+
+
+@pytest.mark.parametrize("revoke_first", [True, False])
+def test_existing_google_client_remains_reserved_for_owner_actions(client, provider, revoke_first):
+    c = client
+    key = post(c, "/connections", config(["gmail.profile"]))["id"]
+    finish(c, authorize(c, key))
+    with c.store.tx() as tx:
+        tx.sql("DELETE FROM meta WHERE key LIKE 'google.%'")
+        tx.edit("connections", key, config=config(["gmail.profile"])["config"])
+    if revoke_first:
+        assert c.delete(c.p + "/connections/" + key).is_success
+    new = config([], oauth_use="agent")
+    new["name"] = "Other client"
+    assert c.post(c.p + "/connections", json=new).status_code == 409
+    if not revoke_first:
+        post(
+            c,
+            "/connections/" + key + "/actions",
+            {"operation": "gmail.profile", "params": {}},
+            **{"Idempotency-Key": "manual"},
+        )
+        assert asyncio.run(integrations.execute_one(c.store))
+        assert provider["calls"][-1][1].endswith("/profile")
+
+
+def test_unreadable_legacy_google_credentials_do_not_prevent_revocation(client):
+    c = client
+    first = post(c, "/connections", config([]))["id"]
+    second = config([])
+    second["name"] = "Other"
+    second["secrets"]["client_id"] = "other.apps.googleusercontent.com"
+    other = post(c, "/connections", second)["id"]
+    with c.store.tx() as tx:
+        tx.sql("DELETE FROM meta WHERE key LIKE 'google.%'")
+        tx.edit(
+            "connections",
+            other,
+            encrypted=tx.get("connections", c.pid, first)["encrypted"],
+        )
+    candidate = config([], oauth_use="agent")
+    candidate["name"] = "New client"
+    reply = c.post(c.p + "/connections", json=candidate)
+    assert reply.status_code == 409 and "Cannot verify an earlier" in reply.text
+    for key in (first, other):
+        assert c.delete(c.p + "/connections/" + key).is_success
+        assert record(c, key)["status"] == "revoked"
+    reply = c.post(c.p + "/connections", json=candidate)
+    assert reply.status_code == 409 and "different Google OAuth" in reply.text
+    candidate["secrets"]["client_id"] = "fresh.apps.googleusercontent.com"
+    assert c.post(c.p + "/connections", json=candidate).is_success
+
+
+def test_legacy_google_grant_cannot_send_queued_work_or_show_prior_results(client, provider):
+    c = client
+    key = post(c, "/connections", config(["gmail.profile"], oauth_use="agent"))["id"]
+    finish(c, authorize(c, key))
+    agent, token = external(c, permissions=["tools"], boundary="organization")
+    path = c.p + f"/agents/{agent}/tools/{key}"
+    assert c.put(path, json={"operations": ["gmail.profile"]}).is_success
+    body = {"operation": "gmail.profile", "params": {}}
+    item = post(c, "/tools/" + key + "/actions", body, token, **{"Idempotency-Key": "sample"})
+    gate = c.get(c.p + "/approvals?pending=true").json()[0]
+    post(c, "/approvals/" + gate["id"], {"approve": True, "note": "Approved before upgrade"})
+    with c.store.tx() as tx:
+        tx.edit("connections", key, config=config(["gmail.profile"])["config"])
+    calls = len(provider["calls"])
+    assert asyncio.run(integrations.execute_one(c.store))
+    assert len(provider["calls"]) == calls
+    receipt = c.get(c.p + "/actions/" + item["id"]).json()
+    assert receipt["status"] == "failed" and "No operation sent" in receipt["error"]
+    auth = {"Authorization": "Bearer " + token}
+    assert c.get(c.p + "/tools", headers=auth).json() == []
+    assert c.get(c.p + "/tools/actions/" + item["id"], headers=auth).status_code == 403
+    assert (
+        c.post(
+            c.p + "/tools/" + key + "/actions", headers={**auth, "Idempotency-Key": "another"}, json=body
+        ).status_code
+        == 403
+    )
+    assert c.put(path, json={"operations": []}).is_success

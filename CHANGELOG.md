@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 · 2026-12-13
+
+- Separated Google OAuth clients for direct owner actions and approved agent requests. Existing Google connections are owner-only. **Recreate affected agent access** with a dedicated Google AI client. Read the [upgrade instructions](docs/migration.md#upgrade-google-connections-from-010-and-earlier) before deploying.
+- Added links to Google project setup, explicit client selection, identity-only confirmation and help for common authorization failures. A cancelled reauthorization makes the previous connection status clear.
+- Prevented Google client IDs from switching roles across projects and local revocation. Check the role again when executing queued operations and returning results to agents. Protocol v1 and schema 6 remain in use.
+
 ## 0.1.0 · 2026-12-13
 
 First self-hosted release for a single Linux control plane. Protocol v1 and database schema 6.

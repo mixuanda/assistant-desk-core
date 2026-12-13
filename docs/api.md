@@ -51,12 +51,12 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `GET /events`, `POST /events/{id}/ack` | Project audit or agent inbox. `after` is a sequence cursor. Add `pending=true` for unacknowledged addressed events. |
 | `GET /subscriptions`, `POST /subscriptions`, `POST /subscriptions/{id}/renew`, `DELETE /subscriptions/{id}` | Manage target, HTTPS URL, event type list and expiration |
 | `GET /deliveries`, `POST /deliveries/{id}/retry` | Inspect the last 150 attempts or explicitly retry an eligible failed delivery |
-| `GET /connections`, `POST /connections`, `DELETE /connections/{id}` | Inspect redacted records, create a connector or revoke local credentials |
+| `GET /connections`, `POST /connections`, `DELETE /connections/{id}` | Inspect redacted records, create a connector or revoke local credentials. For Google, `config.oauth_use` is `interactive` (default) for owner actions or `agent` for delegated tools. Use distinct OAuth client IDs. |
 | `GET /connections/{id}/diagnostics`, `PUT /connections/{id}/routing` | Inspect real directional activity or replace `route_agent` and `writeback` as an interactive owner |
 | `POST /connections/{id}/authorize`, `POST /connections/{id}/test` | Get the provider OAuth URL for the current browser session or verify the account |
-| `POST /connections/{id}/workspace-check` | Interactive owner checks permitted Google Workspace read endpoints. Send `{}` or include `document_id` and `spreadsheet_id` for test objects. The response and diagnostics contain service status without file or message content. |
-| `POST /connections/{id}/actions` | Queue an approved operation name and `params` object. `Idempotency-Key` required. |
-| `GET /agents/{agent_id}/tools`, `PUT /agents/{agent_id}/tools/{connection_id}` | Inspect grants or, as a signed-in owner, replace the grant with an `operations` array. An empty array revokes it. |
+| `POST /connections/{id}/workspace-check` | Interactive owner checks permitted Google Workspace read endpoints on a standard client. Send `{}` or include `document_id` and `spreadsheet_id` for test objects. The response and diagnostics contain service status without file or message content. |
+| `POST /connections/{id}/actions` | Queue an approved operation name and `params` object. `Idempotency-Key` required. Google requires an owner connection. |
+| `GET /agents/{agent_id}/tools`, `PUT /agents/{agent_id}/tools/{connection_id}` | Inspect grants or, as a signed-in owner, replace the grant with an `operations` array. Google requires a dedicated agent connection. An empty array revokes a grant, including a retired one. |
 | `GET /tools` | Agent-only list of explicitly granted connectors and operation parameters |
 | `POST /tools/{connection_id}/actions` | Agent with `tools` permission requests an operation with `operation` and `params`. Requires `Idempotency-Key` and an interactive owner decision for reads and writes. |
 | `GET /tools/actions/{action_id}` | Agent reads the result of its own request with its original active grant |

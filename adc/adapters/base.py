@@ -195,6 +195,11 @@ class Adapter:
     def authorization(self):
         return {}
 
+    @staticmethod
+    def oauth_declined(error):
+        """Return safe guidance without reflecting a provider's raw callback."""
+        return "Authorization declined"
+
     def oauth_data(self, data):
         if not data.get("access_token"):
             raise AdapterError("No access token returned. Check OAuth settings.", auth=True)

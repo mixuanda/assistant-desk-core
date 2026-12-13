@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.1.1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -69,7 +69,7 @@ Each row uses an official interface and is experimental until a live account com
 | --- | --- | --- |
 | [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | Local signed stop and routing checks passed. Live Agent Session timing, identity, original issue, independent author, response and continuation |
 | [Slack](integrations/slack.md) | Bot token or OAuth, channel and thread operations, mentions, review buttons, replies and deduplication | Workspace installation, actual bot author, thread permissions and interactive callback |
-| [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities | Browser setup and 27 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
+| [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities and distinct OAuth clients for owners and agents | Browser setup and 27 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
 | [GitHub](integrations/github.md) | Pinned GitHub App installation, one repository, issue, pull, checks, workflow runs, comments and events | Installation scope, webhook, delivery evidence, bot author and repository policy |
 | [Microsoft](integrations/microsoft.md) | Delegated Outlook mail, calendar listing, OneDrive metadata and folder creation | Account tenant, Graph scopes, read and permitted write evidence |
 | [Custom webhook](events.md) | Configured HMAC, replay controls and optional reviewed route | Local signed probe, duplicate detection and invalid signature refusal passed. Verify a remote producer and an authenticated consumer separately. |

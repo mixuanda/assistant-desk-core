@@ -179,7 +179,12 @@ async def callback(
             pass
     else:
         with store.tx() as tx:
-            tx.edit("connections", item["connection"], diagnostic="Authorization declined")
+            current = tx.get("connections", item["project"], item["connection"])
+            if current["status"] != "revoked":
+                hint = ADAPTERS[current["provider"]].oauth_declined(request.query_params.get("error"))
+                if current["status"] == "connected":
+                    hint += " ADC kept the previous authorization."
+                tx.edit("connections", item["connection"], diagnostic=hint)
     with store.tx(write=False) as tx:
         record = tx.get("connections", item["project"], item["connection"])
         tab = "?tab=Workspace&connection=" + record["id"] if record["provider"] == "google" else ""
@@ -189,7 +194,7 @@ async def callback(
 @router.delete(P + "/connections/{key}")
 def revoke(key: str, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
-        service.revoke(tx, actor, key)
+        service.revoke(request.app.state.store, tx, actor, key)
         return {"ok": True}
 
 

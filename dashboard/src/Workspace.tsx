@@ -85,6 +85,33 @@ const presets = [
 ];
 
 export function GoogleClient({ callback }: { callback: string }) {
+  const [use, setUse] = useState("interactive");
+  return (
+    <>
+      <label className="span">
+        Google client use
+        <select
+          name="oauth_use"
+          value={use}
+          onChange={(e) => setUse(e.target.value)}
+        >
+          <option value="interactive">
+            Owner actions · standard web client
+          </option>
+          <option value="agent">Agent tools · dedicated AI client</option>
+        </select>
+        <small>
+          {use === "agent"
+            ? "Create a separate web client in Google Cloud, select “Use this client for an AI-powered agent” and import its JSON. Only approved agent requests can use these tools."
+            : "Choose this for your first sign-in and manual checks. Owner access cannot be delegated to agents."}
+        </small>
+      </label>
+      <ClientFields key={use} callback={callback} />
+    </>
+  );
+}
+
+function ClientFields({ callback }: { callback: string }) {
   const id = useRef<HTMLInputElement>(null);
   const secret = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
@@ -436,6 +463,7 @@ export function Workspace({ items, create, inspect, operate }: Props) {
     service_check?: CheckReport;
   }>(c ? p + "/connections/" + c.id + "/diagnostics" : null);
   const enabled = c?.config.operations || [];
+  const agentOnly = c?.config.oauth_use === "agent";
   const writes = enabled.filter((k) => spec.operations[k]?.write);
   const checkable = [...automaticChecks, ...documentReads, "sheets.info"].some(
     (k) => enabled.includes(k),
@@ -482,9 +510,23 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                 {c.boundary === "organization"
                   ? "Workspace domain · " + c.config.domain
                   : "Personal Google account"}{" "}
-                · {enabled.length} operations · {writes.length} writes
+                · {agentOnly ? "Agent tools only" : "Owner actions only"} ·{" "}
+                {enabled.length} operations · {writes.length} writes
               </small>
-              {c.status === "connected" && checkable && (
+              {c.status === "connected" && !enabled.length && (
+                <p>
+                  Identity verified. No mail or file operations are enabled. To
+                  check a service, add a new connection with a unique name and
+                  select the required permissions.
+                </p>
+              )}
+              {agentOnly && c.status === "connected" && enabled.length > 0 && (
+                <p>
+                  Open Agents to grant individual operations. Each request needs
+                  a separate owner decision.
+                </p>
+              )}
+              {c.status === "connected" && !agentOnly && checkable && (
                 <div className="ws-status">
                   <button
                     onClick={() =>
@@ -550,7 +592,7 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                   <small>No successful operations recorded</small>
                 )}
               </div>
-              {c?.status === "connected" && first ? (
+              {c?.status === "connected" && first && !agentOnly ? (
                 <button
                   onClick={() => operate(c, first)}
                   aria-label={"Open " + name + " operations"}
@@ -562,7 +604,9 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                   {!c
                     ? "Available"
                     : first
-                      ? "Awaiting access"
+                      ? agentOnly && c.status === "connected"
+                        ? "Agent tool"
+                        : "Awaiting access"
                       : "Not selected"}
                 </small>
               )}
@@ -574,49 +618,84 @@ export function Workspace({ items, create, inspect, operate }: Props) {
         <Panel title="Connect an account" className="ws-guide">
           <ol>
             <li>
-              <strong>Prepare a web client</strong>
+              <strong>Choose a Google Cloud project</strong>
               <p>
-                Enable the required APIs in your Google Cloud project. Register
-                this exact redirect URI.
+                Configure{" "}
+                <a
+                  href="https://console.cloud.google.com/auth/branding"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Google Auth Platform
+                </a>{" "}
+                with the intended audience. For mail and file checks, enable the{" "}
+                <a
+                  href="https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Gmail API
+                </a>{" "}
+                and{" "}
+                <a
+                  href="https://console.cloud.google.com/apis/enableflow;apiid=drive.googleapis.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Drive API
+                </a>{" "}
+                in that project.
+              </p>
+            </li>
+            <li>
+              <strong>Create a web client</strong>
+              <p>
+                In{" "}
+                <a
+                  href="https://console.cloud.google.com/auth/clients"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Clients
+                </a>
+                , choose Web application. Add this exact address under
+                Authorized redirect URIs. Download the client JSON when you
+                create it.
               </p>
               <CopyText text={catalog.oauth_callback} />
             </li>
             <li>
-              <strong>Choose the boundary</strong>
+              <strong>Add your work account</strong>
               <p>
-                Use the verified Workspace domain for organization accounts.
-                Keep personal profiles separate.
+                Select Add account, choose organization and enter the verified
+                domain and primary email. Import the JSON. Use Identity only to
+                verify sign-in without mailbox or file access.
               </p>
             </li>
             <li>
-              <strong>Review Google consent</strong>
+              <strong>Authorize and verify</strong>
               <p>
-                Import the web client or enter its details. Select the smallest
-                operation set, then authorize the intended account.
-              </p>
-            </li>
-            <li>
-              <strong>Check one operation</strong>
-              <p>
-                Use a test file or a limited calendar window. Inspect the
-                receipt under Operations.
+                Save, select Authorize account and review consent in Google.
+                Verify the returned identity. For Mail &amp; file checks, select
+                Check access to test the services without reading contents.
               </p>
             </li>
           </ol>
           <a
             className="see"
-            href="https://console.cloud.google.com/auth/clients"
+            href="https://support.google.com/cloud/answer/15549257"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Google Cloud clients <ArrowUpRight size={15} />
+            Google client requirements <ArrowUpRight size={15} />
           </a>
         </Panel>
         <div className="notice">
           <ShieldCheck />{" "}
           <span>
-            AI subscriptions have separate sign-ins. Delegate individual tools
-            under Agents. Every agent request needs an owner decision.
+            Use a standard Google client for owner actions. Use a separate
+            client registered for AI agents for delegated tools. AI subscription
+            sign-ins remain separate.
           </span>
         </div>
         {c && (

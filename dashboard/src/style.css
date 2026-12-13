@@ -2305,6 +2305,11 @@ footer.actions {
 .ws-guide li > div {
   margin-top: 10px;
 }
+.ws-guide p a {
+  color: var(--accent-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .ga-presets {
   margin: 13px 0;
 }

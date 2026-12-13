@@ -355,14 +355,16 @@ function ToolAccess({ agent }: { agent: Agent }) {
   const options = connections.filter(
     (c) =>
       c.boundary === agent.boundary &&
-      ((c.status === "connected" && c.config.operations?.length) ||
+      ((c.status === "connected" &&
+        c.config.operations?.length &&
+        (c.provider !== "google" || c.config.oauth_use === "agent")) ||
         grants.some((g) => g.connection_id === c.id)),
   );
   if (!options.length)
     return (
       <Empty
         title="No matching connection"
-        body="Verify a connector in the same account boundary and select its operations first."
+        body="Verify a connector in the same account boundary and select its operations. Google requires a dedicated agent client."
         action={
           <a className="button" href="#/connections" onClick={close}>
             Open connections
@@ -372,9 +374,11 @@ function ToolAccess({ agent }: { agent: Agent }) {
     );
   const conn = options.find((c) => c.id === selected) || options[0];
   const current = grants.find((g) => g.connection_id === conn.id);
+  const ownerOnly =
+    conn.provider === "google" && conn.config.oauth_use !== "agent";
   return (
     <Form
-      label="Save tool access"
+      label={ownerOnly ? "Revoke previous grant" : "Save tool access"}
       submit={async (f) => {
         await api(path + "/" + conn.id, "PUT", { operations: list(f, "ops") });
         refresh();
@@ -401,8 +405,9 @@ function ToolAccess({ agent }: { agent: Agent }) {
         }}
       />
       <div className="notice">
-        Only a credential with the tools scope can request these operations.
-        Each request needs an owner decision before the provider is contacted.
+        {ownerOnly
+          ? "This older Google grant is inactive. Revoke it and connect a dedicated AI client to issue a new grant."
+          : "Only a credential with the tools scope can request these operations. Each request needs an owner decision before the provider is contacted."}
       </div>
       <fieldset key={conn.id}>
         <legend>Allowed requests</legend>
@@ -418,7 +423,7 @@ function ToolAccess({ agent }: { agent: Agent }) {
                 type="checkbox"
                 name="ops"
                 value={k}
-                disabled={conn.status !== "connected"}
+                disabled={ownerOnly || conn.status !== "connected"}
                 defaultChecked={!!current?.operations[k]}
               />
               {k}

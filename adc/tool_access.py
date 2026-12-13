@@ -4,7 +4,7 @@ Tool clients never receive provider credentials. Owner consent to a particular
 operation is distinct from permission to request it.
 """
 
-from .adapters import ADAPTERS
+from .adapters import ADAPTERS, allows_operation_source
 from .events import emit, record_once
 from .security import now, require, uid
 
@@ -56,6 +56,11 @@ def set_grant(tx, actor, agent_id, connection_id, operations):
             "Enable this agent's tools permission first",
         )
         require(agent["boundary"] == conn["boundary"], "Account boundary mismatch", 403)
+        require(
+            allows_operation_source(conn, delegated=True),
+            "Use a separate Google client registered for AI agents",
+            403,
+        )
         require(conn["status"] == "connected", "Verify the connector first")
         require(
             set(requested) <= set(conn["config"].get("operations", [])),
@@ -114,7 +119,9 @@ def grants(tx, actor, agent_id=None):
         agent_id,
     ):
         conn = tx.get("connections", actor.project, entry["connection_id"])
-        if conn["boundary"] != agent["boundary"]:
+        if conn["boundary"] != agent["boundary"] or (
+            actor.kind == "agent" and not allows_operation_source(conn, delegated=True)
+        ):
             continue
         specs = ADAPTERS[conn["provider"]].describe()["operations"]
         entries.append(
@@ -143,6 +150,7 @@ def resolve(tx, actor, connection_id, operation):
     )
     require(
         grant
+        and allows_operation_source(conn, delegated=True)
         and agent["enabled"]
         and "tools" in agent["permissions"]
         and agent["boundary"] == conn["boundary"]

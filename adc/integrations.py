@@ -5,12 +5,14 @@ import secrets
 from collections import defaultdict
 from urllib.parse import urlencode
 
-from .adapters import ADAPTERS, read_action
+from cryptography.exceptions import InvalidTag
+
+from .adapters import ADAPTERS, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
 from .events import emit
 from .orchestrator import request_approval
 from .protocols.authorization import pkce, put_state
-from .security import json_text, now, redact, require, uid
+from .security import digest, json_text, now, redact, require, uid
 from .tool_access import revoke_grants
 
 _locks = defaultdict(asyncio.Lock)
@@ -69,6 +71,48 @@ def update_routing(store, tx, actor, key, body):
     return present(store, conn)
 
 
+def google_client_key(client_id):
+    return "google.client." + digest(client_id.strip().casefold())
+
+
+def remember_google_client(store, tx, record):
+    """A corrupt credential must not prevent local revocation."""
+    try:
+        creds = store.vault.open(record["id"], record["encrypted"])
+    except (InvalidTag, ValueError, TypeError):
+        return False
+    client_id = creds.get("client_id") if isinstance(creds, dict) else None
+    if not isinstance(client_id, str) or not client_id.strip():
+        return False
+    key = google_client_key(client_id)
+    purpose = record["config"].get("oauth_use", "interactive")
+    if tx.meta(key, purpose) != purpose:
+        return False
+    tx.set_meta(key, purpose)
+    return True
+
+
+def reserve_google_client(store, tx, client):
+    """Remember the purpose of each client across projects and local revocations."""
+    if not tx.meta("google.clients_indexed"):
+        # Connections created before client separation default to owner access only.
+        for previous in tx.all(
+            "SELECT id, config, encrypted FROM connections WHERE provider='google' AND encrypted IS NOT NULL"
+        ):
+            require(
+                remember_google_client(store, tx, previous),
+                "Cannot verify an earlier Google client. Review existing connections with the host owner.",
+            )
+        tx.set_meta("google.clients_indexed", True)
+    key = google_client_key(client.secrets["client_id"])
+    purpose = client.config.get("oauth_use", "interactive")
+    require(
+        tx.meta(key, purpose) == purpose,
+        "Use different Google OAuth client IDs for owner actions and agent tools.",
+    )
+    tx.set_meta(key, purpose)
+
+
 def setup_connection(store, tx, actor, body):
     require(body.provider in ADAPTERS, "Unknown provider", 422)
     key = uid("con")
@@ -82,6 +126,9 @@ def setup_connection(store, tx, actor, body):
     }
     client = adapter(store, record)
     client.validate()
+    if body.provider == "google":
+        record["config"].setdefault("oauth_use", "interactive")
+        reserve_google_client(store, tx, client)
     validate_route(tx, actor, client)
     if body.config.get("reviewer_user"):
         require(
@@ -263,6 +310,11 @@ async def check_workspace(store, actor, key, samples):
             record["provider"] == "google" and record["status"] == "connected",
             "Connect and verify a Google account first",
         )
+        require(
+            allows_operation_source(record, delegated=False),
+            "Use a standard Google client for owner-initiated service checks",
+            403,
+        )
         require(not tx.meta("fenced"), "Restored installation is fenced", 423)
     client = await connected(store, actor.project, key, test=True, actor=actor.id)
     probes = client.service_checks(samples)
@@ -296,8 +348,11 @@ async def check_workspace(store, actor, key, samples):
     return result
 
 
-def revoke(tx, actor, key):
-    tx.get("connections", actor.project, key)
+def revoke(store, tx, actor, key):
+    record = tx.get("connections", actor.project, key)
+    if record["provider"] == "google" and record["encrypted"] and not tx.meta("google.clients_indexed"):
+        if not remember_google_client(store, tx, record):
+            emit(tx, actor.project, actor.id, "connection.client_unreadable", connection_id=key)
     tx.sql(
         "DELETE FROM oauth_states WHERE purpose='provider' AND json_extract(payload,'$.connection')=?",
         key,
@@ -327,6 +382,11 @@ def revoke(tx, actor, key):
 
 def queue_action(tx, actor, connection, op, params, task=None, *, grant_id=None, agent_name=None):
     require(connection["status"] == "connected", "Connection must be tested first")
+    require(
+        allows_operation_source(connection, delegated=bool(grant_id)),
+        "Choose the correct Google client for owner actions or agent tools",
+        403,
+    )
     provider = ADAPTERS[connection["provider"]](connection, {})
     spec = provider.check_operation(op, params)
     if op == "review.notify":
@@ -409,11 +469,15 @@ async def execute_one(store):
         if not action:
             return False
         read_only = read_action(tx, action)
+        conn = tx.get("connections", action["project_id"], action["connection_id"])
+        allowed = allows_operation_source(conn, delegated=bool(action["grant_id"]))
         tx.edit("actions", action["id"], status="sending", updated_at=now())
     pid = action["project_id"]
     result, error, client = None, None, None
     try:
         async with asyncio.timeout(120):
+            if not allowed:
+                raise AdapterError("Use a dedicated Google client for this request. No operation sent.")
             client = await connected(store, pid, action["connection_id"])
             output = await client.perform(action["operation"], action["params"])
             result = redact(output)

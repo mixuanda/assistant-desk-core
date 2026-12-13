@@ -219,6 +219,7 @@ export type Connection = Item & {
     writeback?: boolean;
     domain?: string;
     file_access?: "selected" | "existing";
+    oauth_use?: "interactive" | "agent";
     expected_identity?: string;
   };
   scopes: string[];

@@ -121,7 +121,18 @@ export function ConnectionForm({
         </label>
         <label>
           Connection name
-          <input name="name" required placeholder="e.g. Operations bot" />
+          <input
+            name="name"
+            required
+            placeholder={
+              provider === "google"
+                ? "e.g. Work identity"
+                : "e.g. Operations bot"
+            }
+          />
+          {provider === "google" && (
+            <small>Use a unique connection name.</small>
+          )}
         </label>
         <label>
           Boundary
@@ -178,7 +189,7 @@ export function ConnectionForm({
           ))
         )}
         {spec.config_fields
-          .filter((k) => k !== "file_access")
+          .filter((k) => k !== "file_access" && k !== "oauth_use")
           .filter(
             (k) =>
               !(k === "domain" || k === "tenant") ||
@@ -225,7 +236,7 @@ export function ConnectionForm({
             name="expected_identity"
             placeholder={
               provider === "google"
-                ? "Optional email address"
+                ? "Primary email address (optional)"
                 : "Optional identity pin"
             }
           />
@@ -354,6 +365,14 @@ function Connect({ initial }: { initial: Connection }) {
           Identity: c.identity,
           Boundary: c.boundary,
           Authentication: c.auth,
+          ...(c.provider === "google"
+            ? {
+                "Google client use":
+                  c.config.oauth_use === "agent"
+                    ? "Agent tools only"
+                    : "Owner actions only",
+              }
+            : {}),
           Protocol: spec.protocol,
           "Last check": fullTime(c.tested_at),
           "Credential expiry": fullTime(c.expires_at),
@@ -475,16 +494,18 @@ function Connect({ initial }: { initial: Connection }) {
             <RefreshCw />
             {busy ? "Checking…" : "Test connection"}
           </button>
-          {c.status === "connected" && !!c.config.operations?.length && (
-            <button
-              onClick={() =>
-                show("Run an operation", <OperationForm connection={c} />)
-              }
-            >
-              <ArrowUpRight />
-              Run an operation
-            </button>
-          )}
+          {c.status === "connected" &&
+            c.config.oauth_use !== "agent" &&
+            !!c.config.operations?.length && (
+              <button
+                onClick={() =>
+                  show("Run an operation", <OperationForm connection={c} />)
+                }
+              >
+                <ArrowUpRight />
+                Run an operation
+              </button>
+            )}
           <button
             className="text-danger"
             onClick={() =>
@@ -664,6 +685,7 @@ function ActionData({
         !a.grant_id &&
         ["uncertain", "failed"].includes(a.status) &&
         connection?.status === "connected" &&
+        connection.config.oauth_use !== "agent" &&
         connection.id === a.connection_id &&
         connection.config.operations?.includes(a.operation) && (
           <button

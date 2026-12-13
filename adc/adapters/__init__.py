@@ -62,6 +62,15 @@ ADAPTERS = {
 }
 
 
+def allows_operation_source(connection, *, delegated):
+    """A Google OAuth client is dedicated to owner operations or approved agent tools."""
+    if connection["provider"] != "google":
+        return True
+    return connection["config"].get("oauth_use", "interactive") == (
+        "agent" if delegated else "interactive"
+    )
+
+
 def read_action(tx, action):
     """Only classify a known, explicitly read-only operation as safe to request again."""
     conn = tx.one(

@@ -69,7 +69,9 @@ export function WorkspaceResult({ action, connection, open }: Props) {
   const params = object(action.params);
   const op = action.operation;
   const reads =
-    connection.status === "connected" ? connection.config.operations || [] : [];
+    connection.status === "connected" && connection.config.oauth_use !== "agent"
+      ? connection.config.operations || []
+      : [];
   function next(operation: string, label: string, args: Values) {
     if (!reads.includes(operation)) return null;
     return (
