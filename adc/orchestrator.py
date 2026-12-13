@@ -1,5 +1,6 @@
 """Task creation, routing, gates and single-writer recovery."""
 
+from . import reviews
 from .db import Tx
 from .events import emit
 from .identity import Actor
@@ -7,9 +8,17 @@ from .models import Decision, Recover, Task, Workflow
 from .security import now, redact, require, uid
 
 ACTIVE = ("dispatched", "accepted", "running", "cancelling")
-WAITING = ("queued", "awaiting_approval", "blocked")
-TERMINAL = ("succeeded", "failed", "interrupted", "timed_out", "cancelled", "rejected")
-SESSION_BUSY = "('blocked','awaiting_approval','queued','dispatched','accepted','running','cancelling')"
+WAITING = ("queued", "awaiting_approval", "blocked", "awaiting_review")
+TERMINAL = (
+    "succeeded",
+    "failed",
+    "interrupted",
+    "timed_out",
+    "cancelled",
+    "rejected",
+    "changes_requested",
+)
+SESSION_BUSY = "('blocked','awaiting_approval','queued','dispatched','accepted','running','cancelling','awaiting_review')"
 
 
 def read_task(tx: Tx, actor: Actor, task_id: str):
@@ -31,6 +40,7 @@ def detail(tx, actor, task_id):
         # A coordinator can read the result but does not inherit the executor's memory.
         task["session"] = {k: task["session"][k] for k in ("id", "agent_id", "status", "updated_at")}
     task["approvals"] = tx.all("SELECT * FROM approvals WHERE task_id=? ORDER BY created_at", task_id)
+    task["submissions"] = tx.all("SELECT * FROM submissions WHERE task_id=? ORDER BY rowid", task_id)
     task["writebacks"] = tx.all(
         "SELECT id,operation,status,result,error,updated_at FROM actions WHERE task_id=?", task_id
     )
@@ -106,13 +116,14 @@ def select_agent(tx: Tx, actor: Actor, body: Task, project):
     require(False, "No eligible agent for this boundary, capability, worker and model", 422)
 
 
-def request_approval(tx, actor, kind, reason, task=None, action_id=None):
+def request_approval(tx, actor, kind, reason, task=None, action_id=None, *, revision=None):
     item = tx.add(
         "approvals",
         id=uid("apr"),
         project_id=actor.project,
         task_id=task["id"] if task else None,
         action_id=action_id,
+        revision=revision,
         kind=kind,
         status="pending",
         reason=redact(reason),
@@ -129,6 +140,7 @@ def request_approval(tx, actor, kind, reason, task=None, action_id=None):
         kind=kind,
         reason=item["reason"],
         action_id=action_id,
+        **({"revision": revision} if revision else {}),
     )
     return item
 
@@ -144,7 +156,7 @@ def gate(body, agent, policy):
         "approve_cli", True
     ):
         return "founder", "Allow execution on the assigned node under its local account."
-    if body.approval == "review" or policy.get("approve_all"):
+    if body.approval == "review" or body.acceptance == "large" or policy.get("approve_all"):
         return "review", body.reason or "Review this task before releasing it."
     return None
 
@@ -201,7 +213,26 @@ def delegated_turn(tx, actor, agent, session, body):
     )
     if prior and (mode == "none" or prior["kind"] == "founder"):
         mode = prior["kind"]
-    return body.model_copy(update={"model": last["model"], "approval": mode})
+    update = {"model": last["model"], "approval": mode}
+    if last["review_level"] != "none":
+        require(
+            body.acceptance in {"auto", last["review_level"]}
+            and body.lead_id in {None, last["lead_id"]}
+            and body.criteria in {None, last["criteria"]},
+            "Continue with the original delivery policy, criteria and reviewer",
+        )
+        if last["composite"]:
+            require(
+                set(body.depends_on) == {d["id"] for d in reviews.children(tx, last)},
+                "Include every original dependency when continuing a composite delivery",
+            )
+        update.update(
+            acceptance=last["review_level"],
+            criteria=last["criteria"],
+            lead_id=last["lead_id"],
+            composite=bool(last["composite"]) or body.composite,
+        )
+    return body.model_copy(update=update)
 
 
 def create_task(
@@ -260,6 +291,7 @@ def create_task(
             created_at=now(),
             updated_at=now(),
         )
+    delivery = reviews.settings(tx, actor, agent, body, deps, source)
     approval = gate(body, agent, policy)
     state = "blocked" if any(d["status"] != "succeeded" for d in deps) else "queued"
     if approval:
@@ -285,6 +317,7 @@ def create_task(
         created_at=now(),
         updated_at=now(),
         ownership="local",
+        **delivery,
     )
     for dep in deps:
         tx.add("dependencies", task_id=task["id"], depends_on=dep["id"])
@@ -345,6 +378,7 @@ def transition(tx, task, source, status, **changes):
         run_id=changes.get("current_run", task.get("current_run")),
         reason=changes.get("reason"),
         evidence=changes.get("evidence", []),
+        **({"revision": changes["revision"]} if changes.get("revision") else {}),
     )
     if status == "succeeded":
         for child in tx.all(
@@ -360,6 +394,9 @@ def decide(tx: Tx, actor: Actor, approval_id, body: Decision):
     actor.need("approve")
     gate = tx.get("approvals", actor.project, approval_id)
     require(gate["status"] == "pending", "Approval already resolved")
+    if gate["kind"] in {"delivery", "signoff"}:
+        return reviews.decide(tx, actor, gate, body)
+    require(not body.revision, "Unexpected delivery revision")
     if gate["kind"] == "founder":
         actor.human()
         actor.need("founder")
@@ -472,7 +509,8 @@ def recover(tx, actor, task_id, body: Recover):
     task = tx.get("tasks", actor.project, task_id)
     require(task["ownership"] == "local", "A different system owns this task")
     require(
-        task["status"] in {"interrupted", "timed_out", "failed", "cancelled"}, "Task is not recoverable"
+        task["status"] in {"interrupted", "timed_out", "failed", "cancelled", "changes_requested"},
+        "Task is not recoverable",
     )
     if task["status"] in {"interrupted", "timed_out"}:
         require(body.confirmed_stopped, "Confirm that the old executor has stopped before retrying")
@@ -515,6 +553,15 @@ def recover(tx, actor, task_id, body: Recover):
         tx, actor, "founder", "Check prior side effects before recovery. " + body.reason, task
     )
     transition(
-        tx, task, actor.id, "awaiting_approval", current_run=None, session_id=session["id"], reason=None
+        tx,
+        task,
+        actor.id,
+        "awaiting_approval",
+        current_run=None,
+        session_id=session["id"],
+        reason=None,
+        result=None,
+        evidence=[],
+        revision=None,
     )
     return tx.get("tasks", actor.project, task_id)

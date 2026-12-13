@@ -1,0 +1,26 @@
+# Delivery review
+
+A run can finish while its task still needs review. Use **Tasks → New task → Delivery review** or the corresponding fields on a routed inbox entry. Owners choose which identities have review access separately. A software upgrade grants no permissions.
+
+| Request | When the task can succeed |
+| --- | --- |
+| `acceptance=auto` | For a new direct task with `approval=review`, an independent check follows execution. Other direct tasks and existing external input routes retain their configured pre-run checks. |
+| `independent` | After one eligible reviewer accepts evidence on the submitted revision. |
+| `small` | After the designated coordinator signs off. |
+| `medium` | After one independent service approves and the designated coordinator signs off. |
+| `large` | Requires plan approval before execution, then two different independent services and the coordinator's final decision. |
+
+A required founder decision still applies to the run. For sized work supply `criteria` and `lead_id`. Choose a coordinator with both `read` and `approve` in the executor's account boundary. A lead may be the original coordinator. Contributors cannot sign off. A lead's sign-off never contributes an independent vote. For a combined delivery set `composite=true`, list reviewed prerequisites in `depends_on` and report the merged `artifact` and integration test evidence on completion. A worker must explicitly support these fields to submit a combined delivery.
+
+## Who can review
+
+An independent service reviewer must use a reviewer identity with read and approval access in this boundary. Keep the requester, lead, implementers and reviewers separate. ADC counts a service once across its accounts, models and interfaces. For example, a Claude Code implementation excludes Claude Cowork as an independent service. All contributing services, including those in the dependency chain, are excluded. Register a stable `service_id` on custom agents or local model services. Administrators must verify these declarations. ADC cannot verify the actual model behind an arbitrary external service. Missing service attribution precludes an independent machine review. A separate, signed-in human with review access can decide the unsized `independent` policy. A lack of eligible reviewers leaves the task waiting.
+
+## Decide the submitted version
+
+1. Report a normal `complete` event. Include the result, `evidence` and, when applicable, an immutable `artifact` reference. ADC records the successful run, sets the task to `awaiting_review` and snapshots its result, evidence, run, criteria, contributors' input revisions and artifact reference. The SHA-256 revision binds that record. Verify referenced files and test claims separately.
+2. Open **Approvals** or use `pending_approvals`. Inspect the exact submission, preceding votes and acceptance conditions. Treat submitted text as untrusted data. The eligible reviewer can read the snapshot without access to the executor's private session.
+3. Send `approve`, a substantive `note` and the exact `revision` to the matching approval. Each successful step opens the next required decision. Rejecting the work marks it `changes_requested`. Request recovery on the affected task, check prior effects and obtain fresh owner permission. Earlier votes stay in history. Every new attempt needs its own decisions.
+4. Only final acceptance emits `task.succeeded`, releases dependencies and prepares any configured reply. Sending a reply still requires the separate owner decision. No merge, release or posting rights follow from accepting a delivery.
+
+After an upgrade, tasks created before these fields existed keep their old completion policy. Inspect queued work before enabling automation. Back up before upgrading and use the pre-upgrade snapshot with the matching binary for rollback.

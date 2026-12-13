@@ -2,7 +2,7 @@
 
 from .adapters import interrupt_actions
 from .db import Tx
-from .events import emit, prune_mcp_events, record_once
+from .events import emit, prune_mcp_events, record_once, request_payload
 from .identity import Actor
 from .models import Progress
 from .orchestrator import ACTIVE, transition
@@ -14,7 +14,7 @@ def offer(tx, actor, run):
     agent = tx.get("agents", actor.project, task["agent_id"])
     session = tx.get("sessions", actor.project, task["session_id"])
     deps = tx.all(
-        "SELECT t.id,t.title,t.result,t.evidence FROM dependencies d JOIN tasks t ON d.depends_on=t.id "
+        "SELECT t.id,t.title,t.result,t.evidence,t.revision FROM dependencies d JOIN tasks t ON d.depends_on=t.id "
         "WHERE d.task_id=?",
         task["id"],
     )
@@ -148,7 +148,7 @@ def report(tx: Tx, actor: Actor, run_id: str, body: Progress, lease: int):
         actor,
         "run." + body.event_id,
         run_id,
-        body.model_dump(),
+        request_payload(body),
         lambda: _report(tx, actor, run_id, body, lease),
     )
 
@@ -220,6 +220,11 @@ def _report(tx, actor, key, body, lease):
         changes["usage"] = body.usage.model_dump(exclude_none=True) if body.usage else None
         changes["evidence"] = task_changes["evidence"] = redact(body.evidence)
     tx.edit("runs", key, **changes)
+    if after == "succeeded" and task["review_level"] != "none":
+        from .reviews import submit
+
+        revision = submit(tx, actor, task, task_changes, body.artifact)
+        return {"id": key, "status": after, "task_status": "awaiting_review", "revision": revision}
     transition(tx, task, actor.id, after, **task_changes)
     if after == "succeeded" and task["source_json"] and task["writeback"]:
         from .integrations import queue_writeback

@@ -315,6 +315,7 @@ def export_task(tx, pid, task):
         dependencies=tx.all("SELECT depends_on FROM dependencies WHERE task_id=?", task["id"]),
         writebacks=tx.all("SELECT * FROM actions WHERE task_id=?", task["id"]),
         approvals=tx.all("SELECT * FROM approvals WHERE task_id=?", task["id"]),
+        submissions=tx.all("SELECT * FROM submissions WHERE task_id=?", task["id"]),
         events=tx.all("SELECT * FROM events WHERE task_id=? ORDER BY seq", task["id"]),
     )
 

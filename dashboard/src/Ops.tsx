@@ -86,7 +86,11 @@ function Review({ item, allow }: { item: Approval; allow: boolean }) {
         await api(
           p + "/approvals/" + item.id,
           "POST",
-          { approve: allow, note: val(f, "note") },
+          {
+            approve: allow,
+            note: val(f, "note"),
+            revision: item.revision ?? undefined,
+          },
           item.id + "-" + allow,
         );
         close();
@@ -96,6 +100,19 @@ function Review({ item, allow }: { item: Approval; allow: boolean }) {
     >
       <h3>{item.title || item.operation}</h3>
       <p>{item.reason}</p>
+      {item.revision && (
+        <div className="notice stack">
+          <b>Decision applies only to this revision</b>
+          <code className="wrap">{item.revision}</code>
+          <Json value={item.submission} />
+          {!!item.reviews?.length && (
+            <>
+              <b>Prior checks</b>
+              <Json value={item.reviews} />
+            </>
+          )}
+        </div>
+      )}
       {item.params && <Json value={item.params} />}
       <label>
         Decision and evidence
@@ -193,7 +210,11 @@ export function Approvals() {
                       <small>
                         {r.kind === "founder"
                           ? "Owner decision"
-                          : "Independent review"}{" "}
+                          : r.kind === "delivery"
+                            ? "Delivery review"
+                            : r.kind === "signoff"
+                              ? "Coordinator sign-off"
+                              : "Pre-run review"}{" "}
                         · {age(r.created_at)}
                       </small>
                     </div>
@@ -201,6 +222,19 @@ export function Approvals() {
                   <Badge value={r.status} />
                 </div>
                 <p>{r.reason}</p>
+                {r.revision && (
+                  <p className="wrap">
+                    Revision <code>{r.revision}</code>
+                    {r.service && " · " + r.service}
+                  </p>
+                )}
+                {r.can_decide === false && r.status === "pending" && (
+                  <p className="notice">
+                    {r.kind === "signoff"
+                      ? "The designated coordinator must sign off."
+                      : "Waiting for an eligible independent reviewer."}
+                  </p>
+                )}
                 {r.params && (
                   <details>
                     <summary>Inspect requested operation</summary>
@@ -223,6 +257,7 @@ export function Approvals() {
                   </div>
                   {r.status === "pending" &&
                     approve &&
+                    r.can_decide !== false &&
                     (r.kind !== "founder" || manage) && (
                       <div className="actions">
                         <button

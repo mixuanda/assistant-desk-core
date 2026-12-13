@@ -44,6 +44,7 @@ export type ClientAccess = {
 };
 export type AgentRole = "coordinator" | "executor" | "reviewer";
 export type Agent = Item & {
+  service_id?: string;
   provider: string;
   role: AgentRole;
   boundary: string;
@@ -94,6 +95,17 @@ export type Session = {
   tasks?: Task[];
 };
 export type Task = {
+  review_level?: string;
+  criteria?: string;
+  revision?: string;
+  lead_id?: string;
+  composite?: boolean;
+  submissions?: {
+    id: string;
+    artifact: string;
+    material: object;
+    created_at: number;
+  }[];
   id: string;
   title: string;
   agent_id: string;
@@ -157,6 +169,11 @@ export type Log = {
   run_id: string;
 };
 export type Approval = {
+  can_decide?: boolean;
+  revision?: string;
+  submission?: object;
+  reviews?: object[];
+  service?: string;
   id: string;
   task_id?: string;
   action_id?: string;

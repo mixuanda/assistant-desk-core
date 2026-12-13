@@ -38,7 +38,7 @@ The installation administrator can create projects and manage backups. Each new 
 | Reviewer | Yes | No | Yes | No | No |
 | Owner | Yes | Yes | Yes | Interactive login | Yes |
 
-**Use distinct projects whenever human readers must be isolated.** Project members can inspect project task instructions, results, approvals and logs. Agents see only their assigned or requested work. An agent cannot access another executor's session memory. A machine credential cannot decide a founder gate. For a separate monitoring client issue a user credential with only `monitor` and a short expiry. This credential cannot read tasks, results, event content or logs.
+**Use distinct projects whenever human readers must be isolated.** Project members can inspect project task instructions, results, approvals and logs. Agents see assigned or requested work and any [review submissions](delivery-reviews.md) they are eligible to decide. An agent cannot access another executor's session memory. A machine credential cannot decide a founder gate. For a separate monitoring client issue a user credential with only `monitor` and a short expiry. This credential cannot read tasks, results, event content or logs.
 
 For personal and organization workflows, use separate identities, connection IDs and authorizations. Select the correct boundary at creation. The registry does not combine clients by provider. Match assignment, dependency, model API and incoming routing boundaries. A local account label is an operator assertion. Google also validates the hosted domain against the actual login. Keep distinct CLI users and worker credentials for distinct accounts.
 

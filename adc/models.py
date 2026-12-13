@@ -108,6 +108,7 @@ class Heartbeat(Model):
 
 class Agent(Model):
     name: Name
+    service_id: Identifier | None = None
     provider: Identifier
     role: Literal["coordinator", "executor", "reviewer"] = "executor"
     boundary: Boundary = "personal"
@@ -133,7 +134,14 @@ class Grants(Model):
     permissions: list[AgentScope] = Field(max_length=6)
 
 
-class Task(Model):
+class DeliveryPolicy(Model):
+    acceptance: Literal["auto", "independent", "small", "medium", "large"] = "auto"
+    criteria: Note | None = None
+    lead_id: Identifier | None = None
+    composite: bool = False
+
+
+class Task(DeliveryPolicy):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=65536)]
     agent_id: Identifier | None = None
@@ -154,6 +162,7 @@ class Workflow(Model):
 
 
 class Decision(Model):
+    revision: Identifier | None = None
     approve: bool
     note: Note
 
@@ -174,6 +183,7 @@ class Progress(Model):
     event_id: Identifier
     kind: Literal["accept", "start", "heartbeat", "log", "checkpoint", "complete", "fail", "cancel"]
     message: str | None = Field(None, max_length=65536)
+    artifact: Name | None = None
     level: Literal["info", "warning", "error"] = "info"
     external_session: str | None = Field(None, min_length=1, max_length=512)
     link: str | None = Field(None, max_length=2048)
@@ -239,7 +249,7 @@ class Routing(Model):
     writeback: bool = False
 
 
-class Route(Model):
+class Route(DeliveryPolicy):
     agent_id: Identifier
     writeback: bool = False
     approval: Literal["review", "founder", "none"] = "review"

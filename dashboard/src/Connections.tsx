@@ -1,3 +1,4 @@
+import { DeliveryPolicy } from "./DeliveryPolicy";
 import { useState } from "react";
 import { McpSetup } from "./McpSetup";
 import { GoogleClient, GooglePermissions, Workspace } from "./Workspace";
@@ -813,6 +814,9 @@ function IncomingData({
             submit={async (f) => {
               await api(p + "/incoming/" + event.id + "/route", "POST", {
                 agent_id: val(f, "agent_id"),
+                acceptance: val(f, "acceptance") || "auto",
+                criteria: val(f, "criteria") || undefined,
+                lead_id: val(f, "lead_id") || undefined,
                 writeback: f.has("writeback"),
               });
               close();
@@ -838,6 +842,7 @@ function IncomingData({
                   ))}
               </select>
             </label>
+            <DeliveryPolicy boundary={connection.boundary} />
             {connection.provider !== "webhook" && (
               <label className="check">
                 <input type="checkbox" name="writeback" />

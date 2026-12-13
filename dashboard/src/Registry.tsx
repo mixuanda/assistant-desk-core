@@ -156,6 +156,7 @@ export function AgentForm({
           adapter: adapter === "custom-node" ? val(f, "custom") : adapter,
           boundary,
           account: val(f, "account"),
+          service_id: val(f, "service_id") || undefined,
           role,
           models: split(val(f, "models")),
           capabilities: split(val(f, "capabilities")),
@@ -238,6 +239,20 @@ export function AgentForm({
             <option value="external">External MCP / REST</option>
             <option value="node">Custom worker</option>
           </select>
+        </label>
+      )}
+      {["custom", "local-model"].includes(provider) && (
+        <label>
+          Underlying service for independent reviews
+          <input
+            name="service_id"
+            maxLength={128}
+            placeholder="Shared service ID, e.g. openai"
+          />
+          <small>
+            Use the same ID across models and accounts. Without it this service
+            cannot count toward an independent service review.
+          </small>
         </label>
       )}
       {adapter === "custom-node" && (
@@ -755,6 +770,7 @@ function AgentActions({ agent: initial }: { agent: Agent }) {
           Role: titleCase(agent.role),
           Adapter: agent.adapter,
           Account: agent.account,
+          ...(agent.service_id ? { "Review service": agent.service_id } : {}),
           Boundary: agent.boundary,
           Worker: agent.worker_id
             ? nameOf(overview.workers, agent.worker_id)

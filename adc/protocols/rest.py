@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, Header, Query, Request
 
 from .. import queries
-from ..events import acknowledge, feed, record_once
+from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..identity import Actor, member, reader
 from ..models import Decision, Progress, Recover, Task, Workflow
@@ -52,7 +52,7 @@ def submit(body: Task, request: Request, actor: Actor = Depends(member), key: st
     actor.need("dispatch")
     with request.app.state.store.tx() as tx:
         return record_once(
-            tx, actor, key, "task", body.model_dump(), lambda: create_task(tx, actor, body)
+            tx, actor, key, "task", request_payload(body), lambda: create_task(tx, actor, body)
         )
 
 
@@ -63,7 +63,7 @@ def submit_workflow(
     actor.need("dispatch")
     with request.app.state.store.tx() as tx:
         return record_once(
-            tx, actor, key, "workflow", body.model_dump(), lambda: workflow(tx, actor, body)
+            tx, actor, key, "workflow", request_payload(body), lambda: workflow(tx, actor, body)
         )
 
 
@@ -159,7 +159,7 @@ def decision(
             actor,
             key,
             "decide." + approval_id,
-            body.model_dump(),
+            request_payload(body),
             lambda: decide(tx, actor, approval_id, body),
         )
 
@@ -170,7 +170,7 @@ def blockers(request: Request, actor: Actor = Depends(reader)):
         return tx.all(
             "SELECT t.id,t.title,t.status,t.reason,p.id AS parent_id,p.title AS parent,p.status AS parent_status "
             "FROM tasks t LEFT JOIN dependencies d ON t.id=d.task_id LEFT JOIN tasks p ON d.depends_on=p.id "
-            "WHERE t.project_id=? AND t.ownership='local' AND (t.status IN ('timed_out','interrupted','failed') OR "
+            "WHERE t.project_id=? AND t.ownership='local' AND (t.status IN ('timed_out','interrupted','failed','changes_requested') OR "
             "(t.status='blocked' AND p.status<>'succeeded')) ORDER BY t.updated_at DESC LIMIT 200",
             actor.project,
         )

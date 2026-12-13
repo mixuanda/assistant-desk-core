@@ -550,7 +550,7 @@ async def execute_one(store):
     return True
 
 
-def route(tx, actor, record, agent_id, writeback, approval):
+def route(tx, actor, record, agent_id, writeback, approval, **delivery):
     from .models import Task
     from .orchestrator import create_task
 
@@ -617,6 +617,7 @@ def route(tx, actor, record, agent_id, writeback, approval):
             prompt=text,
             agent_id=agent_id,
             approval=approval,
+            **delivery,
             reason="Review external input before execution.",
             session_id=session_id,
             depends_on=[previous["id"]] if previous and not session_id else [],

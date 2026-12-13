@@ -270,6 +270,7 @@ export function OverviewPage() {
     (s.failed || 0) +
     (s.interrupted || 0) +
     (s.timed_out || 0) +
+    (s.changes_requested || 0) +
     (s.blocked || 0);
   const connections =
     c.delivery_errors +

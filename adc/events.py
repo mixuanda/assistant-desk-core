@@ -83,6 +83,29 @@ def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **dat
     return event
 
 
+def request_payload(body):
+    """Keep 0.5 idempotency fingerprints when optional v1 fields are not used."""
+    from .models import Decision, Progress, Task, Workflow
+
+    data = body.model_dump()
+    if isinstance(body, Task):
+        for name, default in {
+            "acceptance": "auto",
+            "criteria": None,
+            "lead_id": None,
+            "composite": False,
+        }.items():
+            if data.get(name) == default:
+                data.pop(name, None)
+    if isinstance(body, Workflow):
+        data["stages"] = [request_payload(stage) for stage in body.stages]
+    if isinstance(body, Decision) and not body.revision:
+        data.pop("revision", None)
+    if isinstance(body, Progress) and not body.artifact:
+        data.pop("artifact", None)
+    return data
+
+
 def record_once(tx: Tx, actor: Actor, key, operation, payload, fn):
     if not key:
         return fn()

@@ -19,7 +19,7 @@ from .models import (
     WorkerProfile,
 )
 from .orchestrator import halt_execution
-from .security import digest, now, require, uid
+from .security import digest, now, redact, require, uid
 from .tool_access import revoke_grants
 
 router = APIRouter(prefix="/api/v1")
@@ -59,6 +59,13 @@ def pairing_code(tx, worker):
 
 def register_agent(tx, actor, body):
     require(body.provider in AGENTS, "Select a known provider or custom", 422)
+    if body.service_id:
+        require(
+            body.provider in ("custom", "local-model"),
+            "Built-in service families cannot be relabeled",
+            422,
+        )
+        require(redact(body.service_id) == body.service_id, "Use a public service identifier", 422)
     if body.provider != "custom":
         require(
             AGENTS[body.provider]["adapter"] == body.adapter

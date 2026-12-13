@@ -1,5 +1,6 @@
 """Read models for the dashboard, agents and monitoring clients."""
 
+from . import reviews
 from .events import feed
 from .orchestrator import read_task
 from .registry import list_agents, list_workers
@@ -24,7 +25,7 @@ def tasks(tx, actor, limit=50, before=0, status=None, search=None):
         params.extend([search, search])
     return tx.all(
         "SELECT rowid AS cursor,id,title,status,agent_id,worker_id,session_id,requester,priority,"
-        "workflow_id,stage,model,current_run,created_at,updated_at,reason,ownership "
+        "workflow_id,stage,model,current_run,created_at,updated_at,reason,ownership,review_level,lead_id,revision "
         "FROM tasks WHERE " + " AND ".join(conditions) + " ORDER BY rowid DESC LIMIT ?",
         *params,
         min(200, max(1, limit)),
@@ -58,18 +59,41 @@ def approvals(tx, actor, pending_only=True, before=0, limit=200, decided_only=Fa
         params.append(before)
     if actor.kind == "agent":
         boundary = tx.get("agents", actor.project, actor.id)["boundary"]
-        where.extend(["ap.kind='review'", "ap.requested_by<>?", "t.agent_id<>?", "g.boundary=?"])
+        where.extend(
+            [
+                "((ap.kind='review' AND ap.requested_by<>? AND t.agent_id<>?) OR ap.kind IN ('delivery','signoff'))",
+                "g.boundary=?",
+            ]
+        )
         params.extend([actor.id, actor.id, boundary])
     fields = "a.params" if "manage" in actor.grants else "NULL AS params"
-    return tx.all(
+    query = (
         f"SELECT ap.rowid AS cursor,ap.*,t.title,a.operation,{fields},a.connection_id FROM approvals ap "
         "LEFT JOIN tasks t ON t.id=ap.task_id LEFT JOIN agents g ON g.id=t.agent_id "
-        "LEFT JOIN actions a ON a.id=ap.action_id WHERE "
-        + " AND ".join(where)
-        + " ORDER BY ap.rowid DESC LIMIT ?",
-        *params,
-        limit,
+        "LEFT JOIN actions a ON a.id=ap.action_id WHERE " + " AND ".join(where)
     )
+    # Scan past ineligible gates before applying the caller's page size.
+    page = []
+    cursor = 0
+    size = max(32, limit)
+    while len(page) < limit:
+        tail = " AND ap.rowid<?" if cursor else ""
+        gates = tx.all(
+            query + tail + " ORDER BY ap.rowid DESC LIMIT ?",
+            *params,
+            *([cursor] if cursor else []),
+            size,
+        )
+        for gate in gates:
+            item = reviews.present(tx, actor, gate)
+            if item:
+                page.append(item)
+                if len(page) == limit:
+                    break
+        if len(gates) < size:
+            break
+        cursor = gates[-1]["cursor"]
+    return page
 
 
 def logs(tx, actor, run_id, limit, before):

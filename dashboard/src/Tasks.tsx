@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DeliveryPolicy } from "./DeliveryPolicy";
 import { ActionData } from "./Connections";
 import {
   ArrowLeft,
@@ -230,14 +231,14 @@ function Stage({
           />
         </label>
         <label>
-          Approval
+          Before execution
           <select
             name={prefix + "approval"}
             value={gate}
             onChange={(e) => setGate(e.target.value)}
           >
             <option value="none">Project policy</option>
-            <option value="review">Independent review</option>
+            <option value="review">Review plan and delivery</option>
             <option value="founder">Founder decision</option>
           </select>
         </label>
@@ -252,6 +253,13 @@ function Stage({
           />
         </label>
       )}
+      <DeliveryPolicy
+        prefix={prefix}
+        agentId={agentId}
+        boundary={agent?.boundary || parentBoundary}
+        defaultReview={gate === "review"}
+        composable={index > 0 || !!deps?.length}
+      />
       {index === 0 && !!deps?.length && (
         <details open={!!parent}>
           <summary>Dependencies{parent ? " · 1 selected" : ""}</summary>
@@ -350,6 +358,10 @@ export function TaskForm({
             priority: Number(get("priority")),
             timeout: Number(get("timeout")),
             approval: get("approval"),
+            acceptance: get("acceptance") || "auto",
+            criteria: get("criteria") || undefined,
+            lead_id: get("lead_id") || undefined,
+            composite: form.has(i + ".composite"),
             reason: get("reason") || undefined,
             session_id: i === 0 ? session?.id : undefined,
             depends_on: list(form, i + ".depends_on"),
@@ -532,6 +544,8 @@ export function TaskPage() {
             {[
               "queued",
               "awaiting_approval",
+              "awaiting_review",
+              "changes_requested",
               "blocked",
               "dispatched",
               "accepted",
@@ -681,6 +695,7 @@ export function TaskDetail({ id }: { id: string }) {
   const canAct = dispatch && t.ownership === "local";
   const done = [
     "succeeded",
+    "changes_requested",
     "rejected",
     "cancelled",
     "failed",
@@ -753,12 +768,13 @@ export function TaskDetail({ id }: { id: string }) {
             Recover
           </button>
         )}
-        {approve && t.status === "awaiting_approval" && (
-          <a className="button primary" href="#/approvals">
-            <ListChecks />
-            Review
-          </a>
-        )}
+        {approve &&
+          ["awaiting_approval", "awaiting_review"].includes(t.status) && (
+            <a className="button primary" href="#/approvals">
+              <ListChecks />
+              Review
+            </a>
+          )}
       </Heading>
       <div className="two-col">
         <div className="stack">
@@ -796,6 +812,56 @@ export function TaskDetail({ id }: { id: string }) {
                 </small>
                 {t.evidence?.map((v, i) => (
                   <CopyText key={i} text={v} />
+                ))}
+              </div>
+            </Panel>
+          )}
+          {t.review_level && t.review_level !== "none" && (
+            <Panel
+              title="Delivery review"
+              aside={<Badge value={t.review_level} />}
+            >
+              <div className="padded stack">
+                {t.lead_id && (
+                  <b>Review lead · {nameOf(overview.agents, t.lead_id)}</b>
+                )}
+                {t.criteria && <p className="prose">{t.criteria}</p>}
+                {t.status === "awaiting_review" && (
+                  <div className="notice">
+                    The run finished. Release of dependent tasks and final
+                    replies is on hold.
+                  </div>
+                )}
+                {t.submissions?.map((s) => (
+                  <details key={s.id} open={s.id === t.revision}>
+                    <summary>
+                      {short(s.id)} · {fullTime(s.created_at)}
+                    </summary>
+                    <CopyText text={s.id} />
+                    {t.approvals
+                      ?.filter((a) => a.revision === s.id)
+                      .map((a) => (
+                        <div className="sub-item" key={a.id}>
+                          <div className="between">
+                            <b>
+                              {a.kind === "signoff"
+                                ? "Coordinator sign-off"
+                                : "Independent review"}
+                            </b>
+                            <Badge value={a.status} />
+                          </div>
+                          {a.decision && (
+                            <p>
+                              {a.decision} · {a.service}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    <details>
+                      <summary>Submitted evidence</summary>
+                      <Json value={s.material} />
+                    </details>
+                  </details>
                 ))}
               </div>
             </Panel>

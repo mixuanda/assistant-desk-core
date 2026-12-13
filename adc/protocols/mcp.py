@@ -16,7 +16,7 @@ from pydantic import Field, ValidationError
 from .. import __version__, queries, tool_access
 from ..adapters.base import AdapterError
 from ..config import LOOPBACK, valid_origin
-from ..events import acknowledge, feed, record_once
+from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..identity import grant
 from ..mcp_policy import PERSONAL_SCOPES
@@ -159,7 +159,10 @@ TOOLS = {
     ),
     "pending_approvals": Tool("Read review gates available to this identity.", Reviews, "approve"),
     "decide_approval": Tool(
-        "Approve or reject an allowed review with a reason.", Review, "approve", False
+        "Decide an eligible review with a reason. Include the exact revision for delivery and signoff after checking the submission.",
+        Review,
+        "approve",
+        False,
     ),
 }
 
@@ -205,13 +208,13 @@ def invoke(tx, actor, name, body, lease):
         return queries.logs(tx, actor, body.run_id, body.limit, body.before)
     if name == "submit_workflow":
         return record_once(
-            tx, actor, body.request_id, name, body.model_dump(), lambda: workflow(tx, actor, body)
+            tx, actor, body.request_id, name, request_payload(body), lambda: workflow(tx, actor, body)
         )
     if name == "get_session":
         return queries.session_detail(tx, actor, body.session_id)
     if name in {"submit_task", "continue_session"}:
         return record_once(
-            tx, actor, body.request_id, name, body.model_dump(), lambda: create_task(tx, actor, body)
+            tx, actor, body.request_id, name, request_payload(body), lambda: create_task(tx, actor, body)
         )
     if name == "cancel_task":
         return cancel(tx, actor, body.task_id)
@@ -241,7 +244,7 @@ def invoke(tx, actor, name, body, lease):
             actor,
             body.request_id,
             name,
-            body.model_dump(),
+            request_payload(body),
             lambda: decide(tx, actor, body.approval_id, body),
         )
     raise ValueError("Unknown tool")

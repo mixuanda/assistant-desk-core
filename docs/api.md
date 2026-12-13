@@ -50,7 +50,7 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `POST /runs/{id}/events` | Send an execution progress event |
 | `GET /sessions`, `GET /sessions/{id}` | Session listing and authorized history, checkpoints and provider references |
 | `GET /approvals?pending=true`, `GET /blockers` | Separate review requests from internal dependencies and failed execution |
-| `POST /approvals/{id}` | Submit boolean `approve` and mandatory `note`. Sensitive owner decisions need a logged-in browser user. |
+| `POST /approvals/{id}` | Submit boolean `approve` and mandatory `note`. Delivery and sign-off decisions also require the exact [revision](delivery-reviews.md). Sensitive owner decisions need a logged-in browser user. |
 | `GET /logs`, `GET /usage` | Redacted log tail, optional `run_id` and `before` sequence. Usage totals include counts of reporting and priced runs. |
 | `GET /events`, `POST /events/{id}/ack` | Project audit or agent inbox. `after` is a sequence cursor. Add `pending=true` for unacknowledged addressed events. |
 | `GET /subscriptions`, `POST /subscriptions`, `POST /subscriptions/{id}/renew`, `DELETE /subscriptions/{id}` | Manage target, HTTPS URL, event type list and expiration |
@@ -115,6 +115,8 @@ print(task_id, client.get("tasks/" + task_id).json()["status"])
 ```
 
 Keep the same idempotency key and request body for a retry of the same logical operation. A conflicting reuse returns HTTP 409. Submit a fresh key for a new task. Read `GET /tasks/{id}` for current status. A replay may return the original creation response.
+
+See [delivery reviews](delivery-reviews.md) for acceptance policies, evidence, composite work and rework.
 
 To request automatic routing, omit `agent_id`, enable automation and provide `capability` and `boundary`. Optional `worker_id` and `model` constrain the match. Priority runs from −10 to 10. Use `depends_on` with existing task IDs, or `stages` for a sequential workflow. A continuation supplies the prior `session_id` and the same agent. Rejected or interrupted work cannot silently start again.
 

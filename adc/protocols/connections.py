@@ -422,7 +422,7 @@ def stop_session(tx, pid, key, session):
     tasks = tx.all(
         "SELECT id FROM tasks WHERE project_id=? AND ownership='local' "
         "AND json_extract(source_json,'$.connection_id')=? AND json_extract(source_json,'$.session')=? "
-        "AND status IN ('blocked','awaiting_approval','queued','dispatched','accepted','running') "
+        "AND status IN ('blocked','awaiting_approval','queued','dispatched','accepted','running','awaiting_review') "
         "ORDER BY rowid DESC",
         pid,
         key,
