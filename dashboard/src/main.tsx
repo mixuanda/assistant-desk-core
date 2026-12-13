@@ -13,6 +13,7 @@ import {
   FolderKanban,
   LayoutGrid,
   Layers3,
+  PanelsTopLeft,
   LogOut,
   Menu,
   Network,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import { Auth } from "./Auth";
 import { OverviewPage, Guide } from "./Overview";
+import { Workboard } from "./Workboard";
 import { TaskPage, TaskDetail } from "./Tasks";
 import { Agents, Workers } from "./Registry";
 import { Connections } from "./Connections";
@@ -53,6 +55,7 @@ const nav = [
     section: "Workspace",
     items: [
       { name: "Overview", key: "overview", icon: LayoutGrid },
+      { name: "Workbench", key: "desk", icon: PanelsTopLeft },
       { name: "Tasks", key: "tasks", icon: Layers3 },
       { name: "Approvals", key: "approvals", icon: ClipboardCheck },
     ],
@@ -264,6 +267,7 @@ function Workspace({
   const count = overview.counts.approvals;
   const pages: Record<string, ReactNode> = {
     overview: <OverviewPage />,
+    desk: <Workboard />,
     tasks: location.hash.startsWith("#/tasks/") ? (
       <TaskDetail id={location.hash.split("/")[2]} />
     ) : (

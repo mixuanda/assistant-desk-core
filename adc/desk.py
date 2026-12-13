@@ -1,0 +1,286 @@
+"""Project workbench. Scheduling, upstream state and execution are separate observations."""
+
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .events import emit
+from .orchestrator import read_task
+from .security import now, require
+
+SAMPLE_SECONDS = 3600
+OPEN = "t.status NOT IN ('succeeded','cancelled','rejected')"
+URGENT = f"({OPEN} AND t.priority=10)"
+OVERDUE = f"({OPEN} AND t.due_at IS NOT NULL AND t.due_at<:at)"
+WATCHED = "w.task_id IS NOT NULL"
+WATCH_JOIN = (
+    "LEFT JOIN task_watches w ON w.project_id=t.project_id AND w.task_id=t.id AND w.user_id=:viewer"
+)
+
+
+def issue_url(value):
+    try:
+        parsed = urlsplit(value or "")
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname == "linear.app"
+            and parsed.netloc == "linear.app"
+            and not parsed.query
+            and not parsed.fragment
+            and "\\" not in value
+            and not any(char.isspace() for char in value)
+        ):
+            return value
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def source_ref(tx, task):
+    row = tx.one(
+        "SELECT connection_id,issue FROM source_links WHERE task_id=? AND project_id=?",
+        task["id"],
+        task["project_id"],
+    )
+    if row:
+        return row
+    src = task.get("source_json") or {}
+    if not isinstance(src, dict) or not all(
+        isinstance(src.get(k), str) and src[k] for k in ("connection_id", "issue")
+    ):
+        return None
+    return {k: src[k] for k in ("connection_id", "issue")}
+
+
+def bind_source(tx, actor, task_id, action_id):
+    require(actor.interactive, "Use an interactive owner session", 403)
+    task = read_task(tx, actor, task_id)
+    require(task["ownership"] == "local", "Source-owned task")
+    action = tx.get("actions", actor.project, action_id)
+    conn = tx.get("connections", actor.project, action["connection_id"])
+    agent = tx.get("agents", actor.project, task["agent_id"])
+    require(
+        action["operation"] == "issue.read"
+        and action["status"] == "succeeded"
+        and conn["provider"] == "linear"
+        and conn["status"] == "connected"
+        and agent["boundary"] == conn["boundary"]
+        and action["result"]
+        and action["result"].get("id"),
+        "Choose a successful Linear issue read in the same account boundary",
+        403,
+    )
+    issue = action["result"]["id"]
+    link = source_ref(tx, task)
+    require(
+        not link
+        or (
+            link["connection_id"] == conn["id"]
+            and link["issue"] in (issue, action["result"].get("identifier"))
+        ),
+        "Preserve the original linked issue",
+    )
+    inserted = tx.sql(
+        "INSERT OR IGNORE INTO source_links(project_id,task_id,connection_id,issue,linked_by,created_at)"
+        " VALUES(?,?,?,?,?,?)",
+        actor.project,
+        task_id,
+        conn["id"],
+        issue,
+        actor.id,
+        now(),
+    )
+    if not inserted.rowcount:
+        return source_sample(tx, task, now())
+    emit(
+        tx, actor.project, actor.id, "task.source_linked", task=task, issue=issue, action_id=action["id"]
+    )
+    return source_sample(tx, task, now())
+
+
+def source_sample(tx, task, at):
+    link = source_ref(tx, task)
+    if not link:
+        return None
+    pid = task["project_id"]
+    cid = link["connection_id"]
+    issue = link["issue"]
+    conn = tx.one(
+        "SELECT status FROM connections WHERE project_id=? AND id=? AND provider='linear'", pid, cid
+    )
+    if not conn:
+        return None
+    # Pull from the ADC ledger only. Loading the dashboard never contacts a provider.
+    read = tx.one(
+        """SELECT id,updated_at AS at,json_extract(result,'$.state.type') AS state,
+                   json_extract(result,'$.url') AS url,'issue.read' AS method FROM actions
+                  WHERE project_id=? AND connection_id=? AND operation='issue.read' AND status='succeeded'
+                  AND (json_extract(result,'$.id')=? OR json_extract(result,'$.identifier')=?)
+                  ORDER BY updated_at DESC,rowid DESC LIMIT 1""",
+        pid,
+        cid,
+        issue,
+        issue,
+    )
+    event = tx.one(
+        """SELECT id,at,json_extract(source_json,'$.issue_state') AS state,
+                 COALESCE(json_extract(source_json,'$.issue_url'),json_extract(source_json,'$.url')) AS url,
+                 kind AS method FROM incoming WHERE project_id=? AND connection_id=?
+                 AND json_extract(source_json,'$.issue')=?
+                 AND (kind LIKE 'issue.%' OR kind IN ('session.created','session.prompted'))
+                 AND json_extract(source_json,'$.issue_state') IS NOT NULL
+                 ORDER BY at DESC,rowid DESC LIMIT 1""",
+        pid,
+        cid,
+        issue,
+    )
+    obs = max((x for x in (event, read) if x), key=lambda x: x["at"], default={})
+    coverage = (
+        "unavailable"
+        if conn["status"] != "connected"
+        else "missing"
+        if not obs.get("state")
+        else "stale"
+        if obs["at"] + SAMPLE_SECONDS <= at
+        else "recent"
+    )
+    return {**link, **obs, "coverage": coverage, "url": issue_url(obs.get("url"))}
+
+
+def timing(day, zone):
+    try:
+        tz = ZoneInfo(zone)
+    except (ValueError, ZoneInfoNotFoundError):
+        require(False, "Choose an IANA time zone", 422)
+    local = datetime.fromtimestamp(now(), UTC).astimezone(tz)
+    start = day or local.date()
+    require(date(1970, 1, 1) <= start <= date(9999, 12, 28), "Date outside report range", 422)
+    boundaries = [
+        int(datetime.combine(start + timedelta(days=i), datetime.min.time(), tzinfo=tz).timestamp())
+        for i in range(3)
+    ]
+    return start, *boundaries
+
+
+def signals(row, at):
+    running = (
+        row["status"] == "running"
+        and bool(row.get("started_at"))
+        and row["run_state"] == "running"
+        and not row["ended_at"]
+        and row["deadline"] > at
+        and row["lease_until"] > at
+    )
+    bound = bool(row["bound_session"])
+    if running:
+        state = "running" if bound else "unbound"
+    elif row["status"] == "running":
+        state = "expired"
+    elif row.get("ended_at") and row.get("started_at"):
+        state = "ended"
+    elif row["status"] == "cancelling":
+        state = "stopping"
+    else:
+        state = "not_started"
+    row.update(
+        running=running,
+        execution_state=state,
+        bound_session=bound,
+        late=row["status"] not in {"succeeded", "cancelled", "rejected"}
+        and bool(row["due_at"] and row["due_at"] < at),
+        urgent=row["priority"] == 10 and row["status"] not in {"succeeded", "cancelled", "rejected"},
+    )
+
+
+def decorate(tx, row, at):
+    signals(row, at)
+    row["source"] = source_sample(tx, row, at)
+    src = row["source"] or {}
+    row["mismatch"] = src.get("coverage") == "recent" and (
+        (src.get("state") == "started" and not row["running"])
+        or (src.get("state") == "completed" and row["status"] != "succeeded")
+        or (src.get("state") in {"unstarted", "backlog", "canceled"} and row["running"])
+    )
+    row["dependencies"] = tx.all(
+        "SELECT t.id,t.title,t.status FROM tasks t JOIN dependencies d ON t.id=d.depends_on "
+        "WHERE d.task_id=? ORDER BY t.rowid",
+        row["id"],
+    )
+    if row["last_seq"] is not None:
+        row["changes"] = tx.all(
+            "SELECT seq,type,at FROM events WHERE task_id=? AND seq>? ORDER BY seq DESC LIMIT 5",
+            row["id"],
+            row["last_seq"],
+        )
+    row.pop("source_json", None)
+    return row
+
+
+BASE = f"""FROM tasks t
+    LEFT JOIN runs r ON r.id=t.current_run AND r.task_id=t.id
+    JOIN sessions s ON s.id=t.session_id
+    {WATCH_JOIN}
+    WHERE t.project_id=:pid AND t.ownership='local'"""
+ACTIVE = "(t.status='running' AND r.status='running' AND r.started_at IS NOT NULL AND r.ended_at IS NULL AND r.lease_until>:at AND r.deadline>:at)"
+TRACKED = "(w.last_seq IS NOT NULL AND EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.seq>w.last_seq))"
+CHECK = f"({OPEN} AND ({OVERDUE} OR {URGENT}))"
+IN_PROGRESS = "(t.status IN ('accepted','running','cancelling','dispatched','awaiting_review'))"
+WINDOW = "(r.started_at>=:start AND r.started_at<:end)"
+VIEWS = {
+    "open": OPEN,
+    "running": ACTIVE,
+    "attention": CHECK,
+    "watching": WATCHED,
+    "changes": TRACKED,
+    "progress": IN_PROGRESS,
+    "all": "1",
+    "today": f"({WINDOW} OR {IN_PROGRESS} OR (t.updated_at>=:start AND t.updated_at<:end))",
+}
+
+
+def board(tx, actor, view, zone, before, limit, task_id=None):
+    require(view in VIEWS, "Unknown workbench view", 422)
+    at = now()
+    day, start, end, _ = timing(None, zone)
+    params = dict(
+        pid=actor.project,
+        viewer=actor.id,
+        before=before,
+        limit=limit + 1,
+        at=at,
+        start=start,
+        end=end,
+        tid=task_id,
+    )
+    counts = {**VIEWS, "urgent": URGENT, "overdue": OVERDUE}
+    summary = tx.db.execute(
+        "SELECT "
+        + ",".join(f'COUNT(*) FILTER (WHERE {cond}) AS "{name}"' for name, cond in counts.items())
+        + " "
+        + BASE,
+        params,
+    ).fetchone()
+    rows = tx.db.execute(
+        f"""SELECT t.rowid AS cursor,t.id,t.project_id,t.title,t.status,t.priority,
+          t.created_at,t.updated_at,t.due_at,t.eta_at,t.estimate,t.goal,t.scope,t.plan_version,
+          t.current_run,t.agent_id,t.worker_id,t.model,t.session_id,t.source_json,t.reason,
+          t.review_level,r.status AS run_state,r.attempt,r.dispatched_at,r.accepted_at,
+          r.started_at,r.ended_at,r.lease_until,r.deadline,r.usage,s.link,
+          (s.external_id IS NOT NULL OR s.checkpoint IS NOT NULL) AS bound_session,
+          (SELECT MAX(at) FROM logs l WHERE l.run_id=r.id) AS last_log_at,
+          (SELECT substr(message,1,300) FROM logs l WHERE l.run_id=r.id ORDER BY seq DESC LIMIT 1) AS progress,
+          w.last_seq,w.watched_at,w.seen_at,
+          COALESCE((SELECT MAX(seq) FROM events e WHERE e.task_id=t.id),0) AS latest_seq,
+          (SELECT COUNT(*) FROM events e WHERE e.task_id=t.id AND e.seq>w.last_seq) AS unread
+          {BASE} AND ({VIEWS[view]}) AND (:before=0 OR t.rowid<:before)
+          AND (:tid IS NULL OR t.id=:tid) ORDER BY t.rowid DESC LIMIT :limit""",
+        params,
+    ).fetchall()
+    return {
+        "as_of": at,
+        "day": day,
+        "zone": zone,
+        "counts": summary,
+        "items": [decorate(tx, row, at) for row in rows[:limit]],
+        "before": rows[limit - 1]["cursor"] if len(rows) > limit else None,
+    }

@@ -389,7 +389,7 @@ class Linear(Adapter):
         if "issue" in p and (team or op == "issue.read"):
             issue = await self.gql(
                 "query($id:String!){issue(id:$id){id identifier title description url "
-                "team{id} state{id name} delegate{id name}}}",
+                "team{id} state{id name type} delegate{id name}}}",
                 {"id": p["issue"]},
             )
             if not self.same_issue(issue, p["issue"]):
@@ -599,6 +599,8 @@ class Linear(Adapter):
             source = {
                 "session": s["id"],
                 "event_ms": int(data["webhookTimestamp"]),
+                "issue_state": (issue.get("state") or {}).get("type"),
+                "issue_url": issue.get("url"),
                 "issue": s.get("issueId") or issue.get("id"),
                 "comment": s.get("commentId"),
                 "user": activity.get("userId") or s.get("creatorId"),
@@ -636,6 +638,7 @@ class Linear(Adapter):
                 "url": issue.get("url"),
                 "team": issue.get("teamId"),
                 "user": actor.get("id") or issue.get("creatorId"),
+                "issue_state": (issue.get("state") or {}).get("type"),
                 "event_ms": int(data["webhookTimestamp"]),
             },
         )

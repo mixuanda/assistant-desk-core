@@ -94,7 +94,37 @@ export type Session = {
   updated_at: number;
   tasks?: Task[];
 };
+export type Budget = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number;
+};
+export type Slot = {
+  id: string;
+  worker_id?: string;
+  availability: string;
+  capacity: number;
+  active: number;
+  available: number;
+  queued: number;
+  quota?: {
+    remaining?: number;
+    consumed?: number;
+    unit: string;
+    observed_at: number;
+    expires_at: number;
+    reference: string;
+    expired: boolean;
+  };
+  usage?: Budget & { runs: number; reported: number; priced_runs: number };
+};
 export type Task = {
+  due_at?: number;
+  eta_at?: number;
+  goal?: string;
+  scope?: string;
+  estimate?: Budget;
+  plan_version?: number;
   review_level?: string;
   criteria?: string;
   revision?: string;

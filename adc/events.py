@@ -94,6 +94,13 @@ def request_payload(body):
             "criteria": None,
             "lead_id": None,
             "composite": False,
+            "due_at": None,
+            "eta_at": None,
+            "estimate": None,
+            "goal": None,
+            "scope": None,
+            "distinct_tasks": [],
+            "overlap_note": None,
         }.items():
             if data.get(name) == default:
                 data.pop(name, None)

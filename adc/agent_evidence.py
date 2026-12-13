@@ -7,7 +7,7 @@ from .mcp_policy import grant_allowed
 from .security import now
 
 
-def client_access(tx: Tx, project: str, agents: list, lease: int):
+def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_only=False):
     """Summarize access without exposing credential records or merging distinct grants."""
     at = now()
     clients = {a["id"]: a for a in agents if a["adapter"] == "external"}
@@ -34,7 +34,7 @@ def client_access(tx: Tx, project: str, agents: list, lease: int):
         ):
             continue
         scopes = set(row["scopes"]).intersection(clients[subject]["permissions"])
-        if not scopes:
+        if not scopes or (execution_only and "execute" not in scopes):
             continue
         if row["kind"] == "refresh":
             refresh.add(subject)

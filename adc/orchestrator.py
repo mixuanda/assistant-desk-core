@@ -292,6 +292,9 @@ def create_task(
             created_at=now(),
             updated_at=now(),
         )
+    from .planning import prepare
+
+    plan = prepare(tx, actor, body, agent)
     delivery = reviews.settings(tx, actor, agent, body, deps, source)
     approval = gate(body, agent, policy)
     state = "blocked" if any(d["status"] != "succeeded" for d in deps) else "queued"
@@ -319,6 +322,7 @@ def create_task(
         updated_at=now(),
         ownership="local",
         **delivery,
+        **plan,
     )
     for dep in deps:
         tx.add("dependencies", task_id=task["id"], depends_on=dep["id"])
@@ -334,6 +338,11 @@ def create_task(
         stage=stage,
         depends_on=body.depends_on,
         resumed=bool(body.session_id),
+        **(
+            {"distinct_tasks": body.distinct_tasks, "overlap_note": redact(body.overlap_note)}
+            if body.distinct_tasks
+            else {}
+        ),
     )
     if approval:
         request_approval(tx, actor, *approval, task)

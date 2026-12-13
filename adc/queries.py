@@ -25,7 +25,8 @@ def tasks(tx, actor, limit=50, before=0, status=None, search=None):
         params.extend([search, search])
     return tx.all(
         "SELECT rowid AS cursor,id,title,status,agent_id,worker_id,session_id,requester,priority,"
-        "workflow_id,stage,model,current_run,created_at,updated_at,reason,ownership,review_level,lead_id,revision "
+        "workflow_id,stage,model,current_run,created_at,updated_at,reason,ownership,review_level,lead_id,revision,"
+        "due_at,eta_at,estimate,goal,scope,plan_version "
         "FROM tasks WHERE " + " AND ".join(conditions) + " ORDER BY rowid DESC LIMIT ?",
         *params,
         min(200, max(1, limit)),

@@ -13,14 +13,25 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from .. import __version__, drafts, queries, tool_access
+from .. import __version__, drafts, planning, queries, tool_access
 from ..adapters.base import AdapterError
 from ..config import LOOPBACK, valid_origin
 from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..identity import grant
 from ..mcp_policy import PERSONAL_SCOPES
-from ..models import Action, Decision, Identifier, IssueDraft, IssueRef, Model, Progress, Task, Workflow
+from ..models import (
+    Action,
+    Decision,
+    Identifier,
+    IssueDraft,
+    IssueRef,
+    MatchGoal,
+    Model,
+    Progress,
+    Task,
+    Workflow,
+)
 from ..orchestrator import cancel, create_task, decide, detail, workflow
 from ..security import json_text, require
 from ..workers.node import access_headers
@@ -116,6 +127,11 @@ TOOLS = {
     "list_agents": Tool(
         "List eligible executors with project_id, capabilities and models. Match project_id to whoami.",
         Empty,
+        "dispatch",
+    ),
+    "match_goal": Tool(
+        "Provide the intended goal, title and optional session_id to compare readable tasks before dispatch.",
+        MatchGoal,
         "dispatch",
     ),
     "list_tasks": Tool("Page through assigned or requested tasks, newest first.", Page, "read"),
@@ -217,6 +233,8 @@ def invoke(tx, actor, name, body, lease):
             boundary,
             boundary,
         )
+    if name == "match_goal":
+        return planning.matches(tx, actor, body.goal, body.boundary, body.session_id, body.title)
     if name == "list_tasks":
         return queries.tasks(tx, actor, **body.model_dump())
     if name == "get_task":

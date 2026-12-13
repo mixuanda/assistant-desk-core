@@ -1,3 +1,5 @@
+import { DeskTask } from "./Workboard";
+import { Planning, planRequest } from "./Planning";
 import { useState } from "react";
 import { DeliveryPolicy } from "./DeliveryPolicy";
 import { ActionData } from "./Connections";
@@ -88,6 +90,10 @@ function Stage({
   );
   const agent = agents.find((a) => a.id === agentId);
   const prefix = index + ".";
+  const [boundary, changeBoundary] = useState(parentBoundary || "personal");
+  const [title, setTitle] = useState(
+    session ? "Continue session" : parent ? "Follow up on " + parent.title : "",
+  );
   const [gate, setGate] = useState("none");
   return (
     <div className="stack">
@@ -97,13 +103,8 @@ function Stage({
           required
           name={prefix + "title"}
           placeholder="What needs to happen?"
-          defaultValue={
-            session
-              ? "Continue session"
-              : parent
-                ? "Follow up on " + parent.title
-                : ""
-          }
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
           maxLength={200}
         />
       </label>
@@ -176,7 +177,11 @@ function Stage({
         {!agent && (
           <label>
             Account boundary
-            <select name={prefix + "boundary"}>
+            <select
+              name={prefix + "boundary"}
+              value={boundary}
+              onChange={(e) => changeBoundary(e.target.value)}
+            >
               {(parentBoundary
                 ? [parentBoundary]
                 : ["personal", "organization"]
@@ -253,10 +258,17 @@ function Stage({
           />
         </label>
       )}
+      <Planning
+        title={title}
+        prefix={prefix}
+        boundary={agent?.boundary || boundary}
+        agent={agentId}
+        session={session?.id}
+      />
       <DeliveryPolicy
         prefix={prefix}
         agentId={agentId}
-        boundary={agent?.boundary || parentBoundary}
+        boundary={agent?.boundary || boundary}
         defaultReview={gate === "review"}
         composable={index > 0 || !!deps?.length}
       />
@@ -348,6 +360,7 @@ export function TaskForm({
         const rows = Array.from({ length: stages }, (_, i) => {
           const get = (k: string) => val(form, i + "." + k);
           return {
+            ...planRequest(form, i + "."),
             title: get("title"),
             prompt: get("prompt"),
             agent_id: get("agent_id") || undefined,
@@ -794,6 +807,7 @@ export function TaskDetail({ id }: { id: string }) {
               ))}
             </div>
           </Panel>
+          <DeskTask task={t} />
           {t.result && (
             <Panel title="Result">
               <div className="padded stack">

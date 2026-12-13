@@ -141,7 +141,58 @@ class DeliveryPolicy(Model):
     composite: bool = False
 
 
-class Task(DeliveryPolicy):
+class Usage(Model):
+    input_tokens: int | None = Field(None, ge=0, le=10**12)
+    output_tokens: int | None = Field(None, ge=0, le=10**12)
+    cost_usd: float | None = Field(None, ge=0, le=10**9)
+
+
+Timestamp = Annotated[int, Field(ge=1, le=253402300799)]
+
+
+class Plan(Model):
+    due_at: Timestamp | None = None
+    eta_at: Timestamp | None = None
+    estimate: Usage | None = None
+
+
+class PlanChange(Plan):
+    plan_version: int = Field(ge=1)
+    note: Note
+
+
+class QuotaSample(Model):
+    observed_at: Timestamp
+    expires_at: Timestamp
+    unit: Literal["requests", "tokens", "credits", "usd"]
+    remaining: float | None = Field(None, ge=0, le=10**15)
+    consumed: float | None = Field(None, ge=0, le=10**15)
+    reference: Note
+
+
+class Watch(Model):
+    watching: bool
+    through: int | None = Field(None, ge=0, le=2**63 - 1)
+
+
+class SourceLink(Model):
+    action_id: Identifier
+
+
+class MatchGoal(Model):
+    goal: Note
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None
+    ) = None
+    session_id: Identifier | None = None
+    boundary: Boundary | None = None
+
+
+class Task(DeliveryPolicy, Plan):
+    goal: Note | None = None
+    scope: Note | None = None
+    distinct_tasks: list[Identifier] = Field(default=[], max_length=50)
+    overlap_note: Note | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=65536)]
     agent_id: Identifier | None = None
@@ -188,12 +239,6 @@ class Recover(Model):
     mode: Literal["retry", "resume"]
     reason: Note
     confirmed_stopped: bool = False
-
-
-class Usage(Model):
-    input_tokens: int | None = Field(None, ge=0, le=10**12)
-    output_tokens: int | None = Field(None, ge=0, le=10**12)
-    cost_usd: float | None = Field(None, ge=0, le=10**9)
 
 
 class Progress(Model):
