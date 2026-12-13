@@ -28,6 +28,7 @@ def catalog(request: Request, actor: Actor = Depends(current_user)):
         "agents": AGENTS,
         "connections": {k: v.describe() for k, v in ADAPTERS.items()},
         "oauth_callback": request.app.state.store.settings.origin + "/oauth/callback",
+        "mcp_events": bool(request.app.state.store.settings.mcp_event_hosts),
     }
 
 

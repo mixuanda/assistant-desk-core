@@ -8,11 +8,12 @@ The control plane exposes [MCP tools](mcp.md) and [REST](api.md) for forward req
 | --- | --- | --- |
 | Durable inbox | Give an agent `inbox`. Use `list_inbox` or `GET /events?pending=true`. | Acknowledge the intended event ID. A task remains queued until the executor claims it. |
 | Live MCP inbox | Enable the agent's `inbox` grant. Use Streamable HTTP and [subscribe to the inbox resource](mcp.md#4-subscribe-to-a-connected-inbox). | Check the connected client receives a resource update. Reread the durable inbox on reconnect. Only an authenticated receipt closes an event. |
+| [MCP Events](mcp-events.md) | Grant inbox access and approve the exact callback hostname with `ADC_MCP_EVENT_HOSTS`. | The client discovers `adc.inbox`, supplies its callback and manages the lease. Verify a targeted delivery and an independent receipt. |
 | Signed outbound webhook | Approve one exact host on the server, create a subscription in Connections, provision its secret on the destination. | ADC records delivery attempts. The recipient must still authenticate and send an event receipt. |
 | Native work platform | Configure [Slack](integrations/slack.md), [Linear](integrations/linear.md) or [GitHub](integrations/github.md). | Inspect a signed incoming event or a returned independent author and original thread reference. |
 | Vendor-native wake-up | Confirm the specific client's official app capabilities and account entitlement first. | Require an actual idle-client wake, new execution and receipt. If unavailable, poll with authorization or prompt a human. |
 
-## Subscribe and verify
+## Subscribe and verify an ADC webhook
 
 1. Use an operator-controlled receiver that accepts HTTPS POST on port 443. Avoid redirects, query credentials and shared hosts. Add its lowercase hostname to `ADC_WEBHOOK_HOSTS`, restart and ensure authorized public DNS and egress. Restrict outbound traffic at the network boundary as well.
 2. In **Connections → Subscriptions**, choose an agent with inbox permission, an exact receiver URL and expiry in days. An empty filter selects all events addressed to that agent. For initial validation include `connection.probe`. Capture the secret once into a private secret manager.
@@ -33,7 +34,7 @@ Use **Direction checks & evidence** to distinguish the last signed incoming even
 
 Each POST includes `X-ADC-Delivery`, `X-ADC-Timestamp` and `X-ADC-Signature`. The signature is `v1=` plus lowercase hex HMAC-SHA256 of ASCII timestamp, one literal dot and the exact raw body. The envelope contains `version: 1`, `subscription_id` and an `event` with `id`, monotonic `seq`, `project_id`, `type`, `source`, `recipients`, Unix `at`, task and session IDs when applicable, and redacted `data`. Evidence references accompany terminal events. Non-task audit events can have null task or session IDs.
 
-Network errors and non-2xx replies retry with exponential delays. After six attempts delivery enters the dead queue. The operator can retry after correcting the destination. Receivers must expect duplicates after crashes and late responses. A write to a work platform is different from an event delivery. An uncertain upstream write is quarantined for inspection rather than automatically reposted.
+Network errors and non-2xx replies retry with exponential delays, except HTTP 410 and 413. After six attempts delivery enters the dead queue. The operator can retry after correcting the destination. Receivers must expect duplicates after crashes and late responses. A write to a work platform is different from an event delivery. An uncertain upstream write is quarantined for inspection rather than automatically reposted.
 
 ## Send a custom inbound webhook
 

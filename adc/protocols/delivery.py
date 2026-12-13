@@ -3,18 +3,15 @@
 import asyncio
 import hashlib
 import hmac
-import ipaddress
-import socket
-from urllib.parse import urlsplit
 
-import httpx
 from fastapi import APIRouter, Depends, Query, Request
 
 from ..db import Store
-from ..events import emit
+from ..events import emit, prune_mcp_events
 from ..identity import Actor, manager, reader
 from ..models import Renewal, Subscription
 from ..security import json_text, now, require, token, uid
+from . import callbacks, mcp_events
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}")
 MAX_ATTEMPTS = 6
@@ -22,24 +19,13 @@ MAX_ATTEMPTS = 6
 
 def destination(url, settings):
     try:
-        parsed = urlsplit(url)
-        port = parsed.port
-    except ValueError:
-        require(False, "Invalid webhook URL or port", 422)
-    require(
-        parsed.scheme == "https"
-        and parsed.hostname in settings.webhook_hosts
-        and port in (None, 443)
-        and not parsed.username
-        and not parsed.password
-        and not parsed.fragment
-        and not parsed.query
-        and "\\" not in url
-        and parsed.netloc in {parsed.hostname, f"{parsed.hostname}:443"},
-        "Use an HTTPS endpoint on ADC_WEBHOOK_HOSTS without credentials or query parameters",
-        422,
-    )
-    return parsed.hostname
+        return callbacks.endpoint(url, settings.webhook_hosts)
+    except callbacks.CallbackError:
+        require(
+            False,
+            "Use an HTTPS endpoint on ADC_WEBHOOK_HOSTS without credentials or query parameters",
+            422,
+        )
 
 
 def sign(secret, timestamp, content):
@@ -88,7 +74,8 @@ def subscribe(body: Subscription, request: Request, actor: Actor = Depends(manag
 def subscriptions(request: Request, actor: Actor = Depends(reader)):
     with request.app.state.store.tx(write=False) as tx:
         return tx.all(
-            "SELECT id,agent_id,url,types,status,expires_at,created_at,last_success,last_error FROM "
+            "SELECT id,agent_id,url,types,status,expires_at,created_at,last_success,last_error,protocol,"
+            "task_filter,verified_at FROM "
             "subscriptions WHERE project_id=? ORDER BY created_at DESC",
             actor.project,
         )
@@ -98,6 +85,10 @@ def subscriptions(request: Request, actor: Actor = Depends(reader)):
 def renew(sub_id: str, body: Renewal, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
         sub = tx.get("subscriptions", actor.project, sub_id)
+        require(
+            sub["protocol"] != mcp_events.PROTOCOL,
+            "The connected MCP client must renew this subscription",
+        )
         require(sub["status"] != "revoked", "Create a new subscription after revocation")
         expires = max(now(), sub["expires_at"]) + body.days * 86400
         tx.edit("subscriptions", sub_id, status="active", expires_at=expires)
@@ -152,12 +143,19 @@ def retry(delivery_id: str, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
         item = tx.get("deliveries", actor.project, delivery_id)
         require(item["status"] in {"retry", "dead"}, "Only failed deliveries can be retried")
+        require(
+            item["last_error"] not in ("HTTP 410", "HTTP 413"),
+            "This endpoint rejected the event permanently",
+        )
+        sub = tx.get("subscriptions", actor.project, item["subscription_id"])
+        require(sub["status"] == "active" and sub["expires_at"] > now(), "Subscription is inactive")
         tx.edit("deliveries", delivery_id, status="pending", attempts=0, next_at=now())
         emit(tx, actor.project, actor.id, "delivery.retried", delivery_id=delivery_id)
         return {"ok": True}
 
 
 def reserve(tx):
+    prune_mcp_events(tx)
     row = tx.one(
         """SELECT d.* FROM deliveries d JOIN subscriptions s ON d.subscription_id=s.id
         JOIN agents a ON a.id=s.agent_id WHERE d.status IN ('pending','retry','sending')
@@ -178,10 +176,8 @@ def reserve(tx):
 
 
 async def send(store, sub, event, delivery_id):
-    host = destination(sub["url"], store.settings)
-    addresses = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    if not addresses or not all(ipaddress.ip_address(row[4][0]).is_global for row in addresses):
-        return "Endpoint did not resolve exclusively to public addresses"
+    if sub["protocol"] == mcp_events.PROTOCOL:
+        return await mcp_events.send(store, sub, event, delivery_id)
     secret = store.vault.open(sub["id"], sub["encrypted"])["secret"]
     data = json_text({"version": 1, "subscription_id": sub["id"], "event": event}).encode()
     timestamp = now()
@@ -191,11 +187,8 @@ async def send(store, sub, event, delivery_id):
         "X-ADC-Timestamp": str(timestamp),
         "X-ADC-Signature": sign(secret, timestamp, data),
     }
-    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-        async with client.stream("POST", sub["url"], content=data, headers=headers) as response:
-            if not response.is_success:
-                return f"HTTP {response.status_code}"
-    return None
+    status, _ = await callbacks.post(sub["url"], store.settings.webhook_hosts, data, headers)
+    return None if 200 <= status < 300 else f"HTTP {status}"
 
 
 async def deliver_one(store: Store):
@@ -207,6 +200,8 @@ async def deliver_one(store: Store):
     try:
         async with asyncio.timeout(20):
             error = await send(store, sub, event, row["id"])
+    except callbacks.CallbackError as exc:
+        error = "Callback " + exc.reason
     except Exception as exc:
         error = f"Endpoint unavailable ({type(exc).__name__})"
     with store.tx() as tx:
@@ -217,7 +212,11 @@ async def deliver_one(store: Store):
             tx.edit("deliveries", row["id"], status="delivered", delivered_at=now(), last_error=None)
             tx.edit("subscriptions", sub["id"], last_success=now(), last_error=None)
         else:
-            state = "dead" if count >= MAX_ATTEMPTS else "retry"
+            permanent = error in {"HTTP 410", "HTTP 413"}
+            if sub["protocol"] == mcp_events.PROTOCOL and error.startswith("HTTP "):
+                code = int(error.removeprefix("HTTP "))
+                permanent = code < 500 and code not in (408, 425, 429)
+            state = "dead" if permanent or count >= MAX_ATTEMPTS else "retry"
             tx.edit(
                 "deliveries",
                 row["id"],
@@ -226,6 +225,8 @@ async def deliver_one(store: Store):
                 last_error=error,
             )
             tx.edit("subscriptions", sub["id"], last_error=error)
+            if error == "HTTP 410" and sub["protocol"] == mcp_events.PROTOCOL:
+                tx.edit("subscriptions", sub["id"], status="expired")
             if state == "dead":
                 emit(
                     tx,

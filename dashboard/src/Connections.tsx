@@ -829,28 +829,43 @@ function Subscriptions() {
                   <b>{nameOf(overview.agents, s.agent_id)}</b>
                   <Badge value={s.status} />
                 </div>
-                <CopyText text={s.url} />
+                {s.protocol === "mcp-events" ? (
+                  <>
+                    <small>MCP Events · {s.url} · Client-managed renewal</small>
+                    <small>
+                      {s.types.join(", ") || "All addressed events"}
+                      {s.task_filter ? " · " + short(s.task_filter) : ""}
+                    </small>
+                    {s.verified_at && (
+                      <small>Callback verified {fullTime(s.verified_at)}</small>
+                    )}
+                  </>
+                ) : (
+                  <CopyText text={s.url} />
+                )}
                 <small>
                   Expires {fullTime(s.expires_at)} · Last delivered{" "}
                   {fullTime(s.last_success)}
                 </small>
                 <ErrorLine text={s.last_error} />
-                {manage && s.status !== "revoked" && (
+                {manage && !["revoked", "unsubscribed"].includes(s.status) && (
                   <div className="actions">
-                    <button
-                      onClick={() =>
-                        show(
-                          "Renew subscription",
-                          <Confirm
-                            path={p + "/subscriptions/" + s.id + "/renew"}
-                            body={{ days: 30 }}
-                            text="Extend delivery by 30 days. Pending events will be eligible for delivery."
-                          />,
-                        )
-                      }
-                    >
-                      Renew 30 days
-                    </button>
+                    {s.protocol !== "mcp-events" && (
+                      <button
+                        onClick={() =>
+                          show(
+                            "Renew subscription",
+                            <Confirm
+                              path={p + "/subscriptions/" + s.id + "/renew"}
+                              body={{ days: 30 }}
+                              text="Extend delivery by 30 days. Pending events will be eligible for delivery."
+                            />,
+                          )
+                        }
+                      >
+                        Renew 30 days
+                      </button>
+                    )}
                     <button
                       onClick={() =>
                         show(
@@ -919,21 +934,23 @@ function Subscriptions() {
                   ? "Delivered " + fullTime(d.delivered_at)
                   : d.last_error || "Pending"}
               </small>
-              {manage && ["retry", "dead"].includes(d.status) && (
-                <button
-                  onClick={() =>
-                    show(
-                      "Retry delivery",
-                      <Confirm
-                        path={p + "/deliveries/" + d.id + "/retry"}
-                        text="Send the same event again using the original delivery ID."
-                      />,
-                    )
-                  }
-                >
-                  Retry
-                </button>
-              )}
+              {manage &&
+                ["retry", "dead"].includes(d.status) &&
+                !["HTTP 410", "HTTP 413"].includes(d.last_error || "") && (
+                  <button
+                    onClick={() =>
+                      show(
+                        "Retry delivery",
+                        <Confirm
+                          path={p + "/deliveries/" + d.id + "/retry"}
+                          text="Send the same event again using the original delivery ID."
+                        />,
+                      )
+                    }
+                  >
+                    Retry
+                  </button>
+                )}
             </div>
           ))
         ) : (

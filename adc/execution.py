@@ -1,7 +1,7 @@
 """Durable pull leases. An old executor can never finish a newer attempt."""
 
 from .db import Tx
-from .events import emit, record_once
+from .events import emit, prune_mcp_events, record_once
 from .identity import Actor
 from .models import Progress
 from .orchestrator import ACTIVE, transition
@@ -263,6 +263,7 @@ def reconcile(tx: Tx):
             current_run=None if state == "queued" else run["id"],
         )
     tx.sql("DELETE FROM oauth_states WHERE expires_at<=?", now())
+    prune_mcp_events(tx)
     for sub in tx.all("SELECT * FROM subscriptions WHERE expires_at<=? AND status='active'", now()):
         tx.edit("subscriptions", sub["id"], status="expired")
         emit(

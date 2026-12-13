@@ -100,7 +100,7 @@ function privatePath(value: string) {
 }
 
 export function McpSetup() {
-  const { me, project, overview, manage, show } = useDesk();
+  const { me, project, overview, manage, show, catalog } = useDesk();
   const [format, choose] = useState("json");
   const [name, rename] = useState("adc-" + project.id.slice(-7));
   const [command, executable] = useState("/opt/adc/.venv/bin/adc");
@@ -196,6 +196,23 @@ export function McpSetup() {
                 resource update or reconnect. A closed client may need a
                 separate wake-up method.
               </p>
+              <h3>MCP Events · {catalog.mcp_events ? "Enabled" : "Off"}</h3>
+              {catalog.mcp_events ? (
+                <p>
+                  Rescan the server with an inbox-enabled agent, subscribe to{" "}
+                  <code>adc.inbox</code> and filter by{" "}
+                  <code>connection.probe</code> to test a signed callback.
+                  Review deliveries in Subscriptions. A successful HTTP response
+                  alone cannot confirm that a chat ran.
+                </p>
+              ) : (
+                <p>
+                  To enable signed callbacks, add exact, trusted receiver
+                  hostnames to <code>ADC_MCP_EVENT_HOSTS</code> on the server
+                  and restart ADC. Keep this off until the client provides a
+                  verified endpoint.
+                </p>
+              )}
               <h3>Scoped bearer</h3>
               <p>
                 Set the Authorization header through the client’s secret store.

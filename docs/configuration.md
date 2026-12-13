@@ -19,6 +19,7 @@ ADC has one database-backed source of state. Host settings select the installati
 | `ADC_SETUP_CODE` | Generated once | Optional high-entropy bootstrap value of at least 16 characters. The value is unusable after initialization. Remove it from the environment afterward. |
 | `ADC_LOCAL_WORKER` | `true` | Allow the managed worker for text and model APIs. Set `false` for a remote-only installation. |
 | `ADC_WEBHOOK_HOSTS` | Empty | Comma-separated, lowercase exact hostnames approved for outbound deliveries. No wildcards, schemes or ports. |
+| `ADC_MCP_EVENT_HOSTS` | Empty | Exact trusted callback hostnames for [MCP Events](mcp-events.md). Disabled when empty. Independent of the owner webhook list. |
 | `ADC_MCP_REDIRECTS` | Empty | Comma-separated, exact trusted MCP client callback URIs. Empty disables remote OAuth registration. |
 | `ADC_TOKEN_FILE` or `ADC_TOKEN` | Empty | Scoped bearer for the stdio bridge only. A private file takes precedence. |
 | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` | Empty | Optional machine credentials for a worker or bridge behind Access. Set both on that client, never in the ADC server image. |

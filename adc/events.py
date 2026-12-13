@@ -5,6 +5,34 @@ from .identity import Actor
 from .security import digest, json_text, now, redact, require, uid
 
 
+def revoke_mcp_events(tx, principal):
+    tx.sql(
+        "UPDATE subscriptions SET status='revoked' WHERE principal=? "
+        "AND protocol='mcp-events' AND status='active'",
+        principal,
+    )
+
+
+def prune_mcp_events(tx):
+    # OAuth access tokens rotate. Bind delivery to the live grant family and audience.
+    tx.sql(
+        """UPDATE subscriptions AS s SET status='revoked'
+        WHERE s.protocol='mcp-events' AND s.status='active' AND NOT EXISTS (
+         SELECT 1 FROM credentials c JOIN agents a ON a.id=c.subject
+         WHERE coalesce(c.family,c.id)=s.principal AND c.subject=s.agent_id
+         AND c.project_id=s.project_id AND c.revoked_at IS NULL AND c.expires_at>?
+         AND (c.kind='agent' OR (c.kind IN ('mcp','refresh') AND c.resource=?))
+         AND a.enabled=1 AND EXISTS (SELECT 1 FROM json_each(a.permissions) WHERE value='inbox')
+         AND EXISTS (SELECT 1 FROM json_each(c.scopes) WHERE value='inbox')
+        )""",
+        now(),
+        tx.mcp_resource,
+    )
+    tx.sql(
+        "UPDATE subscriptions SET previous_encrypted=NULL,rotate_until=NULL WHERE rotate_until<=?", now()
+    )
+
+
 def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **data):
     targets = set(recipients)
     if task:
@@ -27,6 +55,8 @@ def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **dat
             project,
             now(),
         ):
+            if sub["task_filter"] and sub["task_filter"] != event["task_id"]:
+                continue
             if sub["agent_id"] in targets and (not sub["types"] or event_type in sub["types"]):
                 tx.add(
                     "deliveries",

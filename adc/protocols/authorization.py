@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import current_user
-from ..events import emit
+from ..events import emit, revoke_mcp_events
 from ..identity import AGENT_GRANTS, Actor, issue
 from ..models import Identifier, Model, Name
 from ..security import digest, now, require, token, uid
@@ -283,6 +283,7 @@ def exchange(store, params):
                 family,
             )
             if entry["revoked_at"]:
+                revoke_mcp_events(tx, family)
                 emit(tx, pid, "system", "mcp.refresh_reused", client_id=client)
                 return {"error": "invalid_grant"}
         else:

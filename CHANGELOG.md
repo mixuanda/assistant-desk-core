@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.4 · 2026-12-13
+
+- Added optional [MCP Events](docs/mcp-events.md) for scoped inbox notifications, with signed callback verification, durable leases, renewal and key rotation.
+- Added exact callback policy, public address pinning with TLS hostname checks and retry rules. Dashboard subscriptions show the origin and verification status without exposing the native callback URL.
+- Schema 6 keeps existing ADC webhook subscriptions intact. MCP event delivery is disabled until the operator configures trusted hosts. A hosted chat's wake-up remains a separate acceptance test.
+
 ## 0.1.0-beta.3 · 2026-12-13
 
 - Added a dedicated [Google Workspace](docs/integrations/google.md) page, web client import, scope previews, read presets and operation receipts.

@@ -205,6 +205,7 @@ export type Catalog = {
   >;
   connections: Record<string, Spec>;
   oauth_callback: string;
+  mcp_events: boolean;
 };
 export type Connection = Item & {
   identity?: string;
@@ -249,6 +250,9 @@ export type Incoming = {
 };
 export type Subscription = {
   id: string;
+  protocol: "adc-events-v1" | "mcp-events";
+  task_filter?: string;
+  verified_at?: number;
   url: string;
   agent_id: string;
   expires_at: number;

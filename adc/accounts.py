@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from .db import Tx
-from .events import emit
+from .events import emit, revoke_mcp_events
 from .identity import COOKIE, Actor, authenticated, issue, manager, member
 from .models import Credential, Login, Maintenance, Member, Password, Policy, Project, Setup
 from .security import digest, now, password_hash, password_ok, require, uid
@@ -291,5 +291,6 @@ def revoke(credential_id: str, request: Request, actor: Actor = Depends(manager)
             tx.sql("UPDATE credentials SET revoked_at=? WHERE family=?", now(), cred["family"])
         else:
             tx.edit("credentials", credential_id, revoked_at=now())
+        revoke_mcp_events(tx, cred["family"] or credential_id)
         emit(tx, actor.project, actor.id, "credential.revoked", credential=credential_id)
     return {"ok": True}

@@ -167,6 +167,7 @@ def describe(cfg: Settings):
         "access": {k: bool(v) for k, v in cfg.audiences.items()},
         "oauth_redirects": len(cfg.oauth_redirects),
         "outbound_hosts": len(cfg.webhook_hosts),
+        "mcp_event_hosts": len(cfg.mcp_event_hosts),
     }
 
 

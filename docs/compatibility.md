@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.0b3. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.1.0b4. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -27,6 +27,7 @@ This matrix describes ADC 0.1.0b3. A provider may document an interface while an
 | MCP Streamable HTTP and stdio | Verified locally | Official MCP Python SDK 1.30.0 using protocol `2025-11-25`. Initialization, tools, identity and targeted inbox. Generated JSON and TOML configurations exercised with the stdio bridge. Other advertised protocol versions require separate client checks. |
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
 | MCP public-client OAuth | Local protocol checks | Allowlisted redirect, owner consent, S256, code exchange, refresh rotation and reuse rejection. Vendor clients must be checked independently. |
+| [MCP Events](mcp-events.md) | Local contract checks | Discovery, signed challenge, TLS hostname verification, filtering, restart, renewal, delivery, key rotation and revocation with isolated receivers. Test actual Work and Dot accounts separately. |
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
 | Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. [Tunnel and Access](cloudflare.md) still require validation against the chosen tenant. |
 | Multi-writer control planes, arbitrary shell over MCP, password or cookie delegation | Unsupported | One control-plane process owns the store. Use the scoped worker protocol. |
@@ -56,7 +57,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |
 | Custom client | REST v1 or MCP | Verified locally for sample client | Explicit targeted receipt verified locally |
 
-ADC does not implement vendor-specific native wake-up, automatic consumer account login, a hosted IDE or a generic launch API for cloud agents. Check official client documentation and your account before using a private vendor tunnel or event subscription. A signed webhook is proof of transport only. Keep unavailable subscriptions off and use [authorized polling](events.md).
+ADC supports opt-in MCP event delivery. Idle wake-up depends on the connected client. ADC does not provide automatic consumer login, a hosted IDE or a generic launch API for cloud agents. Check official client documentation and your account before using a private vendor tunnel or event subscription. A signed webhook is proof of transport only. Keep unavailable subscriptions off and use [authorized polling](events.md).
 
 ## Work platforms
 

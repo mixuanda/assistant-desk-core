@@ -89,6 +89,8 @@ uv run python examples/check_mcp.py
 uv run python examples/poll_inbox.py
 ```
 
+For a client that supports signed event callbacks, follow the [MCP Events setup and verification guide](mcp-events.md).
+
 ## 4. Subscribe to a connected inbox
 
 A client with the agent `inbox` grant can subscribe to changes while online. This uses [MCP resource subscriptions](https://modelcontextprotocol.io/specification/2025-11-25/server/resources). It is separate from vendor-native wake-up for a suspended or closed app.

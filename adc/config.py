@@ -11,6 +11,18 @@ LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 MODES = ("local", "tailscale", "cloudflare", "hybrid", "reverse-proxy")
 
 
+def callback_host(host):
+    return (
+        isinstance(host, str)
+        and len(host) <= 253
+        and "." in host
+        and not host.split(".")[-1].isdigit()
+        and all(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")
+        )
+    )
+
+
 def valid_origin(s: str) -> str:
     url = urlsplit(s)
     if (
@@ -60,8 +72,11 @@ class Settings:
     access_aud: str = ""
     mcp_aud: str = ""
     worker_aud: str = ""
+    mcp_event_hosts: tuple[str, ...] = ()
 
     def __post_init__(self):
+        if not all(callback_host(host) for host in self.mcp_event_hosts):
+            raise ValueError("Use exact lowercase receiver hostnames for ADC_MCP_EVENT_HOSTS")
         for name in ("origin", "mcp_origin", "events_origin", "worker_origin"):
             value = getattr(self, name)
             if value or name == "origin":
@@ -157,6 +172,7 @@ class Settings:
             mcp_aud=os.getenv("ADC_CF_MCP_AUD", ""),
             worker_aud=os.getenv("ADC_CF_WORKER_AUD", ""),
             webhook_hosts=csv("ADC_WEBHOOK_HOSTS"),
+            mcp_event_hosts=csv("ADC_MCP_EVENT_HOSTS"),
             oauth_redirects=csv("ADC_MCP_REDIRECTS"),
             local_worker=os.getenv("ADC_LOCAL_WORKER", "true").lower() == "true",
             setup_code=os.getenv("ADC_SETUP_CODE") or None,

@@ -38,7 +38,7 @@ Connect [Google Workspace](docs/integrations/google.md) separately under **Conne
 - Manual tasks and staged workflows share one durable queue. Automatic routing is off by default.
 - A worker or external agent reserves a task, acknowledges it, starts execution, renews a lease and reports evidence. An open terminal or webhook response cannot complete a task.
 - Execution, event receipts and third-party replies have separate records. External writes require an owner decision in the dashboard.
-- A transactional event ledger backs live MCP inbox notifications, polling and signed outbound subscriptions. Restore into an isolated directory before resuming execution.
+- A transactional event ledger backs live inbox notifications, polling, [MCP Events](docs/mcp-events.md) and signed outbound subscriptions. Restore into an isolated directory before resuming execution.
 
 ## Documentation
 

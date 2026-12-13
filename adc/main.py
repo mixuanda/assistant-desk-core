@@ -17,7 +17,7 @@ from .config import Settings
 from .db import SCHEMA_VERSION, Store, control_lock
 from .execution import reconcile
 from .integrations import execute_one
-from .protocols import authorization, connections, delivery, mcp, rest
+from .protocols import authorization, connections, delivery, mcp, mcp_events, rest
 from .security import now
 from .workers.node import supervise
 
@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None):
     async def services():
         tasks = []
         if settings.run_background and not fenced:
+            mcp_events.apply_policy(store)
             tasks = [
                 asyncio.create_task(periodic(store, fn, delay))
                 for fn, delay in (
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None):
     app.state.store = store
     app.state.access = network.AccessKeys(settings.access_team) if settings.access_team else None
     app.state.mcp_streams = mcp.Streams()
+    app.state.mcp_pending = mcp_events.Pending()
     app.state.limits = accounts.LoginLimits()
 
     @app.middleware("http")

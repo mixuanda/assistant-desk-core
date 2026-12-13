@@ -73,6 +73,7 @@ type State = {
   access: Partial<Record<keyof Routes, boolean>>;
   oauth_redirects: number;
   outbound_hosts: number;
+  mcp_event_hosts: number;
 };
 type Report = {
   ok: boolean;
@@ -281,6 +282,14 @@ export function NetworkSettings() {
               <small>
                 {data.outbound_hosts} allowed outbound webhook{" "}
                 {data.outbound_hosts === 1 ? "host" : "hosts"}
+              </small>
+              <small>
+                {data.mcp_event_hosts
+                  ? "MCP Events · " +
+                    data.mcp_event_hosts +
+                    " approved callback " +
+                    (data.mcp_event_hosts === 1 ? "host" : "hosts")
+                  : "MCP Events off"}
               </small>
             </div>
           </div>
