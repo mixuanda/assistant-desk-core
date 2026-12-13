@@ -6,6 +6,7 @@ import sqlite3
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -14,10 +15,11 @@ from pydantic import Field, ValidationError
 
 from .. import __version__, queries, tool_access
 from ..adapters.base import AdapterError
-from ..config import valid_origin
+from ..config import LOOPBACK, valid_origin
 from ..events import acknowledge, feed, record_once
 from ..execution import active_runs, claim, report
 from ..identity import grant
+from ..mcp_policy import PERSONAL_SCOPES
 from ..models import Action, Decision, Identifier, Model, Progress, Task, Workflow
 from ..orchestrator import cancel, create_task, decide, detail, workflow
 from ..security import json_text, require
@@ -244,18 +246,52 @@ def rpc_error(rid, code, message):
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
-async def rpc(store, raw, message, streams: Streams, headers, pending):
-    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
-        return rpc_error(None, -32600, "Invalid request")
-    rid, method = message.get("id"), message.get("method")
-    params = message.get("params", {})
-    if not isinstance(params, dict):
-        return rpc_error(rid, -32602, "Expected named parameters")
+def mcp_actor(tx, raw, private):
+    # The loopback bridge keeps static keys local. The dedicated personal origin is OAuth only.
+    return grant(tx, raw, mcp=not private, oauth_only=bool(tx.settings.personal_clients and not private))
+
+
+def describe_tool(name, tool, personal):
+    info = {
+        "name": name,
+        "description": tool.description,
+        "inputSchema": tool.model.model_json_schema(),
+        "annotations": {
+            "readOnlyHint": tool.read_only,
+            "openWorldHint": not tool.read_only,
+        },
+    }
+    if personal:
+        info["annotations"]["destructiveHint"] = not tool.read_only and name != "ack_event"
+        schemes = [{"type": "oauth2", "scopes": [tool.permission] if tool.permission else []}]
+        info.update(securitySchemes=schemes, _meta={"securitySchemes": schemes})
+    return info
+
+
+def challenge_for(cfg, private, *, missing=None):
+    if private:
+        return "Bearer"
+    scheme = f'Bearer resource_metadata="{cfg.mcp_base}/.well-known/oauth-protected-resource/mcp"'
+    if missing:
+        scheme += f', error="insufficient_scope", scope="{missing}"'
+    elif cfg.personal_clients:
+        scheme += f', scope="{" ".join(sorted(PERSONAL_SCOPES))}"'
+    return scheme
+
+
+async def rpc(store, raw, message, streams: Streams, headers, pending, *, private):
     with store.tx() as tx:
-        actor = grant(tx, raw, mcp=True)
+        actor = mcp_actor(tx, raw, private)
         require(
             actor.project and actor.kind in {"user", "agent"}, "Project-scoped credential required", 403
         )
+        personal = bool(tx.settings.personal_clients and not private)
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            return rpc_error(None, -32600, "Invalid request")
+        rid, method = message.get("id"), message.get("method")
+        params = message.get("params", {})
+        if not isinstance(params, dict):
+            return rpc_error(rid, -32602, "Expected named parameters")
         session_id = headers.get("mcp-session-id")
         session = (
             streams.find(session_id, actor, headers.get("mcp-protocol-version")) if session_id else None
@@ -308,21 +344,33 @@ async def rpc(store, raw, message, streams: Streams, headers, pending):
         elif method == "tools/list":
             result = {
                 "tools": [
-                    {
-                        "name": name,
-                        "description": tool.description,
-                        "inputSchema": tool.model.model_json_schema(),
-                        "annotations": {
-                            "readOnlyHint": tool.read_only,
-                            "openWorldHint": not tool.read_only,
-                        },
-                    }
-                    for name, tool in available(tx, actor).items()
+                    describe_tool(name, tool, personal) for name, tool in available(tx, actor).items()
                 ]
             }
         elif method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or name not in available(tx, actor):
+                if personal and isinstance(name, str) and name in TOOLS:
+                    missing = TOOLS[name].permission
+                    if (
+                        missing in PERSONAL_SCOPES
+                        and missing in tx.get("agents", actor.project, actor.id)["permissions"]
+                    ):
+                        return {
+                            "jsonrpc": "2.0",
+                            "id": rid,
+                            "result": {
+                                "isError": True,
+                                "content": [
+                                    {"type": "text", "text": "Additional OAuth consent is required."}
+                                ],
+                                "_meta": {
+                                    "mcp/www_authenticate": [
+                                        challenge_for(tx.settings, private, missing=missing)
+                                    ]
+                                },
+                            },
+                        }
                 return rpc_error(rid, -32602, "Unknown or unauthorized tool")
             try:
                 body = TOOLS[name].model.model_validate(params.get("arguments", {}))
@@ -369,9 +417,8 @@ async def rpc(store, raw, message, streams: Streams, headers, pending):
 async def endpoint(request: Request):
     store = request.app.state.store
     auth = request.headers.get("authorization", "")
-    challenge = {
-        "WWW-Authenticate": f'Bearer resource_metadata="{store.settings.mcp_base}/.well-known/oauth-protected-resource/mcp"'
-    }
+    private = request.state.network_role == "dashboard"
+    challenge = {"WWW-Authenticate": challenge_for(store.settings, private)}
     if not auth.startswith("Bearer "):
         return JSONResponse({"error": "invalid_token"}, 401, headers=challenge)
     require(
@@ -383,7 +430,7 @@ async def endpoint(request: Request):
     try:
         if request.method != "POST":
             with store.tx() as tx:
-                actor = grant(tx, auth[7:], mcp=True)
+                actor = mcp_actor(tx, auth[7:], private)
             key = request.headers.get("mcp-session-id")
             require(key, "An initialized MCP session is required", 400)
             session = streams.find(key, actor, request.headers.get("mcp-protocol-version"))
@@ -406,6 +453,7 @@ async def endpoint(request: Request):
             streams,
             request.headers,
             request.app.state.mcp_pending,
+            private=private,
         )
     except (json.JSONDecodeError, UnicodeDecodeError):
         return rpc_error(None, -32700, "Invalid JSON")
@@ -416,6 +464,10 @@ async def endpoint(request: Request):
 
 
 def stdio(origin):
+    origin = valid_origin(origin)
+    local = urlsplit(origin).hostname in LOOPBACK
+    if os.getenv("ADC_MCP_PERSONAL_CLIENTS") and not local:
+        raise ValueError("Use the private loopback MCP route for stdio in personal mode")
     raw = os.environ.get("ADC_TOKEN")
     if filename := os.environ.get("ADC_TOKEN_FILE"):
         path = Path(filename)
@@ -425,17 +477,17 @@ def stdio(origin):
     if not raw:
         raise ValueError("Set ADC_TOKEN_FILE or inject ADC_TOKEN from a secret manager")
     headers = {
-        **access_headers(),
+        **({} if local else access_headers()),
         "Authorization": "Bearer " + raw,
         "Accept": "application/json, text/event-stream",
         "X-ADC-Transport": "stdio",
     }
-    with httpx.Client(timeout=30, headers=headers) as client:
+    with httpx.Client(timeout=30, headers=headers, trust_env=not local) as client:
         for line in sys.stdin:
             message = None
             try:
                 message = json.loads(line)
-                res = client.post(valid_origin(origin) + "/mcp", json=message)
+                res = client.post(origin + "/mcp", json=message)
                 res.raise_for_status()
                 if res.status_code == 202:
                     continue

@@ -17,7 +17,7 @@ def offline_report(settings):
     with closing(sqlite3.connect(settings.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = row_factory
         db.execute("BEGIN")
-        tx = Tx(db, settings.lease_seconds)
+        tx = Tx(db, settings)
         if tx.one("PRAGMA user_version")["user_version"] != SCHEMA_VERSION:
             raise ValueError("Use the matching ADC version for this installation")
         return report(settings, tx)

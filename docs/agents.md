@@ -10,7 +10,7 @@ Open **Agents**. Coordinators send work and receive updates. Executors run assig
 
 *Synthetic project. The four worker heartbeats say nothing about access from Dot or Duet.*
 
-1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work and Gemini. Keep the matching worker under its own identity.
+1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work, Gemini, ChatGPT chat and Claude Cowork. Keep the matching worker under its own identity.
 2. Review the proposed `read`, `dispatch` and `inbox` permissions. Registering an identity neither issues a credential nor connects a vendor account. Keep `execute`, `approve` and `tools` off for a coordinator that only delegates.
 3. Select **Set up** on the right card. Verify the project and agent IDs. Connect an authorized [MCP client](mcp.md) or use [REST](api.md). Each client needs its own credential. Start with inbox access for a probe. Use a single grant with all three permissions for the full delegation check.
 4. Call `whoami` in the client. Compare its provider, role, boundary, IDs and grants. Select **Send inbox probe**. The optional **Copy MCP check instructions** targets only that probe. Confirm the exact ID and receipt. Record whether a client needed to be opened manually.
@@ -22,7 +22,7 @@ For a claimed project with neither name registered, an operator can use the [add
 adc configure PROJECT_ID examples/coordinators.json --output /private/coordinators.json
 ```
 
-This adds two client identities. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
+This adds two client identities. Use [the separate personal client setup](personal-mcp.md) for hosted ChatGPT chat and Claude Cowork. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
 
 ### Read an external client's status
 
@@ -51,7 +51,7 @@ Use this procedure separately for each row below. For Codex CLI, Claude Code, An
 | Client entry | Authorization and setup | Verification and specific limits |
 | --- | --- | --- |
 | Local model server | [Pair a worker and pin a loopback model](local-model.md). No consumer account is required. | Verify the exact model ID, text result, usage and continuation on the same node. |
-| ChatGPT / Pro | If the client supports custom MCP apps, configure an approved HTTPS endpoint and the callback supplied by that client. Use the personal boundary. | Test one tool call. Validate MCP event delivery and idle wake-up separately. A subscription does not authorize a server API key. |
+| ChatGPT / Pro | Check account support and use the [personal chat profile](personal-mcp.md#connect-each-client) with the verified callback. | Test one tool call. Validate MCP event delivery and idle wake-up separately. A subscription does not authorize a server API key. |
 | Dot | Register its own coordinator identity and MCP grant only where supported. | Require Dot's own `whoami` and receipt. An acknowledgment from ChatGPT or Work is insufficient. |
 | Work | Register another identity. Select the boundary of the actual account and inspect workspace policy. | Test access, polling and delivery independently. Never reuse a Dot grant. |
 | Codex CLI | Follow [worker pairing](workers.md) for execution. For a coordinating CLI, configure [Codex MCP](mcp.md) with a separate external identity. | Check actual CLI process result, provider thread ID and continuation. |
@@ -60,7 +60,7 @@ Use this procedure separately for each row below. For Codex CLI, Claude Code, An
 | Claude | Configure the client's supported remote connector with its own OAuth callback or supported local MCP configuration. | Verify granted tools, client-side confirmations and event support. |
 | Duet | Register an independent coordinator identity. Use only connector or event interfaces visible to that account. | Test with Duet itself. If no outbound subscription is available, use the pending inbox. |
 | Claude Code | Pair an isolated [Claude Code worker](workers.md) or configure MCP for a separate coordinating client. | Verify actual subprocess output and the resumed session. Avoid using a Claude web credential. |
-| Cowork | Use the installed client's approved connector path with its own grants. | Verify permitted directories and tools separately. Keep the client disabled if the interface is absent. |
+| Cowork | Set up the [personal Cowork profile](personal-mcp.md#connect-each-client) for hosted sessions. Check local desktop sessions separately. | Verify permitted directories and tools separately. Keep the client disabled if the interface is absent. |
 | Gemini | Select the actual Google account and an approved client interface. | Test the Gemini client separately from Google Workspace OAuth and Gemini API billing. |
 | Gemini CLI | Use [Gemini CLI worker instructions](workers.md) for eligible Code Assist accounts. | Check stream format and supported session IDs before enabling recurring work. |
 | Antigravity CLI | For an eligible Google AI account use a dedicated [agy worker](workers.md#cli-clients) or its own MCP identity. | Check sign-in and run two text turns on one conversation. Keep the identity independent of Gemini CLI and Google Workspace. |

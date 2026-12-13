@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from fastapi import Request
 
 from .db import Tx
+from .mcp_policy import grant_allowed
 from .security import digest, now, require, token, uid
 
 ROLES = {
@@ -65,7 +66,9 @@ def issue(tx: Tx, kind, subject, project, scopes, label, ttl, family=None):
     return {**item, "token": value}
 
 
-def grant(tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False, touch=True):
+def grant(
+    tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False, touch=True, oauth_only=False
+):
     record = tx.one(
         "SELECT * FROM credentials WHERE hash=? AND revoked_at IS NULL AND expires_at>?",
         digest(raw),
@@ -73,6 +76,7 @@ def grant(tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False,
     )
     require(record, "Missing, revoked or expired credential", 401)
     kind, ident, cid = record["kind"], record["subject"], record["id"]
+    require(not oauth_only or kind == "mcp", "An MCP OAuth credential is required", 401)
     if kind == "mcp" and mcp:
         require(record["resource"] == tx.mcp_resource, "MCP resource changed", 401)
         kind = "agent"
@@ -109,6 +113,13 @@ def grant(tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False,
             kind == "session",
         )
     subject = tx.get("agents" if kind == "agent" else "workers", project, ident)
+    if record["kind"] == "mcp":
+        client = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", record["client_id"])
+        require(
+            client and grant_allowed(tx.settings, client["redirects"], subject, record["scopes"]),
+            "MCP client access changed",
+            401,
+        )
     require(subject["enabled"], "Identity disabled", 403)
     scopes = set(record["scopes"])
     if kind == "agent":

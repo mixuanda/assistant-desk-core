@@ -34,7 +34,7 @@ Use the [SDK exercise](../scripts/check_coordinators.py) with a reviewed ADC exe
 uv run --no-project --python 3.12 --with mcp==1.30.0 python scripts/check_coordinators.py --adc .venv/bin/adc
 ```
 
-The script starts a temporary loopback server with its own state, two synthetic accounts and a local worker. It uses the official MCP Python SDK over Streamable HTTP and stdio. Each identity receives its own probe, submits the same task request twice, gets one approved run and acknowledges the completion. The other identity must fail to acknowledge the probe or read the task. The simulated owner approves only the temporary worker's synthetic jobs. No provider or cloud account is used. Repeat the [client procedure](agents.md#add-a-coordinator) separately for live accounts.
+The script starts a temporary loopback server with its own state, four synthetic coordinators and a local worker. It uses the official MCP Python SDK over private HTTP and stdio, then exercises both [personal profiles](personal-mcp.md) through a simulated hostname routed to the same loopback server. The OAuth client checks discovery, registration, S256, private owner consent, issuer, rotation and revocation. The script intercepts the return URLs locally. Each identity receives its own probe, submits the same task request twice, gets one approved run and acknowledges the completion. The other identity must fail to acknowledge the probe or read the task. The simulated owner approves only the temporary worker's synthetic jobs. No provider or cloud account is used. Repeat the [client procedure](agents.md#add-a-coordinator) separately for live accounts.
 
 ## Optional platform checks
 

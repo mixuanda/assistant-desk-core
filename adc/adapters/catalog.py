@@ -32,7 +32,7 @@ AGENTS = {
         "experimental",
         "Text-only Chat Completions on a paired worker. Choose its pinned model ID.",
     ),
-    "chatgpt": entry("ChatGPT / Pro"),
+    "chatgpt": entry("ChatGPT chat", suggested_role="coordinator"),
     "dot": entry("Dot", suggested_role="coordinator"),
     "work": entry("Work", suggested_role="coordinator"),
     "codex": entry(
@@ -45,7 +45,7 @@ AGENTS = {
     "claude-code": entry(
         "Claude Code", "claude-code", "experimental", "Use an isolated Claude Code node."
     ),
-    "cowork": entry("Cowork"),
+    "cowork": entry("Claude Cowork", suggested_role="coordinator"),
     "gemini": entry("Gemini", suggested_role="coordinator"),
     "agy": entry(
         "Antigravity CLI",

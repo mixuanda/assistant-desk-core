@@ -45,6 +45,13 @@ def role_for(cfg: Settings, host: str, method: str, path: str) -> str | None:
     """Return the policy name, or deny an unexpected path before router redirects."""
     hosts = {k: urlsplit(v).netloc for k, v in cfg.origins.items()}
     if path in MCP_PATHS:
+        if (
+            cfg.private_mcp
+            and path == "/mcp"
+            and host == hosts["dashboard"]
+            and method in MCP_PATHS[path]
+        ):
+            return "dashboard"
         return "mcp" if host == hosts["mcp"] and method in MCP_PATHS[path] else None
     if path.startswith("/hooks/") or path == EVENTS:
         valid = (method == "POST" and CALLBACK.fullmatch(path)) or (method == "GET" and path == EVENTS)
@@ -165,7 +172,8 @@ def describe(cfg: Settings):
         "mode": mode,
         "origins": cfg.origins,
         "access": {k: bool(v) for k, v in cfg.audiences.items()},
-        "oauth_redirects": len(cfg.oauth_redirects),
+        "oauth_redirects": len(cfg.mcp_redirects),
+        "personal_clients": cfg.personal_clients,
         "outbound_hosts": len(cfg.webhook_hosts),
         "mcp_event_hosts": len(cfg.mcp_event_hosts),
     }
@@ -248,7 +256,7 @@ async def probe(cfg: Settings, *, transport=None):
             lambda _, b: json.loads(b).get("protocol") == "adc-worker-v1",
         ),
     ]
-    if cfg.oauth_redirects:
+    if cfg.mcp_redirects:
         checks.append(
             check(
                 "OAuth discovery",

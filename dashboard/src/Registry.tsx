@@ -94,7 +94,7 @@ export function AgentForm({
   );
   const [provider, change] = useState(() =>
       coordinator
-        ? ["dot", "duet", "work", "gemini"].find(
+        ? ["dot", "duet", "chatgpt", "cowork", "work", "gemini"].find(
             (k) =>
               catalog.agents[k] &&
               !overview.agents.some(

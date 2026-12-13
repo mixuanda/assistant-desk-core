@@ -137,10 +137,19 @@ def test_reject_unsafe_preparation_rolls_back(tmp_path, change):
         assert not out.exists()
 
 
-def test_add_coordinators_only_after_claim_with_no_tokens_or_other_changes(client, tmp_path):
+@pytest.mark.parametrize(
+    ("example", "names"),
+    [
+        ("coordinators.json", ["Dot", "Duet"]),
+        ("personal-clients.json", ["ChatGPT chat", "Claude Cowork"]),
+    ],
+)
+def test_add_coordinators_only_after_claim_with_no_tokens_or_other_changes(
+    client, tmp_path, example, names
+):
     c = client
     home = c.store.settings.home
-    manifest = EXAMPLE.with_name("coordinators.json")
+    manifest = EXAMPLE.with_name(example)
     out = tmp_path / "register.json"
     assert "Prepare only workers" in cli(
         tmp_path / "blank", "prepare", manifest, "--output", out, ok=False
@@ -149,7 +158,7 @@ def test_add_coordinators_only_after_claim_with_no_tokens_or_other_changes(clien
     initial = c.get("/api/v1/me").json()["projects"]
     credentials = c.get(c.p + "/credentials").json()
     result = cli(home, "configure", c.pid, manifest, "--output", out)
-    assert result["created"] == {"agents": ["Dot", "Duet"], "workers": [], "connections": []}
+    assert result["created"] == {"agents": names, "workers": [], "connections": []}
     mapping = json.loads(out.read_text())
     assert out.stat().st_mode & 0o077 == 0
     assert len(set(mapping["agents"].values())) == 2

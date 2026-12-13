@@ -18,6 +18,10 @@ An owner can check an acknowledged reply against its original object in GitHub, 
 
 Register coordinating clients separately from workers. Check the permissions of current credentials, verify an individual inbox and follow a delegated task back to its requester. The [SDK check](docs/acceptance.md#independent-coordinator-check) uses disposable identities. Each live client still needs a supported connection path and account-specific validation.
 
+## 0.5.0 · Personal MCP
+
+Connect [hosted coordinators](docs/personal-mcp.md) through a single MCP hostname. Authorize each matching personal identity in the private dashboard. Preserve private local clients and keep the worker protocol, office callbacks and operator routes off the public hostname. Verify the web and Cowork account paths separately before relying on them.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

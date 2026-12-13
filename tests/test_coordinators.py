@@ -53,6 +53,8 @@ def test_suggestions_do_not_change_api_defaults_or_existing_grants(client):
     assert {k for k, v in catalog.items() if v["suggested_role"] == "coordinator"} == {
         "dot",
         "duet",
+        "chatgpt",
+        "cowork",
         "work",
         "gemini",
     }
@@ -135,13 +137,20 @@ def test_reducing_grants_and_disabling_do_not_revive_access(client):
 def test_mcp_access_ignores_other_resources_expired_tokens_and_refresh_only(client):
     c = client
     duet = coordinator(c, "duet")["id"]
+    client_id = c.post(
+        "/oauth/register", json={"redirect_uris": list(c.store.settings.oauth_redirects)}
+    ).json()["client_id"]
     with c.store.tx() as tx:
         wrong = issue(tx, "mcp", duet, c.pid, COORDINATOR, "wrong", 60)
         tx.edit("credentials", wrong["id"], resource="https://other.example.org/mcp", last_used=now())
         access = issue(tx, "mcp", duet, c.pid, COORDINATOR, "access", 60, "sample")
-        tx.edit("credentials", access["id"], resource=tx.mcp_resource, expires_at=now())
+        tx.edit(
+            "credentials", access["id"], resource=tx.mcp_resource, client_id=client_id, expires_at=now()
+        )
         refresh = issue(tx, "refresh", duet, c.pid, COORDINATOR, "refresh", 60, "sample")
-        tx.edit("credentials", refresh["id"], resource=tx.mcp_resource, last_used=now())
+        tx.edit(
+            "credentials", refresh["id"], resource=tx.mcp_resource, client_id=client_id, last_used=now()
+        )
     info = roster(c, duet)["client_access"]
     assert info["state"] == "needs_refresh" and info["last_contact_at"] is None
     assert not info["can_dispatch"] and not info["can_coordinate"]

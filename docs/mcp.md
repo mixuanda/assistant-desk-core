@@ -58,12 +58,14 @@ Set `Accept: application/json, text/event-stream`, `Content-Type: application/js
 
 ## 2C. Remote OAuth with PKCE
 
-Use this path for compatible public clients that cannot accept static headers. Confirm support for dynamic client registration, S256 and resource indicators on the exact account and client.
+For hosted [ChatGPT chat and Claude Cowork](personal-mcp.md), follow the dedicated profile instructions. Those profiles restrict public access to OAuth, advertise each tool’s `securitySchemes`, and retain a private static-key bridge on a loopback dashboard.
+
+Use the generic path below for compatible public clients that cannot accept static headers. Confirm support for dynamic client registration, S256 and resource indicators on the exact account and client.
 
 1. Configure a reachable HTTPS origin and [protect the machine and browser routes separately](cloudflare.md). Verify the dashboard operator can complete login. Sign into the project that will own the grant.
 2. Obtain the **exact callback URI from the MCP client**. Do not guess it or substitute the office integration callback. Add it to `ADC_MCP_REDIRECTS` and restart ADC. Use an exact allowlist. The only HTTP exception is a loopback callback.
 3. Point the client at `https://desk.example.org/mcp`. A missing bearer returns HTTP 401 with the protected resource metadata location. Confirm the issuer at `/.well-known/oauth-authorization-server`. Client registration at `/oauth/register` accepts public clients with `token_endpoint_auth_method=none`.
-4. The client sends a random state, `response_type=code`, the exact callback, a `code_challenge` with method `S256`, space-separated scopes and `resource=https://desk.example.org/mcp` to `/oauth/authorize`. The default request is `read inbox`. Review client ID, callback, resource, project and scopes in the dashboard. Select a single eligible agent. Grant only requests you initiated. Close the dialog to decline.
+4. The client sends a random state, `response_type=code`, the exact callback, a `code_challenge` with method `S256`, space-separated scopes and `resource=https://desk.example.org/mcp` to `/oauth/authorize`. The default request is `read inbox`. Review client ID, callback, resource, project and scopes in the dashboard. Select a single eligible agent. Grant only requests you initiated. Choose **Deny** to refuse. Every return to the client includes `iss` matching the advertised issuer under [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207).
 5. The client exchanges the one-use code at `/oauth/token` using form encoding, its registration ID, the same redirect and resource, and the original verifier. The code expires in 90 seconds. Access tokens last one hour. A refresh grant lasts 30 days and rotates on use. The client must atomically save the new refresh token and include the same resource on renewal. Reuse revokes the token family. OAuth MCP tokens are rejected by the normal REST API.
 6. Test `whoami` and `tools/list`. If the client lacks a required feature, use a supported bridge or manual inbox polling. Do not work around authorization requirements by copying login cookies.
 

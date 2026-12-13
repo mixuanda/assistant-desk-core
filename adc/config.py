@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .mcp_policy import PERSONAL_CALLBACKS
+
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 MODES = ("local", "tailscale", "cloudflare", "hybrid", "reverse-proxy")
 
@@ -73,6 +75,7 @@ class Settings:
     mcp_aud: str = ""
     worker_aud: str = ""
     mcp_event_hosts: tuple[str, ...] = ()
+    personal_clients: tuple[str, ...] = ()
 
     def __post_init__(self):
         if not all(callback_host(host) for host in self.mcp_event_hosts):
@@ -90,12 +93,27 @@ class Settings:
         if self.network_mode == "local" and any(urlsplit(o).hostname not in LOOPBACK for o in routes):
             raise ValueError("Local mode only accepts loopback origins")
         if self.network_mode == "hybrid" and (
-            self.origin in (self.mcp_base, self.events_base)
-            or not all(origin.startswith("https://") for origin in (self.mcp_base, self.events_base))
+            self.origin == self.mcp_base
+            or not self.mcp_base.startswith("https://")
+            or self.events_base != self.origin
+            and not self.events_base.startswith("https://")
         ):
-            raise ValueError(
-                "Hybrid mode requires separate HTTPS MCP and event ingress from the dashboard"
-            )
+            raise ValueError("Hybrid mode needs separate HTTPS MCP and HTTPS for any remote events")
+        if self.personal_clients:
+            if (
+                self.oauth_redirects
+                or len(set(self.personal_clients)) != len(self.personal_clients)
+                or not set(self.personal_clients) <= PERSONAL_CALLBACKS.keys()
+            ):
+                raise ValueError(
+                    "Choose chatgpt and/or cowork once in ADC_MCP_PERSONAL_CLIENTS. Clear ADC_MCP_REDIRECTS."
+                )
+            if (
+                self.mcp_base in {self.origin, self.events_base, self.worker_base}
+                or not self.mcp_base.startswith("https://")
+                or urlsplit(self.mcp_base).hostname in LOOPBACK
+            ):
+                raise ValueError("Personal clients require a dedicated HTTPS MCP origin")
         if self.network_mode == "cloudflare" and (
             not self.origin.startswith("https://") or not self.access_aud
         ):
@@ -129,6 +147,14 @@ class Settings:
     @property
     def mcp_base(self):
         return self.mcp_origin or self.origin
+
+    @property
+    def mcp_redirects(self):
+        return tuple(PERSONAL_CALLBACKS[p] for p in self.personal_clients) or self.oauth_redirects
+
+    @property
+    def private_mcp(self):
+        return bool(self.personal_clients and urlsplit(self.origin).hostname in LOOPBACK)
 
     @property
     def events_base(self):
@@ -174,6 +200,7 @@ class Settings:
             webhook_hosts=csv("ADC_WEBHOOK_HOSTS"),
             mcp_event_hosts=csv("ADC_MCP_EVENT_HOSTS"),
             oauth_redirects=csv("ADC_MCP_REDIRECTS"),
+            personal_clients=csv("ADC_MCP_PERSONAL_CLIENTS"),
             local_worker=os.getenv("ADC_LOCAL_WORKER", "true").lower() == "true",
             setup_code=os.getenv("ADC_SETUP_CODE") or None,
             key_file=Path(os.environ["ADC_KEY_FILE"]).expanduser()

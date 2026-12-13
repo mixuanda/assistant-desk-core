@@ -1,4 +1,4 @@
-"""Exercise two isolated coordinator identities with the optional MCP Python SDK."""
+"""Exercise four isolated coordinator identities with the optional MCP Python SDK."""
 
 import argparse
 import asyncio
@@ -15,6 +15,7 @@ import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp_oauth import HOSTED, LocalOrigin, hosted
 from smoke import check, wait_for
 
 
@@ -121,6 +122,9 @@ async def exercise(work, exe):
     env = {
         "ADC_HOME": str(work / "state"),
         "ADC_ORIGIN": origin,
+        "ADC_MCP_ORIGIN": HOSTED,
+        "ADC_NETWORK_MODE": "hybrid",
+        "ADC_MCP_PERSONAL_CLIENTS": "chatgpt,cowork",
         "HOME": str(work),
         "PATH": os.environ["PATH"],
     }
@@ -143,6 +147,7 @@ async def exercise(work, exe):
 
     analyst = configure("local")["Text analyst"]
     agents = configure("coordinators")
+    personal = configure("personal-clients")
     for name, ident in agents.items():
         run(
             "token",
@@ -178,7 +183,24 @@ async def exercise(work, exe):
             ):
                 await round_trip(owner, pid, agents["Dot"], "dot", analyst, first, second)
                 await round_trip(owner, pid, agents["Duet"], "duet", analyst, second, first)
-            print("HTTP and stdio passed for two synthetic identities, independent tasks and receipts.")
+            print(
+                "Private HTTP and stdio passed for two synthetic identities, independent tasks and receipts."
+            )
+            ids = {
+                "chatgpt": personal["ChatGPT chat"],
+                "cowork": personal["Claude Cowork"],
+                "dot": agents["Dot"],
+                "duet": agents["Duet"],
+            }
+            async with (
+                hosted(owner, pid, ids, "chatgpt", HOSTED, LocalOrigin(int(port))) as chat,
+                hosted(owner, pid, ids, "cowork", HOSTED, LocalOrigin(int(port))) as cowork,
+            ):
+                await round_trip(owner, pid, ids["chatgpt"], "chatgpt", analyst, chat, cowork)
+                await round_trip(owner, pid, ids["cowork"], "cowork", analyst, cowork, chat)
+            print(
+                "Two simulated remote clients passed SDK discovery, consent, PKCE, task receipts and rotation."
+            )
     finally:
         server.terminate()
         try:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 · 2026-12-13
+
+- Added opt-in [personal MCP profiles](docs/personal-mcp.md) for ChatGPT chat and Claude Cowork. Each exact callback can authorize a matching personal external coordinator. Discovery and tool metadata cover at most `read`, `dispatch` and `inbox`. A public personal endpoint accepts ADC OAuth access tokens only.
+- Hybrid mode supports a single dedicated HTTPS MCP origin with private events, workers, management and office callbacks. A loopback dashboard retains a private MCP route for existing static-key clients in personal mode.
+- OAuth redirects identify the issuer on success and denial. ADC revalidates the registration and callback at consent, exchange, renewal, authenticated access and event delivery. Public registration has a separate rate limit from private login.
+- The dashboard includes hosted setup instructions, an explicit denial action, full account details and a scoped identity check. A new optional manifest registers both profiles without credentials. The [SDK exercise](docs/acceptance.md#independent-coordinator-check) covers four isolated coordinators. Account entitlements and vendor-specific notification behavior require separate acceptance.
+- Schema 6 and runtime dependencies are unchanged. Review [migration notes](docs/migration.md#moving-from-040-to-050) before changing an existing MCP deployment.
+
 ## 0.4.0 · 2026-12-13
 
 - **Agents** groups coordinators, executors and reviewers. [Add a coordinator](docs/agents.md#add-a-coordinator) from the dashboard or register Dot and Duet with an optional post-setup manifest. The dashboard suggests coordinator permissions for Dot, Duet, Work and Gemini. An owner still chooses every grant.

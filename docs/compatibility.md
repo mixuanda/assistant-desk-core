@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.4.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.5.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -29,10 +29,11 @@ This matrix describes ADC 0.4.0. A provider may document an interface while an i
 | [Coordinator registration and delegation](agents.md#add-a-coordinator) | Verified locally | Separate HTTP and stdio SDK clients with synthetic identities. Scoped dispatch, owner review, local execution, receipt attribution and denial of cross-client reads and acknowledgments. Vendor clients still require the individual checks below. |
 | MCP Streamable HTTP and stdio | Verified locally | Official MCP Python SDK 1.30.0 using protocol `2025-11-25`. Initialization, tools, identity and targeted inbox. Generated JSON and TOML configurations exercised with the stdio bridge. Other advertised protocol versions require separate client checks. |
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
-| MCP public-client OAuth | Local protocol checks | Allowlisted redirect, owner consent, S256, code exchange, refresh rotation and reuse rejection. Vendor clients must be checked independently. |
+| MCP public-client OAuth | Protocol checks | Exact redirect, issuer identification, owner consent, S256, code exchange, refresh rotation and reuse rejection. |
+| [Personal MCP over HTTPS](personal-mcp.md) | Verified with synthetic clients | A dedicated Cloudflare Tunnel to an isolated ARM64 instance. SDK registration, private browser approval and denial, role and provider isolation, two local task results and receipts. Callback interception kept this separate from real vendor sessions. |
 | [MCP Events](mcp-events.md) | Local contract checks | Discovery, signed challenge, TLS hostname verification, filtering, restart, renewal, delivery, key rotation and revocation with isolated receivers. Test actual Work and Dot accounts separately. |
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
-| Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. [Tunnel and Access](cloudflare.md) still require validation against the chosen tenant. |
+| Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. Verify [Access](cloudflare.md) and all edge policies against the chosen tenant. |
 | Multi-writer control planes, arbitrary shell over MCP, password or cookie delegation | Unsupported | One control-plane process owns the store. Use the scoped worker protocol. |
 
 Use a supported, patched operating system. Ubuntu 20.04 is past standard security maintenance. Check [Ubuntu's release lifecycle](https://ubuntu.com/about/release-cycle) and extended security coverage or upgrade the host before operating a long-lived deployment. The ARM64 result records an actual test platform. The host's default Python is too old for ADC.
@@ -43,7 +44,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 
 | Client | Forward path | Live result / continuation | Reverse path to verify |
 | --- | --- | --- | --- |
-| ChatGPT personal / Pro | Account-authorized remote MCP if available | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
+| ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
 | Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
 | Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Paired worker, approvals, readback and thread resume verified |
@@ -52,7 +53,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
 | Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
 | Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | Paired worker, approvals, readback and session resume verified |
-| Cowork | Supported client connector where available | Unknown | Client-side tool confirmation and return path |
+| Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Unknown | Client-side tool confirmation and return path |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
 | Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
 | Antigravity CLI | Experimental `agy` worker or separate external identity | Signed-in CLI 1.5.30 on Linux ARM64. Structured stdin, two approved turns, matching conversation ID, correct recall and reported token counts. | Worker poll verified. Client-native wake-up untested. |

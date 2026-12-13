@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "agents": [
+    {
+      "name": "ChatGPT chat",
+      "provider": "chatgpt",
+      "role": "coordinator",
+      "adapter": "external",
+      "boundary": "personal",
+      "account": "ChatGPT chat personal",
+      "capabilities": ["task coordination", "inbox"],
+      "permissions": ["read", "dispatch", "inbox"]
+    },
+    {
+      "name": "Claude Cowork",
+      "provider": "cowork",
+      "role": "coordinator",
+      "adapter": "external",
+      "boundary": "personal",
+      "account": "Claude Cowork personal",
+      "capabilities": ["task coordination", "inbox"],
+      "permissions": ["read", "dispatch", "inbox"]
+    }
+  ]
+}

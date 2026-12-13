@@ -41,9 +41,9 @@ const modes = {
   hybrid: {
     label: "Tailscale + Cloudflare",
     explanation:
-      "Keep administration and worker traffic private. Give remote agents and signed callbacks their own HTTPS routes.",
+      "Keep administration and worker traffic private. Give remote agents a dedicated HTTPS route. Signed callbacks can stay private.",
     action:
-      "Publish just the MCP and event hostnames through a tunnel. Preserve Host. The person approving OAuth must be able to reach the private dashboard.",
+      "Publish the MCP hostname through a tunnel. Leave callbacks blank to keep them private. Preserve Host. The person approving OAuth must be able to reach the private dashboard.",
   },
   cloudflare: {
     label: "Cloudflare Tunnel",
@@ -72,6 +72,7 @@ type State = {
   origins: Routes;
   access: Partial<Record<keyof Routes, boolean>>;
   oauth_redirects: number;
+  personal_clients: string[];
   outbound_hosts: number;
   mcp_event_hosts: number;
 };
@@ -111,7 +112,7 @@ function preset(mode: Mode) {
         ? "https://desk.example.org"
         : local,
     mcp: edge ? "https://mcp.example.org" : "",
-    events: edge ? "https://events.example.org" : "",
+    events: mode === "cloudflare" ? "https://events.example.org" : "",
     worker: mode === "cloudflare" ? local : "",
   };
 }
@@ -189,8 +190,7 @@ function Planner({ config }: { config: State }) {
               maxLength={300}
               disabled={busy}
               required={
-                key === "dashboard" ||
-                (mode === "hybrid" && (key === "events" || key === "mcp"))
+                key === "dashboard" || (mode === "hybrid" && key === "mcp")
               }
               placeholder={key === "dashboard" ? local : "Use dashboard origin"}
               value={draft[key]}
@@ -279,6 +279,11 @@ export function NetworkSettings() {
                   " approved redirect" +
                   (data.oauth_redirects === 1 ? "" : "s")
                 : "MCP OAuth off · scoped bearer only"}
+              {!!data.personal_clients.length && (
+                <small>
+                  Personal MCP · OAuth only · {data.personal_clients.join(", ")}
+                </small>
+              )}
               <small>
                 {data.outbound_hosts} allowed outbound webhook{" "}
                 {data.outbound_hosts === 1 ? "host" : "hosts"}

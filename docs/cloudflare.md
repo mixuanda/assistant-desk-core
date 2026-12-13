@@ -2,6 +2,8 @@
 
 ADC can run entirely on loopback or a private network. Use this guide when a remote client needs approved HTTPS access. For personal infrastructure, the [hybrid layout](networking.md#tailscale--cloudflare) keeps the dashboard, owner consent, REST and worker traffic private. A tunnel connects out from the ADC machine. No public inbound ADC port is needed.
 
+To connect only [ChatGPT chat and Claude Cowork](personal-mcp.md), use the [single-host rules](../deploy/cloudflared-personal.example.yml) with a dedicated HTTPS MCP origin. Keep webhook and worker routes private. The public profile accepts OAuth grants and the loopback MCP route keeps scoped static keys local.
+
 ## Plan one hostname per policy
 
 All names below are examples. Verify ownership, existing records, the intended audience, billing and the administrator's approved change scope before creating anything. Keep a tested SSH recovery path. Configure the access policy before publishing a route.
@@ -44,7 +46,7 @@ ADC_CF_ACCESS_AUD=replace-with-dashboard-audience
 ## Choose a client identity
 
 - **Controlled worker or bridge.** Inject `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` into the worker, pairing command or `adc mcp` process only. ADC sends both Access headers separately from its own bearer. Preserve `Authorization` for ADC. Each machine should have its own credentials and rotation plan.
-- **Remote OAuth client.** Use [ADC's public-client OAuth](mcp.md#2c-remote-oauth-with-pkce) and set `ADC_MCP_REDIRECTS` to the exact client callback. The machine needs the discovery documents, registration, token and MCP endpoints without an HTML challenge. The authorization entry redirects the browser to the private dashboard for owner consent. Do not enable Cloudflare Managed OAuth on top of ADC OAuth. It can replace the resource server's HTTP 401 challenge. This release does not exchange a Cloudflare OAuth credential for an ADC agent grant.
+- **Generic remote OAuth client.** Use [ADC's public-client OAuth](mcp.md#2c-remote-oauth-with-pkce) and set `ADC_MCP_REDIRECTS` to the exact client callback. The machine needs the discovery documents, registration, token and MCP endpoints without an HTML challenge. The authorization entry redirects the browser to the private dashboard for owner consent. Do not enable Cloudflare Managed OAuth on top of ADC OAuth. It can replace the resource server's HTTP 401 challenge. This release does not exchange a Cloudflare OAuth credential for an ADC agent grant.
 - **Office integration.** The provider browser callback is `ADC_ORIGIN/oauth/callback`. Signed server-to-server callbacks use `ADC_EVENTS_ORIGIN/hooks/{connection_id}`. Configure these independently. Keep outbound event destinations in `ADC_WEBHOOK_HOSTS`.
 
 ## Verify, rotate and roll back

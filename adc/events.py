@@ -2,6 +2,7 @@
 
 from .db import Tx
 from .identity import Actor
+from .mcp_policy import grant_allowed
 from .security import digest, json_text, now, redact, require, uid
 
 
@@ -28,6 +29,18 @@ def prune_mcp_events(tx):
         now(),
         tx.mcp_resource,
     )
+    # A live OAuth family also needs a still-approved callback and matching role.
+    for row in tx.all(
+        """SELECT DISTINCT s.principal,c.scopes,o.redirects,a.provider,a.role,a.adapter,
+                   a.worker_id,a.connection_id,a.boundary,a.enabled,a.permissions
+           FROM subscriptions s JOIN credentials c ON c.family=s.principal
+           JOIN agents a ON a.id=c.subject LEFT JOIN oauth_clients o ON o.id=c.client_id
+           WHERE s.protocol='mcp-events' AND s.status='active'
+           AND c.kind IN ('mcp','refresh') AND c.revoked_at IS NULL AND c.expires_at>?""",
+        now(),
+    ):
+        if not grant_allowed(tx.settings, row["redirects"] or [], row, row["scopes"]):
+            revoke_mcp_events(tx, row["principal"])
     tx.sql(
         "UPDATE subscriptions SET previous_encrypted=NULL,rotate_until=NULL WHERE rotate_until<=?", now()
     )

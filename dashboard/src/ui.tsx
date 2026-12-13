@@ -329,12 +329,24 @@ export function Tabs({
   active: string;
   change: (v: string) => void;
 }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const nav = bar.current;
+    const selected = nav?.querySelector<HTMLButtonElement>(".selected");
+    if (!nav || !selected || nav.scrollWidth <= nav.clientWidth) return;
+    const outer = nav.getBoundingClientRect();
+    const inner = selected.getBoundingClientRect();
+    if (inner.left < outer.left || inner.right > outer.right)
+      nav.scrollLeft +=
+        inner.left - outer.left - (outer.width - inner.width) / 2;
+  }, [active]);
   return (
-    <div className="tabs">
+    <div className="tabs" ref={bar}>
       {items.map((t) => (
         <button
           key={t}
           className={t === active ? "selected" : ""}
+          aria-current={t === active ? "page" : undefined}
           onClick={() => change(t)}
         >
           {t}

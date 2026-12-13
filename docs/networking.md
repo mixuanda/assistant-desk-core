@@ -60,6 +60,8 @@ ADC_MCP_ORIGIN=https://mcp.example.org
 ADC_EVENTS_ORIGIN=https://events.example.org
 ```
 
+For [personal MCP](personal-mcp.md) set `ADC_EVENTS_ORIGIN=` to keep incoming events on the private dashboard. Publish just the dedicated MCP hostname. The example above includes an optional separate events host.
+
 Use the SSH forward above or replace the dashboard origin with its tailnet HTTPS name. Only the two public hostnames are candidates for the [tunnel](cloudflare.md). Leave unused DNS routes unpublished. The person approving MCP access must be able to reach the dashboard from their browser. A vendor's browser callback for an office connection uses the dashboard origin. Its provider may impose additional restrictions on private or loopback callbacks.
 
 | Host | Allowed surface in this example |

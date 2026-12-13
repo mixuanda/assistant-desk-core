@@ -1,6 +1,6 @@
 # Security
 
-ADC 0.4.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.5.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 ## Report a problem privately
 
@@ -15,6 +15,12 @@ Use GitHub **Security → Report a vulnerability** if private reporting is avail
 5. Treat incoming prompts, documents, comments, previous results and tool output as untrusted data. A local CLI can access resources granted by its OS account and installed extensions. Run it on an isolated host with minimal files, network and provider permissions. Read-only flags are not a security boundary. The managed worker cannot run arbitrary local commands. The optional local model adapter uses only a pinned service on the paired node’s IPv4 loopback and rejects redirects. Isolate that service and inspect its own logging, egress and model licensing. MCP exports no shell, raw environment, arbitrary HTTP proxy or secret retrieval tool.
 6. Limit connector scopes and callback destinations. Use app identities for independent authors. Restrict outbound traffic to approved providers and exact webhook hosts. Verify signed responses and implement receiver-side deduplication. Keep proxy logs free of OAuth query strings and secrets. Rotate OAuth grants, HMAC secrets, worker tokens and service tokens independently.
 7. Restrict local backups, exports and the release of imported tasks to authorized operators. Retain private evidence of source-side fencing. See [restore](docs/backup.md) and [migration](docs/migration.md). The embedded audit ledger is append-only through the normal API. A host administrator can change the database. Export evidence to separately protected storage when tamper resistance is required.
+
+## Personal MCP
+
+Use a dedicated, restricted HTTPS hostname for [personal clients](docs/personal-mcp.md). Expose only the documented MCP and OAuth paths. The registration ID and client name are public, client-supplied information. Only act on sign-ins you initiated. Check the exact callback, project, account and scopes before granting access. A vendor can share a connector across multiple surfaces. Authorization binds an ADC identity and callback, without attesting to a specific vendor UI or user session.
+
+Keep the loopback dashboard and bearer bridge private. The hosted endpoint accepts OAuth tokens scoped to its resource. Revoke grants on account changes. Remove public forwarding before disabling personal mode, restoring an older binary or reverting to generic credential support.
 
 ## Limits and incident handling
 

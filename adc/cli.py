@@ -103,10 +103,7 @@ def arguments():
     activate = commands.add_parser("activate")
     activate.add_argument("--source-stopped", required=True, metavar="EVIDENCE")
     mcp = commands.add_parser("mcp", help="Start a scoped stdio bridge")
-    mcp.add_argument(
-        "--origin",
-        default=os.getenv("ADC_MCP_ORIGIN") or os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787"),
-    )
+    mcp.add_argument("--origin", help="ADC origin for the stdio bridge")
     pair = commands.add_parser("pair", help="Enroll a remote node")
     pair.add_argument("--origin", required=True)
     pair.add_argument("--file", required=True, type=Path)
@@ -284,7 +281,10 @@ def run(args):
     if cmd == "check-cli":
         return asyncio.run(live_check(args.adapter, args.directory))
     if cmd == "mcp":
-        return stdio(args.origin)
+        origin = os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787")
+        if not os.getenv("ADC_MCP_PERSONAL_CLIENTS"):
+            origin = os.getenv("ADC_MCP_ORIGIN") or origin
+        return stdio(args.origin or origin)
     if cmd == "pair":
         code = private_input(args.code_file, "One-time code: ")
         return {"worker": enroll(args.origin, code, args.file)}

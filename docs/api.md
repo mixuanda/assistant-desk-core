@@ -14,6 +14,8 @@ Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on ev
 | `POST /api/v1/login` | Local `name` and `password`. Interactive session lasts 12 hours. |
 | `POST /api/v1/logout`, `POST /api/v1/password` | Revoke this session or submit `current` and `password` to rotate the password and other personal grants |
 | `GET /api/v1/me`, `GET /api/v1/catalog` | Interactive profile, memberships, supported clients, connector operations, credentials required and scopes |
+| `GET /api/v1/consent/{pending}` | Inspect an active MCP request in the private browser session, including any required personal provider. |
+| `POST /api/v1/consent/{pending}` | Interactive project owner submits `project_id` and `allow`. An approval requires `agent_id`. The response contains the registered redirect with state, issuer and a one-use code or denial. |
 | `POST /api/v1/projects` | Installation administrator creates a project with `name` |
 | `GET /api/v1/network` | Installation administrator reads the active origins and Access flags |
 | `POST /api/v1/network/plan` | Administrator validates a proposed layout without writing it or making network requests |

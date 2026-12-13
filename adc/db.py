@@ -36,10 +36,11 @@ def row_factory(cursor, row):
 
 
 class Tx:
-    def __init__(self, db: sqlite3.Connection, lease_seconds: int, mcp_resource: str = ""):
+    def __init__(self, db: sqlite3.Connection, settings: Settings):
         self.db = db
-        self.lease_seconds = lease_seconds
-        self.mcp_resource = mcp_resource
+        self.settings = settings
+        self.lease_seconds = settings.lease_seconds
+        self.mcp_resource = settings.mcp_base + "/mcp"
 
     def sql(self, statement: str, *params):
         return self.db.execute(statement, tuple(map(encode, params)))
@@ -111,7 +112,7 @@ class Store:
             version = db.execute("PRAGMA user_version").fetchone()["user_version"]
             if version > SCHEMA_VERSION:
                 raise ValueError("Database needs newer ADC software")
-            if version and Tx(db, settings.lease_seconds).meta("key_fingerprint") not in (
+            if version and Tx(db, settings).meta("key_fingerprint") not in (
                 None,
                 digest(key),
             ):
@@ -156,7 +157,7 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
-                yield Tx(db, self.settings.lease_seconds, self.settings.mcp_base + "/mcp")
+                yield Tx(db, self.settings)
                 db.commit()
             except BaseException:
                 db.rollback()

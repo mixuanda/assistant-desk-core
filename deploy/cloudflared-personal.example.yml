@@ -1,0 +1,11 @@
+# Dedicated MCP ingress for a locally managed tunnel. Replace the placeholders.
+# For a remotely managed tunnel configure the same ingress list in Cloudflare.
+tunnel: REPLACE_WITH_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_TUNNEL_ID.json
+ingress:
+  - hostname: mcp.example.org
+    path: '^/(mcp|[.]well-known/oauth-protected-resource(/mcp)?|[.]well-known/oauth-authorization-server|oauth/(register|authorize|token))$'
+    service: http://127.0.0.1:8787
+    originRequest:
+      httpHostHeader: mcp.example.org
+  - service: http_status:404

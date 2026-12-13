@@ -20,6 +20,7 @@ import {
   Confirm,
   CopyText,
   Empty,
+  ErrorLine,
   Form,
   fullTime,
   Heading,
@@ -27,6 +28,7 @@ import {
   KeyValues,
   LinkRow,
   list,
+  message,
   nameOf,
   Panel,
   Reveal,
@@ -877,12 +879,16 @@ export function Settings() {
 export function Consent({ pending }: { pending: string }) {
   const { project, overview, manage } = useDesk();
   const path = root + "/consent/" + encodeURIComponent(pending);
+  const [selected, select] = useState("");
+  const [sending, send] = useState(false);
+  const [failure, fail] = useState("");
   const { data, error } = useResource<{
     name: string;
     redirect_uri: string;
     client_id: string;
     resource: string;
     scopes: string[];
+    provider?: string;
   }>(path);
   if (!data) return <Wait error={error} />;
   if (!manage)
@@ -893,25 +899,53 @@ export function Consent({ pending }: { pending: string }) {
       />
     );
   const eligible = overview.agents.filter(
-    (a) => a.enabled && data.scopes.every((s) => a.permissions.includes(s)),
+    (a) =>
+      a.enabled &&
+      data.scopes.every((s) => a.permissions.includes(s)) &&
+      (!data.provider ||
+        (a.provider === data.provider &&
+          a.adapter === "external" &&
+          a.role === "coordinator" &&
+          a.boundary === "personal" &&
+          !a.worker_id &&
+          !a.connection_id)),
   );
+  const target = eligible.find((a) => a.id === selected);
+  const callback = new URL(data.redirect_uri);
+  async function decide(allow: boolean) {
+    if (sending || (allow && !target)) return;
+    send(true);
+    fail("");
+    try {
+      const response = await api<{ redirect: string }>(path, "POST", {
+        agent_id: allow ? target?.id : undefined,
+        project_id: project.id,
+        allow,
+      });
+      window.location.replace(response.redirect);
+    } catch (e) {
+      fail(message(e));
+      send(false);
+    }
+  }
   return (
-    <Form
-      label="Grant access"
-      disabled={!eligible.length}
-      submit={async (f) => {
-        const response = await api<{ redirect: string }>(path, "POST", {
-          agent_id: val(f, "agent"),
-          project_id: project.id,
-          allow: true,
-        });
-        window.location.replace(response.redirect);
-      }}
-    >
+    <div className="stack">
       <p>
-        Only continue if you initiated this request and recognize the client and
-        return URL.
+        Continue only if you started this sign-in. The client supplies its own
+        name. Check the return address and your selected account.
       </p>
+      <div className="notice">
+        <span>
+          Return to <strong>{callback.host}</strong>
+          {data.provider && <> · Personal coordinator · {data.provider}</>}
+          {["localhost", "127.0.0.1", "[::1]"].includes(callback.hostname) && (
+            <>
+              <br />A local process will receive this code. Check the app and
+              port first.
+            </>
+          )}
+        </span>
+      </div>
       <KeyValues
         items={{
           Client: data.name,
@@ -924,7 +958,13 @@ export function Consent({ pending }: { pending: string }) {
       />
       <label>
         Act as
-        <select required name="agent">
+        <select
+          required
+          name="agent"
+          value={target?.id || ""}
+          disabled={sending || !eligible.length}
+          onChange={(e) => select(e.target.value)}
+        >
           <option value="">Choose an independent agent</option>
           {eligible.map((a) => (
             <option key={a.id} value={a.id}>
@@ -933,7 +973,41 @@ export function Consent({ pending }: { pending: string }) {
           ))}
         </select>
       </label>
-      {!eligible.length && <p>No agent grants all requested scopes.</p>}
-    </Form>
+      {!eligible.length && (
+        <p>
+          No eligible identity in this project. Check the provider, role,
+          boundary and permissions.
+        </p>
+      )}
+      {target && (
+        <KeyValues
+          items={{
+            Account: target.account,
+            Identity: target.name + " · " + target.boundary,
+            "Agent ID": target.id,
+          }}
+        />
+      )}
+      {data.scopes.includes("dispatch") && (
+        <small>
+          Dispatch can send work to eligible executors under the current project
+          approval policy.
+        </small>
+      )}
+      <ErrorLine text={failure} />
+      <footer className="actions">
+        <button type="button" disabled={sending} onClick={() => decide(false)}>
+          Deny
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={sending || !target}
+          onClick={() => decide(true)}
+        >
+          Grant access
+        </button>
+      </footer>
+    </div>
   );
 }

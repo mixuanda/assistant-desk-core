@@ -180,6 +180,8 @@ def me(request: Request, user: Actor = Depends(current_user)):
             ),
             "origin": settings.origin,
             "mcp_origin": settings.mcp_base,
+            "personal_clients": settings.personal_clients,
+            "private_mcp": settings.private_mcp,
             "worker_origin": settings.worker_base,
             "local_worker": settings.local_worker,
             "maintenance": tx.meta("maintenance", Maintenance().model_dump()) if user.admin else None,

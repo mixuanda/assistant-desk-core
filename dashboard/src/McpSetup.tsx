@@ -142,13 +142,96 @@ function privatePath(value: string) {
   );
 }
 
+function PersonalSetup({ agent }: { agent?: Agent }) {
+  const { me, project, catalog } = useDesk();
+  const clients = agent ? [agent.provider] : me.personal_clients;
+  const ready =
+    !agent ||
+    (me.personal_clients.includes(agent.provider) &&
+      agent.role === "coordinator" &&
+      agent.boundary === "personal" &&
+      agent.adapter === "external" &&
+      !agent.worker_id &&
+      !agent.connection_id);
+  if (!ready)
+    return (
+      <p>
+        Personal OAuth is limited to matching external coordinators. Use the
+        private route for other clients.
+      </p>
+    );
+  return (
+    <>
+      <h3>Personal MCP · OAuth</h3>
+      <CopyText text={me.mcp_origin + "/mcp"} />
+      {clients.map((provider) => (
+        <div className="stack" key={provider}>
+          <strong>{catalog.agents[provider]?.name || provider}</strong>
+          <p>
+            {provider === "chatgpt"
+              ? "In ChatGPT on the web, add a custom MCP server in Plugins. Select Server URL and OAuth. Choose dynamic client registration (DCR) if prompted."
+              : "In Claude, add a custom connector under Connectors. Choose OAuth and automatic registration (DCR). Enable it for the Cowork session."}
+          </p>
+        </div>
+      ))}
+      <p>
+        Keep this private dashboard reachable from the sign-in browser. Check
+        the callback host, project and account. Select{" "}
+        {agent?.name || "the matching coordinator"}. The client will receive
+        only the scopes you approve. No manual key is needed.
+      </p>
+      <small>
+        Access depends on the plan and administrator settings. A connector may
+        be shared across modes on the same vendor account.
+      </small>
+      {agent && (
+        <>
+          {["read", "dispatch", "inbox"].some(
+            (s) => !agent.permissions.includes(s),
+          ) && (
+            <div className="notice">
+              A client requesting all three coordination scopes cannot use this
+              identity.
+            </div>
+          )}
+          <h3>Check the signed-in identity</h3>
+          <CopyText
+            text={
+              "Use only the ADC MCP connection. Call whoami and compare the result with " +
+              JSON.stringify({
+                project_id: project.id,
+                id: agent.id,
+                provider: agent.provider,
+                role: agent.role,
+                boundary: agent.boundary,
+              }) +
+              ". Report the match and granted scopes. Do not submit a task or call another tool."
+            }
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 export function McpSetup() {
   const { me, project, overview, manage, show, catalog } = useDesk();
   const id =
     new URLSearchParams(location.hash.split("?")[1]).get("agent") || "";
   const agents = overview.agents.filter((a) => a.enabled);
   const agent = agents.find((a) => a.id === id);
-  const [format, choose] = useState("json");
+  const personal = me.personal_clients.length > 0;
+  const hosted =
+    personal && (!agent || me.personal_clients.includes(agent.provider));
+  const bridge = !personal || me.private_mcp;
+  const origin = me.private_mcp ? me.origin : me.mcp_origin;
+  const [format, choose] = useState(
+    hosted || !bridge
+      ? "personal"
+      : ["chatgpt", "cowork"].includes(agent?.provider || "")
+        ? "http"
+        : "json",
+  );
   const [serverName, rename] = useState<string>();
   const name =
     serverName ??
@@ -160,7 +243,7 @@ export function McpSetup() {
     /^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(name) &&
     privatePath(command) &&
     privatePath(key);
-  const local = me.mcp_origin.startsWith("http:");
+  const local = format !== "personal" && origin.startsWith("http:");
   if (id && !agent)
     return (
       <Panel title="Identity unavailable">
@@ -178,21 +261,32 @@ export function McpSetup() {
         title={agent ? "MCP setup · " + agent.name : "MCP client configuration"}
       >
         <div className="padded stack reading">
-          {agent && (
+          {agent && format !== "personal" && (
             <small>
               Use only {agent.name}’s own credential. Switching identities
               resets the local configuration fields.
             </small>
           )}
-          <label>
-            Client format
-            <select value={format} onChange={(e) => choose(e.target.value)}>
-              <option value="json">Local stdio · MCP JSON</option>
-              <option value="codex">Codex CLI · TOML</option>
-              <option value="http">Streamable HTTP · Bearer or OAuth</option>
-            </select>
-          </label>
-          {format !== "http" ? (
+          {bridge && (
+            <label>
+              Client format
+              <select value={format} onChange={(e) => choose(e.target.value)}>
+                {hosted && (
+                  <option value="personal">Personal MCP · OAuth</option>
+                )}
+                <option value="json">Local stdio · MCP JSON</option>
+                <option value="codex">Codex CLI · TOML</option>
+                <option value="http">
+                  {personal
+                    ? "Private HTTP · Bearer"
+                    : "Streamable HTTP · Bearer or OAuth"}
+                </option>
+              </select>
+            </label>
+          )}
+          {format === "personal" ? (
+            <PersonalSetup agent={agent} />
+          ) : format !== "http" ? (
             <>
               <label>
                 Server name
@@ -237,7 +331,7 @@ export function McpSetup() {
                       : "MCP server entry"}
                   </h3>
                   <CopyText
-                    text={snippet(format, name, command, key, me.mcp_origin)}
+                    text={snippet(format, name, command, key, origin)}
                   />
                   <p>
                     {format === "codex"
@@ -254,7 +348,7 @@ export function McpSetup() {
           ) : (
             <>
               <h3>Streamable HTTP endpoint</h3>
-              <CopyText text={me.mcp_origin + "/mcp"} />
+              <CopyText text={origin + "/mcp"} />
               <h3>Connected inbox</h3>
               <p>
                 With the inbox grant and a live HTTP session, subscribe to{" "}
@@ -285,13 +379,18 @@ export function McpSetup() {
                 Keep the token out of URLs. Check the credential’s project and
                 expiry.
               </p>
-              <h3>Public OAuth client</h3>
-              <p>
-                Add the client’s exact redirect URI to{" "}
-                <code>ADC_MCP_REDIRECTS</code> and restart ADC. The client needs
-                dynamic registration, S256 PKCE and resource indicators. Review
-                the project, identity and scopes at sign-in.
-              </p>
+              {!personal && (
+                <>
+                  <h3>Public OAuth client</h3>
+                  <p>
+                    Add the client’s exact redirect URI to{" "}
+                    <code>ADC_MCP_REDIRECTS</code> and restart ADC. The client
+                    needs dynamic registration, S256 PKCE and resource
+                    indicators. Review the project, identity and scopes at
+                    sign-in.
+                  </p>
+                </>
+              )}
             </>
           )}
           {local && (
@@ -301,16 +400,18 @@ export function McpSetup() {
               protected HTTPS origin.
             </div>
           )}
-          <details>
-            <summary>Using Cloudflare Access</summary>
-            <p>
-              For an approved Service Auth route, supply both{" "}
-              <code>CF_ACCESS_CLIENT_ID</code> and{" "}
-              <code>CF_ACCESS_CLIENT_SECRET</code> through the bridge process’s
-              secret store. Keep the ADC bearer separate. A browser login
-              challenge will block a machine client.
-            </p>
-          </details>
+          {!personal && (
+            <details>
+              <summary>Using Cloudflare Access</summary>
+              <p>
+                For an approved Service Auth route, supply both{" "}
+                <code>CF_ACCESS_CLIENT_ID</code> and{" "}
+                <code>CF_ACCESS_CLIENT_SECRET</code> through the bridge
+                process’s secret store. Keep the ADC bearer separate. A browser
+                login challenge will block a machine client.
+              </p>
+            </details>
+          )}
         </div>
       </Panel>
       <Panel title="Verify a client" aside={<See to="agents" label="Agents" />}>
@@ -353,7 +454,7 @@ export function McpSetup() {
                 }}
               />
               <AccessSummary agent={agent} />
-              {manage && (
+              {manage && format !== "personal" && (
                 <button
                   onClick={() =>
                     show(

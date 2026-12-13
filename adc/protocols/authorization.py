@@ -4,7 +4,7 @@ import base64
 import hashlib
 import re
 import secrets
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -13,6 +13,12 @@ from pydantic import BaseModel, Field
 from ..accounts import current_user
 from ..events import emit, revoke_mcp_events
 from ..identity import AGENT_GRANTS, Actor, issue
+from ..mcp_policy import (
+    PERSONAL_SCOPES,
+    eligible,
+    registration_allowed,
+    required_provider,
+)
 from ..models import Identifier, Model, Name
 from ..security import digest, now, require, token, uid
 
@@ -27,7 +33,7 @@ class PublicClient(BaseModel):
 
 class Consent(Model):
     project_id: Identifier
-    agent_id: Identifier
+    agent_id: Identifier | None = None
     allow: bool
 
 
@@ -60,8 +66,8 @@ def metadata(request: Request):
     cfg = request.app.state.store.settings
     return {
         "resource": cfg.mcp_base + "/mcp",
-        "authorization_servers": [cfg.mcp_base] if cfg.oauth_redirects else [],
-        "scopes_supported": sorted(AGENT_GRANTS),
+        "authorization_servers": [cfg.mcp_base] if cfg.mcp_redirects else [],
+        "scopes_supported": sorted(scopes_for(cfg)),
         "bearer_methods_supported": ["header"],
     }
 
@@ -69,41 +75,43 @@ def metadata(request: Request):
 @router.get("/.well-known/oauth-authorization-server")
 def server_metadata(request: Request):
     cfg = request.app.state.store.settings
-    require(cfg.oauth_redirects, "MCP OAuth is not configured", 404)
+    require(cfg.mcp_redirects, "MCP OAuth is not configured", 404)
     origin = cfg.mcp_base
     return {
         "issuer": origin,
+        "authorization_response_iss_parameter_supported": True,
         "authorization_endpoint": origin + "/oauth/authorize",
         "registration_endpoint": origin + "/oauth/register",
         "token_endpoint": origin + "/oauth/token",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "scopes_supported": sorted(AGENT_GRANTS),
+        "scopes_supported": sorted(scopes_for(cfg)),
         "token_endpoint_auth_methods_supported": ["none"],
     }
 
 
-def allowed(cfg, uri):
-    if uri not in cfg.oauth_redirects or len(uri) > 2048:
-        return False
-    try:
-        url = urlsplit(uri)
-        port = url.port
-    except ValueError:
-        return False
-    return (
-        url.hostname
-        and port != 0
-        and not any(c.isspace() or ord(c) < 32 or c == chr(92) for c in uri)
-        and not url.fragment
-        and url.username is None
-        and url.password is None
-        and (
-            url.scheme == "https"
-            or url.scheme == "http"
-            and url.hostname in ("localhost", "127.0.0.1", "::1")
-        )
+def scopes_for(cfg):
+    return PERSONAL_SCOPES if cfg.personal_clients else AGENT_GRANTS
+
+
+def callback(cfg, data, **response):
+    uri = data["redirect_uri"]
+    query = urlencode({"state": data["state"], "iss": cfg.mcp_base, **response})
+    return uri + ("&" if "?" in uri else "?") + query
+
+
+def validate_pending(tx, data):
+    record = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", data["client_id"])
+    require(
+        record
+        and data["redirect_uri"] in record["redirects"]
+        and registration_allowed(tx.settings, record["redirects"])
+        and data["resource"] == tx.mcp_resource
+        and set(data["scopes"]) <= scopes_for(tx.settings)
+        and data.get("provider") == required_provider(tx.settings, data["redirect_uri"]),
+        "MCP configuration changed. Start again.",
+        400,
     )
 
 
@@ -112,11 +120,11 @@ def register(body: PublicClient, request: Request):
     store = request.app.state.store
     require(
         body.token_endpoint_auth_method == "none"
-        and all(allowed(store.settings, u) for u in body.redirect_uris),
+        and registration_allowed(store.settings, body.redirect_uris),
         "This redirect URI is not approved",
         400,
     )
-    request.app.state.limits.check(request.client.host, "registration")
+    request.app.state.oauth_limits.check(request.client.host, "registration")
     with store.tx() as tx:
         client = tx.add(
             "oauth_clients",
@@ -147,55 +155,69 @@ def authorize(
     scope: str = "read inbox",
 ):
     store = request.app.state.store
+    cfg = store.settings
     scopes = sorted(set(scope.split()))
     require(
-        response_type == "code"
-        and len(request.query_params.multi_items()) == len(request.query_params)
+        len(request.query_params.multi_items()) == len(request.query_params)
         and state
-        and len(state) <= 2048
-        and code_challenge_method == "S256"
-        and re.fullmatch("[a-zA-Z0-9_-]{43}", code_challenge)
-        and resource == store.settings.mcp_base + "/mcp"
-        and scopes
-        and set(scopes) <= AGENT_GRANTS,
+        and len(state) <= 2048,
         "Invalid authorization parameters",
         400,
     )
-    request.app.state.limits.check(request.client.host, "oauth-consent")
+    request.app.state.oauth_limits.check(request.client.host, "oauth-consent")
     with store.tx() as tx:
         client = tx.one("SELECT * FROM oauth_clients WHERE id=?", client_id)
         require(
-            client and redirect_uri in client["redirects"] and allowed(store.settings, redirect_uri),
+            client
+            and redirect_uri in client["redirects"]
+            and registration_allowed(cfg, client["redirects"]),
             "Unregistered client or callback",
             400,
         )
-        pending = put_state(
-            tx,
-            "consent",
-            {
-                "client_id": client_id,
-                "name": client["name"],
-                "redirect_uri": redirect_uri,
-                "state": state,
-                "challenge": code_challenge,
-                "scopes": scopes,
-                "resource": resource,
-            },
-        )
-    return RedirectResponse(store.settings.origin + "/?consent=" + pending, 303)
+        data = {
+            "client_id": client_id,
+            "name": client["name"],
+            "redirect_uri": redirect_uri,
+            "state": state,
+            "challenge": code_challenge,
+            "scopes": scopes,
+            "resource": resource,
+            "provider": required_provider(cfg, redirect_uri),
+        }
+        # Only redirect after verifying the exact registered return address.
+        error = None
+        if response_type != "code":
+            error = "unsupported_response_type"
+        elif code_challenge_method != "S256" or not re.fullmatch("[a-zA-Z0-9_-]{43}", code_challenge):
+            error = "invalid_request"
+        elif resource != tx.mcp_resource:
+            error = "invalid_target"
+        elif not scopes or not set(scopes) <= scopes_for(cfg):
+            error = "invalid_scope"
+        if error:
+            return RedirectResponse(callback(cfg, data, error=error), 303)
+        pending = put_state(tx, "consent", data)
+    return RedirectResponse(cfg.origin + "/?consent=" + pending, 303)
 
 
 @router.get("/api/v1/consent/{pending}")
 def consent_info(pending: str, request: Request, actor: Actor = Depends(current_user)):
+    require(actor.interactive, "Sign in to review the request", 403)
     with request.app.state.store.tx(write=False) as tx:
         data = read_state(tx, "consent", pending)
-        return {key: data[key] for key in ("name", "client_id", "redirect_uri", "scopes", "resource")}
+        validate_pending(tx, data)
+        return {
+            key: data.get(key)
+            for key in ("name", "client_id", "redirect_uri", "scopes", "resource", "provider")
+        }
 
 
 @router.post("/api/v1/consent/{pending}")
 def consent(pending: str, body: Consent, request: Request, actor: Actor = Depends(current_user)):
+    require(actor.interactive, "Sign in to review the request", 403)
     with request.app.state.store.tx() as tx:
         data = read_state(tx, "consent", pending, True)
+        validate_pending(tx, data)
         require(
             tx.one(
                 "SELECT 1 FROM members WHERE project_id=? AND user_id=? AND role='owner'",
@@ -205,29 +227,27 @@ def consent(pending: str, body: Consent, request: Request, actor: Actor = Depend
             "Project owner required",
             403,
         )
-        result = {"state": data["state"]}
-        if body.allow:
-            agent = tx.get("agents", body.project_id, body.agent_id)
-            require(
-                agent["enabled"] and set(data["scopes"]) <= set(agent["permissions"]),
-                "The selected agent lacks the requested permissions",
-                403,
-            )
-            data.update(project=body.project_id, subject=body.agent_id, family=uid("family"))
-            result["code"] = put_state(tx, "code", data, 90)
-            emit(
-                tx,
-                body.project_id,
-                actor.id,
-                "mcp.authorized",
-                client_id=data["client_id"],
-                agent_id=body.agent_id,
-                scopes=data["scopes"],
-            )
-        else:
-            result["error"] = "access_denied"
-        uri = data["redirect_uri"]
-        return {"redirect": uri + ("&" if "?" in uri else "?") + urlencode(result)}
+        if not body.allow:
+            return {"redirect": callback(tx.settings, data, error="access_denied")}
+        require(body.agent_id, "Choose an agent", 422)
+        agent = tx.get("agents", body.project_id, body.agent_id)
+        require(
+            eligible(agent, data["scopes"], data.get("provider")),
+            "The selected agent is not eligible for this callback and these permissions",
+            403,
+        )
+        data.update(project=body.project_id, subject=body.agent_id, family=uid("family"))
+        code = put_state(tx, "code", data, 90)
+        emit(
+            tx,
+            body.project_id,
+            actor.id,
+            "mcp.authorized",
+            client_id=data["client_id"],
+            agent_id=body.agent_id,
+            scopes=data["scopes"],
+        )
+        return {"redirect": callback(tx.settings, data, code=code)}
 
 
 def exchange(store, params):
@@ -237,12 +257,13 @@ def exchange(store, params):
     with store.tx() as tx:
         if params.get("grant_type") == "authorization_code":
             data = read_state(tx, "code", params.get("code", ""), True)
+            validate_pending(tx, data)
+            provider = data.get("provider")
             verifier = params.get("code_verifier", "")
             require(
                 data["client_id"] == client
                 and data["resource"] == resource
                 and data["redirect_uri"] == params.get("redirect_uri")
-                and allowed(store.settings, data["redirect_uri"])
                 and re.fullmatch("[a-zA-Z0-9._~-]{43,128}", verifier)
                 and secrets.compare_digest(data["challenge"], pkce(verifier)),
                 "invalid_grant",
@@ -267,10 +288,11 @@ def exchange(store, params):
                 entry
                 and entry["resource"] == resource
                 and registered
-                and all(allowed(store.settings, uri) for uri in registered["redirects"]),
+                and registration_allowed(store.settings, registered["redirects"]),
                 "invalid_grant",
                 400,
             )
+            provider = required_provider(store.settings, registered["redirects"][0])
             pid, subject, scopes, family = (
                 entry["project_id"],
                 entry["subject"],
@@ -289,7 +311,7 @@ def exchange(store, params):
         else:
             raise HTTPException(400, "unsupported_grant_type")
         agent = tx.get("agents", pid, subject)
-        require(agent["enabled"] and set(scopes) <= set(agent["permissions"]), "invalid_grant", 400)
+        require(eligible(agent, scopes, provider), "invalid_grant", 400)
         access = issue(tx, "mcp", subject, pid, scopes, "MCP access", 3600, family)
         refresh = issue(tx, "refresh", subject, pid, scopes, "MCP refresh", 30 * 86400, family)
         tx.sql(

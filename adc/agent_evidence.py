@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from .db import Tx
+from .mcp_policy import grant_allowed
 from .security import now
 
 
@@ -17,8 +18,9 @@ def client_access(tx: Tx, project: str, agents: list, lease: int):
     refresh = set()
     latest = {}
     for row in tx.sql(
-        """SELECT c.subject,c.kind,c.scopes,c.last_used FROM credentials c
+        """SELECT c.subject,c.kind,c.scopes,c.last_used,o.redirects FROM credentials c
         JOIN agents a ON a.id=c.subject AND a.project_id=c.project_id
+        LEFT JOIN oauth_clients o ON o.id=c.client_id
         WHERE a.project_id=? AND a.adapter='external' AND a.enabled=1
         AND c.revoked_at IS NULL AND c.expires_at>?
         AND (c.kind='agent' OR (c.kind IN ('mcp','refresh') AND c.resource=?))""",
@@ -27,6 +29,10 @@ def client_access(tx: Tx, project: str, agents: list, lease: int):
         tx.mcp_resource,
     ):
         subject = row["subject"]
+        if row["kind"] != "agent" and not grant_allowed(
+            tx.settings, row["redirects"] or [], clients[subject], row["scopes"]
+        ):
+            continue
         scopes = set(row["scopes"]).intersection(clients[subject]["permissions"])
         if not scopes:
             continue

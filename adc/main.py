@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None):
     app.state.mcp_streams = mcp.Streams()
     app.state.mcp_pending = mcp_events.Pending()
     app.state.limits = accounts.LoginLimits()
+    app.state.oauth_limits = accounts.LoginLimits()
 
     @app.middleware("http")
     async def guard(request: Request, call_next):

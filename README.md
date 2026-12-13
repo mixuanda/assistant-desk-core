@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.4.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.4.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.5.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.5.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -28,7 +28,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 
 The text analyst is an offline reference executor. To use your own Codex CLI, Claude Code or Antigravity profile, pair a [dedicated signed-in worker](docs/workers.md#cli-clients). For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
-To delegate from an existing client, choose **Agents → Add coordinator**. Register [Dot, Duet, Work or Gemini](docs/agents.md#add-a-coordinator) separately from the executors. Confirm each client's actual access, send a targeted probe and trace a delegated task through the executor's result and the coordinator's acknowledgment.
+To delegate from an existing client, choose **Agents → Add coordinator**. Register [Dot, Duet, Work or Gemini](docs/agents.md#add-a-coordinator) separately from the executors. To use [ChatGPT chat or Claude Cowork](docs/personal-mcp.md), keep the dashboard private and publish the dedicated MCP and OAuth paths. Confirm each client's actual access, send a targeted probe and trace a delegated task through the executor's result and the coordinator's acknowledgment.
 
 Connect [Google Workspace](docs/integrations/google.md) under **Connections → Workspace**. Authorize Gmail, Drive, Calendar, Docs and Sheets operations per account. Keep personal AI sign-in and organization access separate. Use a standard Google web client for owner actions and a dedicated AI client for approved agent tools. Check a test tenant before enabling any workflow. [Microsoft Graph](docs/integrations/microsoft.md) support is experimental.
 
@@ -51,7 +51,7 @@ Open **Settings → Maintenance**, choose **Back up now**, then **Verify restore
 | Goal | Guides |
 | --- | --- |
 | Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Tailscale and public endpoints](docs/networking.md) · [Workers and CLI adapters](docs/workers.md) |
-| Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
+| Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [Personal MCP](docs/personal-mcp.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
 | Grant tool access | [Delegate exact operations to agents](docs/tools.md) |
 | Connect work tools | [Verify original replies](docs/reply-verification.md) · [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |
 | Build extensions | [Architecture](docs/architecture.md) · [REST reference](docs/api.md) · [Events and bidirectional delivery](docs/events.md) · [Adapter developer guide](docs/adapters.md) |
