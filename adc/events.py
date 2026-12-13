@@ -99,6 +99,11 @@ def request_payload(body):
                 data.pop(name, None)
     if isinstance(body, Workflow):
         data["stages"] = [request_payload(stage) for stage in body.stages]
+    if isinstance(body, Decision):
+        if not body.distinct_from:
+            data.pop("distinct_from", None)
+        if not body.existing_issue:
+            data.pop("existing_issue", None)
     if isinstance(body, Decision) and not body.revision:
         data.pop("revision", None)
     if isinstance(body, Progress) and not body.artifact:

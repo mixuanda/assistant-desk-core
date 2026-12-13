@@ -13,14 +13,14 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from .. import __version__, queries, tool_access
+from .. import __version__, drafts, queries, tool_access
 from ..adapters.base import AdapterError
 from ..config import LOOPBACK, valid_origin
 from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..identity import grant
 from ..mcp_policy import PERSONAL_SCOPES
-from ..models import Action, Decision, Identifier, Model, Progress, Task, Workflow
+from ..models import Action, Decision, Identifier, IssueDraft, IssueRef, Model, Progress, Task, Workflow
 from ..orchestrator import cancel, create_task, decide, detail, workflow
 from ..security import json_text, require
 from ..workers.node import access_headers
@@ -157,9 +157,20 @@ TOOLS = {
     "get_operation": Tool(
         "Read your own operation status and authorized, untrusted result.", OperationRef, "tools"
     ),
+    "propose_linear_issue": Tool(
+        "After a successful issue.search for this title, present a draft to the designated coordinator. No issue is created.",
+        IssueDraft,
+        "tools",
+        False,
+    ),
+    "get_linear_draft": Tool(
+        "Inspect your proposal. Submit only the approved draft_id and revision via request_operation issue.create.",
+        IssueRef,
+        "tools",
+    ),
     "pending_approvals": Tool("Read review gates available to this identity.", Reviews, "approve"),
     "decide_approval": Tool(
-        "Decide an eligible review with a reason. Include the exact revision for delivery and signoff after checking the submission.",
+        "Decide an eligible review with a reason. Check the exact revision for delivery, signoff and issue_draft. For a new issue acknowledge candidate IDs in distinct_from, or reject with existing_issue.",
         Review,
         "approve",
         False,
@@ -171,7 +182,13 @@ def available(tx, actor):
     grants = set(actor.grants)
     if "execute" in grants and tx.get("agents", actor.project, actor.id)["adapter"] != "external":
         grants.remove("execute")
-    return {name: t for name, t in TOOLS.items() if not t.permission or t.permission in grants}
+    tools = {name: t for name, t in TOOLS.items() if not t.permission or t.permission in grants}
+    if "tools" in grants and not any(
+        "issue.create" in g["operations"] for g in tool_access.grants(tx, actor)
+    ):
+        tools.pop("propose_linear_issue", None)
+        tools.pop("get_linear_draft", None)
+    return tools
 
 
 def invoke(tx, actor, name, body, lease):
@@ -236,6 +253,10 @@ def invoke(tx, actor, name, body, lease):
         return tool_access.request_operation(tx, actor, **body.model_dump())
     if name == "get_operation":
         return tool_access.result(tx, actor, body.action_id)
+    if name == "propose_linear_issue":
+        return drafts.propose(tx, actor, body)
+    if name == "get_linear_draft":
+        return drafts.view(tx, actor, body.draft_id)
     if name == "pending_approvals":
         return queries.approvals(tx, actor, before=body.before, limit=body.limit)
     if name == "decide_approval":

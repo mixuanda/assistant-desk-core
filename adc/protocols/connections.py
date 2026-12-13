@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .. import intake, replies, tool_access
+from .. import drafts, intake, replies, tool_access
 from .. import integrations as service
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
@@ -20,6 +20,7 @@ from ..models import (
     InboxDecision,
     InboxReply,
     InboxReview,
+    IssueDraft,
     Reconciliation,
     Route,
     Routing,
@@ -235,6 +236,18 @@ def assign_tools(
 ):
     with request.app.state.store.tx() as tx:
         return tool_access.set_grant(tx, actor, agent_id, connection_id, body.operations)
+
+
+@router.post(P + "/linear/drafts", status_code=201)
+def propose_issue(body: IssueDraft, request: Request, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return drafts.propose(tx, actor, body)
+
+
+@router.get(P + "/linear/drafts/{key}")
+def issue_draft(key: str, request: Request, actor: Actor = Depends(member)):
+    with request.app.state.store.tx(write=False) as tx:
+        return drafts.view(tx, actor, key)
 
 
 @router.get(P + "/tools")

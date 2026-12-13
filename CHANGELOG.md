@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 · 2026-12-13
+
+- Original coordinators can continue a completed, exclusively delegated session with the same executor, model and safeguards. MCP executor listings include the project ID.
+- Added [delivery reviews](docs/delivery-reviews.md), recorded revisions, independent service checks, coordinator sign-off and local rework. Dependencies and final replies wait for acceptance. New direct tasks using `approval=review` now require an independent check after completion.
+- Signed messages have local handling decisions and corrections. Linear comments retain the original issue and thread. A first progress activity can be prepared for a new session under separate owner approval.
+- [Linear proposals](docs/integrations/linear.md#review-a-proposed-issue) bind the original app, search, parent and coordinator decision. Only the originating agent may submit an approved version. The owner separately approves each provider write.
+- Migrations 7–9 retain old tasks and grants. Review [upgrade guidance](docs/migration.md) and repeat client checks before relying on a new route. The 0.5.1 personal-client results remain scoped to the previously tested flow. New provider operations and activity timing need live qualification.
+
 ## 0.5.1 · 2026-12-13
 
 - The tab bar keeps its selected tab in view when the dashboard changes width. This covers the MCP client setup and network settings on small displays. The authorization policy, routing, storage and runtime requirements stay unchanged.

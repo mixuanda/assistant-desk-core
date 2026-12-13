@@ -4,6 +4,7 @@ Tool clients never receive provider credentials. Owner consent to a particular
 operation is distinct from permission to request it.
 """
 
+from . import drafts
 from .adapters import ADAPTERS, allows_operation_source
 from .events import emit, record_once
 from .security import now, require, uid
@@ -21,6 +22,7 @@ def revoke_grants(tx, actor, *, agent_id=None, connection_id=None):
         connection_id,
     ):
         tx.edit("tool_grants", grant["id"], revoked_at=now())
+        drafts.withdraw(tx, grant["id"])
         tx.sql(
             "UPDATE approvals SET status='withdrawn',decided_at=? WHERE status='pending' AND action_id IN "
             "(SELECT id FROM actions WHERE grant_id=?)",
@@ -62,6 +64,15 @@ def set_grant(tx, actor, agent_id, connection_id, operations):
             403,
         )
         require(conn["status"] == "connected", "Verify the connector first")
+        if "issue.create" in requested:
+            require(
+                conn["provider"] == "linear"
+                and conn["config"].get("author_agent") == agent_id
+                and "issue.search" in requested,
+                "Grant creation and search to the original Linear author only",
+                403,
+            )
+            drafts.check_setup(tx, actor.project, conn["config"], conn["boundary"])
         require(
             set(requested) <= set(conn["config"].get("operations", [])),
             "Operation not permitted by this connection",
@@ -124,6 +135,12 @@ def grants(tx, actor, agent_id=None):
         ):
             continue
         specs = ADAPTERS[conn["provider"]].describe()["operations"]
+        if "issue.create" in specs:
+            specs["issue.create"] = {
+                **specs["issue.create"],
+                "required": ["draft_id", "revision"],
+                "optional": [],
+            }
         entries.append(
             {
                 "connection_id": conn["id"],
@@ -168,9 +185,12 @@ def request_operation(tx, actor, connection_id, operation, params, request_id):
     grant, conn, agent = resolve(tx, actor, connection_id, operation)
 
     def enqueue():
-        item = queue_action(
-            tx, actor, conn, operation, params, grant_id=grant["id"], agent_name=agent["name"]
-        )
+        if operation == "issue.create":
+            item = drafts.submit(tx, actor, grant, conn, agent, params)
+        else:
+            item = queue_action(
+                tx, actor, conn, operation, params, grant_id=grant["id"], agent_name=agent["name"]
+            )
         return {"id": item["id"], "status": item["status"], "operation": item["operation"]}
 
     return record_once(tx, actor, request_id, "tool." + grant["id"], [operation, params], enqueue)

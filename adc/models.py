@@ -161,7 +161,24 @@ class Workflow(Model):
     stages: list[Task] = Field(min_length=2, max_length=20)
 
 
+class IssueDraft(Model):
+    request_id: Identifier
+    connection_id: Identifier
+    search_id: Identifier
+    parent_read_id: Identifier | None = None
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
+    criteria: Note
+    source_task: Identifier | None = None
+
+
+class IssueRef(Model):
+    draft_id: Identifier
+
+
 class Decision(Model):
+    distinct_from: list[Identifier] = Field(default=[], max_length=50)
+    existing_issue: Identifier | None = None
     revision: Identifier | None = None
     approve: bool
     note: Note

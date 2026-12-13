@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.5.1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.6.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -73,7 +73,7 @@ Each row uses an official interface and is experimental until a live account com
 
 | Adapter | Implemented surface | Verification still required |
 | --- | --- | --- |
-| [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | All 10 operations, app OAuth, signed routing, continuation, stop and reply checks passed offline. Live Agent Session timing, identity, original issue, independent author, response and continuation |
+| [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | All 12 operations, app OAuth, signed routing, comments, continuation, stop, issue drafts and reply checks passed offline. Live Agent Session timing, identity, original issue, independent author, response and continuation |
 | [Slack](integrations/slack.md) | Bot token or OAuth, channel and thread operations, mentions, review buttons, replies and deduplication | All five operations, original timestamp, button identity and reply checks passed offline. Verify workspace installation, actual bot author, thread permissions and interactive callback. |
 | [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities and distinct OAuth clients for owners and agents | Browser setup and 27 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
 | [GitHub](integrations/github.md) | Pinned GitHub App installation, one repository, issue, pull, checks, workflow runs, comments and events | All six operations, App JWT, signed event, original issue, bot and readback checked offline. Verify installation scope, webhook, delivery evidence, bot author and repository policy. |

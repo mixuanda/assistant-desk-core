@@ -195,13 +195,42 @@ export function ConnectionForm({
           .filter((k) => k !== "file_access" && k !== "oauth_use")
           .filter(
             (k) =>
+              !["author_agent", "issue_reviewer"].includes(k) ||
+              ops.includes("issue.create"),
+          )
+          .filter(
+            (k) =>
               !(k === "domain" || k === "tenant") ||
               boundary === "organization",
           )
           .map((k) => (
             <label key={k}>
               {titleCase(k)}
-              {k === "reviewer_user" ? (
+              {["author_agent", "issue_reviewer"].includes(k) ? (
+                <select name={k} required key={k + boundary}>
+                  <option value="">
+                    {k === "author_agent"
+                      ? "Select original app identity"
+                      : "Select a different coordinator"}
+                  </option>
+                  {overview.agents
+                    .filter(
+                      (a) =>
+                        a.enabled &&
+                        a.boundary === boundary &&
+                        (k === "author_agent"
+                          ? a.permissions.includes("tools")
+                          : a.role === "coordinator" &&
+                            a.permissions.includes("read") &&
+                            a.permissions.includes("approve")),
+                    )
+                    .map((a) => (
+                      <option value={a.id} key={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </select>
+              ) : k === "reviewer_user" ? (
                 <select name={k}>
                   <option value="">Optional ADC reviewer</option>
                   {members
@@ -215,7 +244,13 @@ export function ConnectionForm({
               ) : (
                 <input
                   name={k}
-                  required={["domain", "tenant", "repository"].includes(k)}
+                  required={
+                    ["domain", "tenant", "repository"].includes(k) ||
+                    (k === "team" &&
+                      ops.some(
+                        (o) => o === "issue.create" || o === "issue.search",
+                      ))
+                  }
                   placeholder={
                     k === "repository"
                       ? "owner/repository"
@@ -251,6 +286,14 @@ export function ConnectionForm({
         !!Object.keys(spec.operations).length && (
           <fieldset>
             <legend>Permitted operations</legend>
+            {ops.includes("issue.create") && (
+              <p className="notice">
+                Use a dedicated Linear app for the selected author. Select
+                issue.search and grant both operations to that agent. The
+                coordinator reviews the matching issues and draft. The owner
+                approves each write.
+              </p>
+            )}
             <div className="checks scroll">
               {Object.entries(spec.operations).map(([k, v]) => (
                 <label key={k} title={v.description}>
@@ -381,6 +424,15 @@ function Connect({ initial }: { initial: Connection }) {
           "Last check": fullTime(c.tested_at),
           "Credential expiry": fullTime(c.expires_at),
           "Outbound operations": c.config.operations?.join(", ") || "None",
+          ...(c.config.author_agent
+            ? {
+                "Issue author": nameOf(overview.agents, c.config.author_agent),
+                "Issue coordinator": nameOf(
+                  overview.agents,
+                  c.config.issue_reviewer,
+                ),
+              }
+            : {}),
           "Inbound events": spec.inbound
             ? "Signed callback · verify with a real event"
             : "No native wake-up configured",
@@ -552,14 +604,17 @@ function OperationForm({
   defaults?: Record<string, string>;
 }) {
   const { p, refresh, catalog, show } = useDesk();
-  const [op, setOp] = useState(initial || c.config.operations![0]),
+  const [op, setOp] = useState(
+      initial || c.config.operations!.find((k) => k !== "issue.create")!,
+    ),
     [key] = useState(requestId);
   const spec = catalog.connections[c.provider].operations[op];
   const choices = c.config.operations?.filter(
     (k) =>
-      !initial ||
-      c.provider !== "google" ||
-      k.split(".")[0] === initial.split(".")[0],
+      k !== "issue.create" &&
+      (!initial ||
+        c.provider !== "google" ||
+        k.split(".")[0] === initial.split(".")[0]),
   );
   return (
     <Form

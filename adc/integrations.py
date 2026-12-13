@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 from cryptography.exceptions import InvalidTag
 
+from . import drafts
 from .adapters import ADAPTERS, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
 from .events import emit
@@ -126,6 +127,8 @@ def setup_connection(store, tx, actor, body):
     }
     client = adapter(store, record)
     client.validate()
+    if body.provider == "linear":
+        drafts.check_setup(tx, actor.project, record["config"], record["boundary"])
     if body.provider == "google":
         record["config"].setdefault("oauth_use", "interactive")
         reserve_google_client(store, tx, client)
@@ -241,6 +244,7 @@ async def verify(store, client, actor):
             current["status"] != "revoked" and current["encrypted"] == record["encrypted"],
             "Connection changed. Retry the operation.",
         )
+        drafts.check_binding(tx, record, ident)
         # GitHub installation tokens are ephemeral and are never saved.
         if record["auth"] == "installation":
             client.secrets.pop("access_token", None)
@@ -380,7 +384,9 @@ def revoke(store, tx, actor, key):
     emit(tx, actor.project, actor.id, "connection.revoked", connection_id=key)
 
 
-def queue_action(tx, actor, connection, op, params, task=None, *, grant_id=None, agent_name=None):
+def queue_action(
+    tx, actor, connection, op, params, task=None, *, grant_id=None, agent_name=None, draft_id=None
+):
     require(connection["status"] == "connected", "Connection must be tested first")
     require(
         allows_operation_source(connection, delegated=bool(grant_id)),
@@ -388,6 +394,16 @@ def queue_action(tx, actor, connection, op, params, task=None, *, grant_id=None,
         403,
     )
     provider = ADAPTERS[connection["provider"]](connection, {})
+    if op == "issue.create":
+        require(
+            connection["provider"] == "linear"
+            and draft_id
+            and grant_id
+            and actor.kind == "agent"
+            and draft_id == params.get("draft_id"),
+            "Only the original app can submit a reviewed issue",
+            403,
+        )
     spec = provider.check_operation(op, params)
     if op == "review.notify":
         gate = tx.get("approvals", actor.project, params["approval_id"])
@@ -505,6 +521,23 @@ async def execute_one(store):
         read_only = read_action(tx, action)
         conn = tx.get("connections", action["project_id"], action["connection_id"])
         allowed = allows_operation_source(conn, delegated=bool(action["grant_id"]))
+        if action["operation"] == "issue.create" and not drafts.may_send(tx, action):
+            tx.edit(
+                "actions",
+                action["id"],
+                status="cancelled",
+                updated_at=now(),
+                error="Issue authorization changed. Nothing sent.",
+            )
+            emit(
+                tx,
+                action["project_id"],
+                "system",
+                "action.cancelled",
+                action_id=action["id"],
+                recipients=[action["requester"]],
+            )
+            return True
         tx.edit("actions", action["id"], status="sending", updated_at=now())
     pid = action["project_id"]
     result, error, client = None, None, None

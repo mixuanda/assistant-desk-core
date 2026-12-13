@@ -1,6 +1,6 @@
 """Read models for the dashboard, agents and monitoring clients."""
 
-from . import reviews
+from . import drafts, reviews
 from .events import feed
 from .orchestrator import read_task
 from .registry import list_agents, list_workers
@@ -59,18 +59,17 @@ def approvals(tx, actor, pending_only=True, before=0, limit=200, decided_only=Fa
         params.append(before)
     if actor.kind == "agent":
         boundary = tx.get("agents", actor.project, actor.id)["boundary"]
-        where.extend(
-            [
-                "((ap.kind='review' AND ap.requested_by<>? AND t.agent_id<>?) OR ap.kind IN ('delivery','signoff'))",
-                "g.boundary=?",
-            ]
+        where.append(
+            "((((ap.kind='review' AND ap.requested_by<>? AND t.agent_id<>?) OR ap.kind IN ('delivery','signoff')) "
+            "AND g.boundary=?) OR (ap.kind='issue_draft' AND d.lead_id=?))"
         )
-        params.extend([actor.id, actor.id, boundary])
+        params.extend([actor.id, actor.id, boundary, actor.id])
     fields = "a.params" if "manage" in actor.grants else "NULL AS params"
     query = (
         f"SELECT ap.rowid AS cursor,ap.*,t.title,a.operation,{fields},a.connection_id FROM approvals ap "
         "LEFT JOIN tasks t ON t.id=ap.task_id LEFT JOIN agents g ON g.id=t.agent_id "
-        "LEFT JOIN actions a ON a.id=ap.action_id WHERE " + " AND ".join(where)
+        "LEFT JOIN issue_drafts d ON d.approval_id=ap.id LEFT JOIN actions a ON a.id=ap.action_id WHERE "
+        + " AND ".join(where)
     )
     # Scan past ineligible gates before applying the caller's page size.
     page = []
@@ -85,7 +84,11 @@ def approvals(tx, actor, pending_only=True, before=0, limit=200, decided_only=Fa
             size,
         )
         for gate in gates:
-            item = reviews.present(tx, actor, gate)
+            item = (
+                drafts.present(tx, actor, gate)
+                if gate["kind"] == "issue_draft"
+                else reviews.present(tx, actor, gate)
+            )
             if item:
                 page.append(item)
                 if len(page) == limit:

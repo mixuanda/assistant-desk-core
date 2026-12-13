@@ -214,7 +214,9 @@ export function Approvals() {
                             ? "Delivery review"
                             : r.kind === "signoff"
                               ? "Coordinator sign-off"
-                              : "Pre-run review"}{" "}
+                              : r.kind === "issue_draft"
+                                ? "Linear issue proposal"
+                                : "Pre-run review"}{" "}
                         · {age(r.created_at)}
                       </small>
                     </div>
@@ -230,10 +232,16 @@ export function Approvals() {
                 )}
                 {r.can_decide === false && r.status === "pending" && (
                   <p className="notice">
-                    {r.kind === "signoff"
+                    {r.kind === "signoff" || r.kind === "issue_draft"
                       ? "The designated coordinator must sign off."
                       : "Waiting for an eligible independent reviewer."}
                   </p>
+                )}
+                {r.kind === "issue_draft" && r.submission && (
+                  <details>
+                    <summary>Inspect proposed issue and search results</summary>
+                    <Json value={r.submission} />
+                  </details>
                 )}
                 {r.params && (
                   <details>

@@ -561,7 +561,9 @@ def linear(client, monkeypatch):
             "auth": "oauth",
             "secrets": {"client_id": "client-a", "client_secret": token(), "signing_secret": secret},
             "config": {
-                "operations": list(Linear.operations),
+                "operations": [
+                    name for name in Linear.operations if name not in {"issue.create", "issue.search"}
+                ],
                 "team": "team-a",
                 "route_agent": agent,
                 "writeback": True,

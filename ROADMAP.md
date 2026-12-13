@@ -22,6 +22,10 @@ Register coordinating clients separately from workers. Check the permissions of 
 
 Connect [hosted coordinators](docs/personal-mcp.md) through a single MCP hostname. Authorize each matching personal identity in the private dashboard. Preserve private local clients and keep the worker protocol, office callbacks and operator routes off the public hostname. Verify the web and Cowork account paths separately before relying on them.
 
+## 0.6.0 · Reviewed handoffs
+
+Keep the original session when adding work, classify signed input, review [the delivered version](docs/delivery-reviews.md) and authorize [Linear proposals](docs/integrations/linear.md) with the original app. Check provider coverage and response time on each deployed route.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

@@ -14,6 +14,8 @@ Use a dedicated Linear OAuth application with **app actor** authorization. This 
 | --- | --- | --- |
 | `project.read` | None | `project` |
 | `issue.read` | None | `issue` |
+| `issue.search` | None | `term`, with a fixed team on the connection |
+| `issue.create` | `issues:create` | Approved `draft_id` and `revision` through the originating agent only |
 | `session.read` | None | `session` |
 | `issue.comment` | `comments:create` | `issue`, `text`, optional `parent` |
 | `issue.delegate` | `write` | `issue`, `delegate` |
@@ -22,6 +24,18 @@ Use a dedicated Linear OAuth application with **app actor** authorization. This 
 | `session.progress`, `session.response`, `session.error` | `write` | `session`, `text` |
 
 Use canonical object IDs for mutations. Each write is reviewed separately. The adapter uses fixed GraphQL operations. It does not accept raw GraphQL from agents.
+
+## Review a proposed issue
+
+Use a dedicated app actor for each originating agent. A human administrator must verify the mapping against the actual upstream app installation. This flow covers an ADC agent writing as its own Linear app. It does not post on behalf of a human or provide an impersonation field.
+
+1. Register the originating ADC identity with `tools` and an independent coordinator with `read` and `approve`. Use the same account boundary. Only private, appropriately scoped clients can participate. Hosted personal profiles have no approval or connector scope.
+2. On a **new** Linear connection select a team, the author, the reviewing coordinator, `issue.search` and `issue.create`. Include `issue.read` for parent checks. Verify the connected app identity. In **Agents**, grant those operations to the original author. Existing connections do not acquire new rights on upgrade.
+3. As that author, call `request_operation` for `issue.search` with the proposed title as `term`. Check the owner-approved result with `get_operation`. If there is a parent, use an approved `issue.read` on the same grant. Verify the parent and team. Narrow an ambiguous proposal before proceeding. A truncated search cannot support a draft.
+4. Call `propose_linear_issue` with `request_id`, `connection_id`, `search_id` (the action ID), `title`, `description`, `criteria` and optional `parent_read_id` and `source_task`. An optional source task must come from this requester. One search supports one immutable proposal. Submitting the same request ID returns the original receipt.
+5. As the designated coordinator inspect `pending_approvals` for the `issue_draft`, including the author, goal, candidate issues, parent and criteria. For the exact revision, use `decide_approval` with a request ID and a reason in `note`. If a candidate is the existing issue, reject creation with its ID in `existing_issue`. If uncertain, reject and explain. To approve a genuinely different issue, acknowledge all candidate IDs in `distinct_from`. A matching title cannot decide this step.
+6. As the original author check `get_linear_draft` and submit `request_operation` with operation `issue.create` and only the approved `draft_id` and `revision` in `params`. The owner checks the exact write separately. Raw creation from the general operations form is unavailable.
+7. ADC rechecks the app identity, current search and parent at execution. If the upstream state changes, review a new proposal. A confirmed write must return the proposed issue ID, title, team, parent, URL, issue identifier and original app creator. Inspect the original issue independently. On uncertainty, reconcile by ID before any new submission.
 
 ## Verify in the original issue
 

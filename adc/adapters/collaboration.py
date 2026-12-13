@@ -265,13 +265,20 @@ class Linear(Adapter):
     api_base = "https://api.linear.app/graphql"
     base_scopes = ("read", "app:mentionable", "app:assignable")
     requirements = {"oauth": ("client_id", "client_secret", "signing_secret")}
-    config_fields = ("team",)
+    config_fields = ("team", "author_agent", "issue_reviewer")
     inbound = True
     note = (
         "OAuth actor=app. Use the native session from a mention or delegation. Optional team ID filter."
     )
     operations = {
         "issue.read": read("Read an issue by ID", "issue"),
+        "issue.search": read("Look for related issues in the selected team", "term"),
+        "issue.create": write(
+            "Submit a reviewed proposal through its originating app",
+            "title description team issue_id search_digest draft_id revision",
+            "parent parent_digest",
+            "issues:create",
+        ),
         "project.read": read("Read a project", "project"),
         "session.read": read("Inspect an Agent Session", "session"),
         "issue.comment": write("Reply on an issue", "issue text", "parent", "comments:create"),
@@ -318,9 +325,67 @@ class Linear(Adapter):
             and (not team or (issue.get("team") or {}).get("id") == team)
         )
 
+    async def find_issues(self, term):
+        self.check_operation("issue.search", {"term": term})
+        team = self.config.get("team")
+        if not team or len(term) > 1024:
+            raise AdapterError("Choose a team and use a search term up to 1024 characters")
+        matches = await self.gql(
+            "query($term:String!,$team:String!){searchIssues(term:$term,teamId:$team,first:50,includeArchived:true){"
+            "nodes{id identifier title url team{id} updatedAt} pageInfo{hasNextPage}}}",
+            {"term": term, "team": team},
+        )
+        if any(not self.same_issue(issue, issue.get("id")) for issue in matches["nodes"]):
+            raise AdapterError("Search returned an issue outside the chosen team")
+        return {
+            "candidates": sorted(matches["nodes"], key=lambda issue: issue["id"]),
+            "more": matches["pageInfo"]["hasNextPage"],
+        }
+
+    async def create_issue(self, p):
+        if not self.config.get("team") or self.config["team"] != p["team"]:
+            raise AdapterError("Draft belongs to a different team")
+        if await self.probe() != self.record["identity"]:
+            raise AdapterError("Linear app identity changed. Nothing submitted.", auth=True)
+        current = await self.find_issues(p["title"])
+        if current["more"] or digest(json_text(current)) != p["search_digest"]:
+            raise AdapterError("Search results changed. Review a fresh proposal before submitting.")
+        fields = {
+            "id": p["issue_id"],
+            "teamId": p["team"],
+            "title": p["title"],
+            "description": p["description"],
+        }
+        if p.get("parent"):
+            parent = await self.perform("issue.read", {"issue": p["parent"]})
+            if digest(json_text(parent)) != p.get("parent_digest"):
+                raise AdapterError("Parent changed. Check the hierarchy before submitting.")
+            fields["parentId"] = parent["id"]
+        result = await self.gql(
+            "mutation($input:IssueCreateInput!){issueCreate(input:$input){success "
+            "issue{id identifier title url team{id} parent{id} creator{id}}}}",
+            {"input": fields},
+        )
+        issue = result.get("issue") or {}
+        if (
+            not result.get("success")
+            or issue.get("id") != p["issue_id"]
+            or not issue.get("identifier")
+            or not issue.get("url")
+            or not self.same_issue(issue, p["issue_id"])
+            or issue.get("title") != p["title"]
+            or (issue.get("parent") or {}).get("id") != p.get("parent")
+        ):
+            raise AdapterError("Inspect the issue ID, team, parent and title at Linear.", uncertain=True)
+        return self.authored(result, "issue", "creator")
+
     async def perform(self, op, p):
         self.check_operation(op, p)
         team = self.config.get("team")
+        if op == "issue.search":
+            return await self.find_issues(p["term"])
+        if op == "issue.create":
+            return await self.create_issue(p)
         if "issue" in p and (team or op == "issue.read"):
             issue = await self.gql(
                 "query($id:String!){issue(id:$id){id identifier title description url "

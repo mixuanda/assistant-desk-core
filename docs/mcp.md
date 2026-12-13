@@ -143,6 +143,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | `list_integrations` | No arguments. Approved connector names, IDs and permitted operation schemas. |
 | `request_operation` | `request_id`, `connection_id`, `operation` and `params`. Returns an action ID for owner review. |
 | `get_operation` | `action_id`. Status and the result available to the original requester. |
+| `propose_linear_issue`, `get_linear_draft` | Available to the author with the [reviewed Linear grant](integrations/linear.md#review-a-proposed-issue). Follow the separate search, draft, review, owner approval and readback steps. |
 | `pending_approvals` | Optional `before` and `limit`. Eligible review gates, including [delivery submissions](delivery-reviews.md). Pass the displayed `revision` when deciding a delivery or sign-off. |
 | `decide_approval` | `approval_id`, stable `request_id`, boolean `approve` and a note. Owner decisions require the dashboard. |
 

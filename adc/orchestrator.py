@@ -1,6 +1,6 @@
 """Task creation, routing, gates and single-writer recovery."""
 
-from . import reviews
+from . import drafts, reviews
 from .db import Tx
 from .events import emit
 from .identity import Actor
@@ -403,6 +403,9 @@ def decide(tx: Tx, actor: Actor, approval_id, body: Decision):
     actor.need("approve")
     gate = tx.get("approvals", actor.project, approval_id)
     require(gate["status"] == "pending", "Approval already resolved")
+    if gate["kind"] == "issue_draft":
+        return drafts.decide(tx, actor, gate, body)
+    require(not body.existing_issue and not body.distinct_from, "Unexpected issue comparison")
     if gate["kind"] in {"delivery", "signoff"}:
         return reviews.decide(tx, actor, gate, body)
     require(not body.revision, "Unexpected delivery revision")

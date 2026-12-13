@@ -255,6 +255,8 @@ export type Connection = Item & {
   config: {
     operations?: string[];
     route_agent?: string;
+    author_agent?: string;
+    issue_reviewer?: string;
     writeback?: boolean;
     domain?: string;
     file_access?: "selected" | "existing";
