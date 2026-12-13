@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0 · 2026-12-13
+
+First self-hosted release for a single Linux control plane. Protocol v1 and database schema 6.
+
+- Use the dashboard, CLI, REST API and MCP gateway for project-scoped work, approvals, worker leases, session continuation and receipts.
+- Run locally or use paired workers. The [compatibility matrix](docs/compatibility.md) records the exact Linux, client and protocol checks.
+- Connect Google Workspace independently of AI accounts. Qualify each tenant, grant and operation before using office data. Other optional adapters and native client wake-up have individual acceptance requirements.
+- Download the wheel with its dashboard, hashed requirements, source archive, runtime inventory and checksum manifest. See [installation](docs/installation.md) and [backup and recovery](docs/backup.md).
+
+Back up before upgrading from a preview. Review [migration](docs/migration.md) before changing ownership of any active workflow. Upgrading ADC does not transfer work from another system.
+
 ## 0.1.0-rc.2 · 2026-12-13
 
 - Separated read failures from unresolved external writes during execution, restart and restore. A read cannot be reconciled as a completed write. Owners can review a failed read before making a new request.

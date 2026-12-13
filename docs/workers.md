@@ -39,6 +39,8 @@ The [example service](../deploy/adc-worker.service) runs only the text adapter a
 3. Install the unit under `/etc/systemd/system/adc-worker.service`. Run `systemctl daemon-reload` and `systemctl enable --now adc-worker`. Verify `systemctl status adc-worker`, the dashboard heartbeat and one local text job. A 401 requires checking the worker credential. An HTML login page usually means a machine Access rule is missing.
 4. Drain active work, stop the service and disable the worker before removing credentials. Use `systemctl disable --now adc-worker` to remove automatic startup. A production CLI worker needs its own isolation, directories and provider login. The supplied unit deliberately has no home-directory access.
 
+On systemd versions without `LoadCredential`, the worker can read a credential once from standard input. In a system unit, remove `LoadCredential`, set `StandardInput=file:/etc/adc-worker/node.json` and replace `--file %d/node.json` with `--file -` in the command. Preserve root ownership and mode 0600 for the file and restrict its parent directory. Keep the token out of command arguments, shell history and logs. Verify the first heartbeat and a restart before assigning work.
+
 ## Self-hosted inference
 
 Use the [local model guide](local-model.md) for an independently hosted text service. A paired worker pins the loopback port and exact model. The reference text analyst and CLI adapters do not require a model server.

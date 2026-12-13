@@ -1,21 +1,20 @@
 # Roadmap
 
-## Current development build
+## 0.1.0 · Self-hosted core
 
-The beta targets an independent installation on a single control-plane host. Focused checks cover a local execution, a paired worker, scoped MCP and REST access, lifecycle evidence, account boundaries, retry behavior and a fenced recovery rehearsal. [Compatibility](docs/compatibility.md) records the exact verification boundary.
+Operate one control-plane instance with a private dashboard, a persistent queue, project roles, independent agent identities and supervised workers. Start with local analysis, review requests before they run, continue an existing session and keep evidence for recovery. The release includes REST v1, an MCP gateway, a connected inbox and opt-in delivery adapters.
 
-## Before the first stable release
+The [compatibility matrix](docs/compatibility.md) records the tested platforms and clients. Each deployment chooses its own providers, credentials and network layout. A release of the core leaves source-system handoff and live platform qualification with each operator.
 
-1. Review MIT and third-party attribution, source provenance, dependency locks, image contents and the sanitized release package.
-2. Qualify a native ARM64 host independently from x86_64. Verify the deployment paths, client versions and operating systems advertised as supported.
-3. Test each optional work platform against a dedicated sandbox. Record the author, object, permitted operations, independent writeback receipt and revocation. Keep unavailable integrations experimental or off.
-4. Check native client subscription APIs, idle wake-up, delivery, renewal and expiry separately for each authorized account. Retain the polling fallback.
-5. Rehearse upgrades, instance recovery, read-only reconciliation and single-owner handoff before any production migration. Publish only the generic lessons and synthetic tests.
+## Next integration work
 
-## Later work
+1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.
+2. **Microsoft 365.** Extend the experimental delegated Graph adapter from Outlook, calendar and OneDrive operations. Validate tenant policy, identities and write receipts before broadening access.
+3. **Team workflows.** Qualify Linear and Slack against dedicated sandbox objects. Require the original thread or issue, independent author, approval, writeback receipt and revocation.
+4. **Native notifications.** Check callback registration, idle wake-up, delivery, renewal and expiry for each supported client. Keep polling available where subscriptions are unavailable.
 
-- Expand adapters from reviewed, reproducible user workflows. Keep existing provider accounts optional.
-- Evaluate event retention, audit export, control-plane scaling and additional storage backends against measured workloads. Preserve the v1 contract.
-- Improve packaging and accessibility across additional supported systems. Review signed release artifacts and update channels before adding any unattended upgrade path.
+## Operations and migration
 
-Each installation controls its own rollout and migration dates. A production cutover is a separate operator decision.
+- Rehearse a fenced restore and rollback with an off-host copy of the installation's backup and a separately stored key. Evaluate signed artifacts and update channels before introducing unattended upgrades.
+- Compare live workflows against [the migration matrix](docs/coverage.md). Keep production ownership with the existing system until the operator authorizes the specific transfer.
+- Evaluate audit export, retention, more platforms and additional storage backends against observed workloads. Preserve the v1 contract where possible.

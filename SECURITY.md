@@ -1,10 +1,10 @@
 # Security
 
-ADC is a self-hosted development beta. Run it in a restricted environment. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.1.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 ## Report a problem privately
 
-Use GitHub **Security → Report a vulnerability** if private reporting is available on the repository. Otherwise contact the repository owner through an existing private channel and request a secure reporting path. Include affected versions, expected behavior and a minimal synthetic reproduction. Leave credentials, customer content, environment dumps, authorization codes, private logs and real task records out of public reports. No stable support window or response-time guarantee has been established.
+Use GitHub **Security → Report a vulnerability** if private reporting is available on the repository. Otherwise contact the repository owner through an existing private channel and request a secure reporting path. Include affected versions, expected behavior and a minimal synthetic reproduction. Leave credentials, customer content, environment dumps, authorization codes, private logs and real task records out of public reports. No fixed support window or response-time guarantee has been established. Check published release notes before upgrading.
 
 ## Operational controls
 

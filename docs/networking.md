@@ -1,6 +1,6 @@
 # Choosing a network layout
 
-Start with a private installation. Select a route for each client that needs to reach ADC. A local worker can run Codex, Claude Code or Gemini CLI over its own outbound connection without a public ADC address. A cloud client usually cannot reach an address on your laptop or private network.
+Start with a private installation. Select a route for each client that needs to reach ADC. A local worker can run Codex, Claude Code, Antigravity or Gemini CLI over its own outbound connection without a public ADC address. A cloud client usually cannot reach an address on your laptop or private network.
 
 | Layout | Dashboard, REST and browser consent | Paired workers | MCP and signed callbacks | Useful for |
 | --- | --- | --- | --- | --- |

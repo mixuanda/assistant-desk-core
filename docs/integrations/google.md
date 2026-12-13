@@ -6,6 +6,20 @@ Connect a user in **Connections → Workspace**. ADC uses the official Gmail, Dr
 
 *Example from a disposable installation. Use the redirect URI displayed by your own server.*
 
+## What to verify
+
+ADC 0.1.0 implements 16 reads and 11 writes. The [offline tests](../../tests/test_google_workspace.py) use synthetic Google responses for all 27 operations. Live acceptance belongs to one account, one approved grant and a specific object. Keep each test's expected outcome and original ID private. Leave untested operations disabled.
+
+| Service | Reads / writes | Minimum evidence in a test tenant |
+| --- | --- | --- |
+| Gmail | 6 / 2 | Confirm the mailbox, then check the ID, subject and sender of a known test message. Read a body only with mailbox read access. A draft and a sent message require separate approvals. |
+| Drive | 4 / 2 | Find a uniquely named sample and inspect the same ID, version and revisions. Validate a small UTF-8 file separately. Confirm creations under the intended parent. |
+| Calendar | 2 / 2 | Use a test calendar and bounded time window. Match the event ID and time zone. Verify a reschedule on that same ID. |
+| Docs | 2 / 2 | Follow an accessible document ID from Drive. Match the selected tab and text. After an approved append, read the same tab again. |
+| Sheets | 2 / 3 | Match the spreadsheet ID, tab name and A1 range. Compare literal values after an approved append or update in a disposable range. |
+
+Start with **Mail & file checks** to check the account and file endpoint. This preset permits three ADC reads. It does not enable message lists, bodies or file content. Choose **Mailbox overview** for headers. To combine headers and file lookup, choose one preset and add individual operations from the other service. Selecting another preset replaces the previous selection.
+
 ## Connect a test tenant
 
 1. In a dedicated Google Cloud project, enable only the APIs you intend to test. For the **Mail & file checks** preset enable Gmail API and Google Drive API. Set up the consent screen, audience and any required test users. Check the Workspace administrator's app access policy. Some sensitive or restricted scopes require verification or a security assessment.
@@ -26,6 +40,10 @@ To include Docs, supply a test document ID with `docs.get` or `docs.text`. For S
 An interactive owner can also call `POST /api/v1/projects/{project_id}/connections/{id}/workspace-check` with `{}` and optional `document_id` and `spreadsheet_id`. The trusted host command `adc check-workspace PROJECT_ID CONNECTION_ID` checks only the applicable Gmail, Drive and Calendar endpoints. It exits nonzero on failure. Neither path enables any new operation.
 
 For a functional test choose **Open**. Use the returned list to select a message header, revision, document tab or cell range. Additional reads open a separate review form. The operation receipt includes the underlying provider response. Only open content in a project whose owners may see it.
+
+![Drive receipt with separate actions for file information, revisions, documents and sheets](../images/drive-receipt.png)
+
+*The sample receipt uses synthetic files. Each button opens a separate request for review.*
 
 ## Scope selection
 

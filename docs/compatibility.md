@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.0rc2. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.1.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -17,7 +17,7 @@ This matrix describes ADC 0.1.0rc2. A provider may document an interface while a
 | --- | --- | --- |
 | Native Linux x86_64 | Verified locally | Python 3.12, uv 0.13.9, Node 24, npm 11. Empty home, local owner, manifest, source and wheel, browser setup, worker and session continuation. |
 | Docker Compose, Linux x86_64 | Verified locally | Docker Engine 29, Compose v2, non-root image, loopback networking, setup, separate worker, return receipt, backup and persistence after restart. |
-| Linux ARM64 | Verified on a native host | Ubuntu, Python 3.12.16, locked wheel install and isolated CLI runners. Repeat the checks after operating system and client upgrades. |
+| Linux ARM64 | Verified on a native host | Ubuntu 20.04 ARM64 with systemd 245, separately installed Python 3.12.16, locked wheel install and isolated CLI runners. Repeat the checks after operating system and client upgrades. |
 | macOS and Windows | Unknown | Use a Linux host or supported Linux container environment. Native CLI process control assumes POSIX. |
 | Local Chrome/Chromium | Verified locally | Fresh browser setup, manual task, result and second turn. Desktop and mobile-width layouts. |
 | VPS, OCI, GCP, other cloud workers | Experimental | Same outbound REST pair and lease protocol. A separate process was verified on Linux loopback. Public routing, IAM and the actual cloud host remain installation-specific. |
@@ -31,6 +31,8 @@ This matrix describes ADC 0.1.0rc2. A provider may document an interface while a
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
 | Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. [Tunnel and Access](cloudflare.md) still require validation against the chosen tenant. |
 | Multi-writer control planes, arbitrary shell over MCP, password or cookie delegation | Unsupported | One control-plane process owns the store. Use the scoped worker protocol. |
+
+Use a supported, patched operating system. Ubuntu 20.04 is past standard security maintenance. Check [Ubuntu's release lifecycle](https://ubuntu.com/about/release-cycle) and extended security coverage or upgrade the host before operating a long-lived deployment. The ARM64 result records an actual test platform. The host's default Python is too old for ADC.
 
 ## AI clients
 

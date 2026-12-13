@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-This is a development beta. The control plane, dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Provider adapters have different authorization and verification requirements. See the [compatibility matrix](docs/compatibility.md) before enabling an integration.
+**[0.1.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.1.0)** is the first self-hosted release for a single Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -28,7 +28,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 
 The text analyst is an offline reference executor. To use your own Codex CLI, Claude Code or Antigravity profile, pair a [dedicated signed-in worker](docs/workers.md#cli-clients). For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
-Connect [Google Workspace](docs/integrations/google.md) separately under **Connections → Workspace**. Choose between an identity check, mailbox metadata, file lookup and calendar access, or grant individual operations. Personal AI sign-in does not grant access to office data.
+Connect [Google Workspace](docs/integrations/google.md) under **Connections → Workspace**. Authorize Gmail, Drive, Calendar, Docs and Sheets operations per account. Keep personal AI sign-in and organization access separate. Check a test tenant before enabling any workflow. [Microsoft Graph](docs/integrations/microsoft.md) support is experimental.
 
 [Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
 

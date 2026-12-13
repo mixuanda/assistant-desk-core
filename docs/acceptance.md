@@ -7,7 +7,7 @@ Use a clean installation and a disposable project. The base checks require no ac
 From the repository root, run the locked [installation](installation.md) and these focused checks.
 
 ```sh
-uv run --locked ruff check adc tests examples
+uv run --locked ruff check adc tests examples scripts
 npm --prefix dashboard run build
 uv run --locked pytest -q
 ```
@@ -21,6 +21,8 @@ uv run --locked pytest -q
 | A5 · Recovery | Run [the synthetic transfer and restore checks](../tests/test_recovery.py). Follow [backup](backup.md) against an isolated copy. | Shadow staging cannot schedule. A conflicting owner or wrong fingerprint blocks adoption. Historical work creates no fake attempts. Export preserves the source, history, dependencies, continuation and evidence. A restored copy is fenced, tokens are invalid and earlier queued work needs owner review. |
 
 The tests instantiate local stores and use the actual state machine. They move deadlines in the temporary database to exercise expiration without waiting for a long job. Fixtures for Google identity, Linear, Slack and failed outbound delivery substitute transport responses. The Linear stop case also checks multiple waiting prompts, the active executor and a different session. Those fixtures do not demonstrate vendor behavior.
+
+The [installed-wheel check](../scripts/smoke.py) exercises project preparation, initial claim, single-use setup, a founder decision, local analysis, the same session's second turn, a snapshot hash and fenced recovery using a temporary home. See [release commands](../CONTRIBUTING.md#build-and-test-a-release). Use the wheel's own virtual environment. The test creates no account on a remote service.
 
 ## Optional platform checks
 
