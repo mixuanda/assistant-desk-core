@@ -550,6 +550,105 @@ async def execute_one(store):
     return True
 
 
+def answer(tx, actor, record, text):
+    """A question can be answered on the source thread without starting a task."""
+    from .security import redact
+
+    require(
+        record["status"] == "pending"
+        and record["decision"] == "question"
+        and not record["task_id"]
+        and not record["reply_action"],
+        "Choose an unanswered question",
+    )
+    conn = tx.get("connections", actor.project, record["connection_id"])
+    require(
+        conn["provider"] in {"slack", "linear"}
+        and record["kind"] in {"message", "mention", "comment.create", "comment.update"},
+        "This event cannot receive a direct reply",
+    )
+    require(redact(text) == text, "Remove credentials before requesting a reply", 422)
+    provider = ADAPTERS[conn["provider"]](conn, {})
+    op, params = provider.writeback(record["source_json"], text)
+    action = queue_action(tx, actor, conn, op, params)
+    tx.edit("incoming", record["id"], status="reply_pending", reply_action=action["id"])
+    emit(
+        tx,
+        actor.project,
+        actor.id,
+        "incoming.reply_requested",
+        incoming=record["id"],
+        action_id=action["id"],
+    )
+    return action
+
+
+def prepare_first_activity(tx, actor, record, conn, task):
+    if (
+        conn["provider"] != "linear"
+        or record["kind"] != "session.created"
+        or not task["writeback"]
+        or task["status"] != "awaiting_approval"
+    ):
+        return
+    if "session.progress" not in conn["config"].get("operations", []):
+        emit(
+            tx,
+            actor.project,
+            "system",
+            "integration.activity_unavailable",
+            task=task,
+            incoming=record["id"],
+            reason="No session.progress permission.",
+        )
+        return
+    action = queue_action(
+        tx,
+        actor,
+        conn,
+        "session.progress",
+        {
+            "session": record["source_json"]["session"],
+            "text": "Request received. Waiting for review before starting work.",
+        },
+        task,
+    )
+    tx.edit("incoming", record["id"], first_action=action["id"])
+    emit(
+        tx,
+        actor.project,
+        "system",
+        "integration.activity_prepared",
+        task=task,
+        incoming=record["id"],
+        action_id=action["id"],
+        event_ms=record["source_json"].get("event_ms"),
+    )
+
+
+def withdraw_first_activity(tx, task):
+    """An intake acknowledgement ceases to be true after the pre-run decision."""
+    item = tx.one(
+        "SELECT a.id FROM incoming i JOIN actions a ON a.id=i.first_action "
+        "WHERE i.task_id=? AND a.status IN ('queued','awaiting_approval')",
+        task["id"],
+    )
+    if item:
+        tx.sql(
+            "UPDATE approvals SET status='withdrawn',decided_at=? WHERE action_id=? AND status='pending'",
+            now(),
+            item["id"],
+        )
+        tx.edit(
+            "actions",
+            item["id"],
+            status="cancelled",
+            updated_at=now(),
+            error="Task no longer awaiting an initial review.",
+        )
+        emit(tx, task["project_id"], "system", "writeback.cancelled", task=task, action_id=item["id"])
+
+
 def route(tx, actor, record, agent_id, writeback, approval, **delivery):
     from .models import Task
     from .orchestrator import create_task
@@ -626,4 +725,5 @@ def route(tx, actor, record, agent_id, writeback, approval, **delivery):
         writeback=writeback,
     )
     tx.edit("incoming", record["id"], status="routed", task_id=task["id"])
+    prepare_first_activity(tx, actor, record, connection, task)
     return task

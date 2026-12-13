@@ -5,7 +5,7 @@ import hmac
 import json
 from urllib.parse import parse_qs
 
-from ..security import digest, now
+from ..security import digest, json_text, now
 from .base import Adapter, AdapterError, Incoming, read, write
 
 
@@ -230,6 +230,8 @@ class Slack(Adapter):
         source = {
             "channel": event["channel"],
             "thread_ts": event.get("thread_ts") or event["ts"],
+            "message_ts": event["ts"],
+            "team": team,
             "user": event["user"],
         }
         # Events API can deliver both message and app_mention for the same Slack message.
@@ -451,11 +453,67 @@ class Linear(Adapter):
         verify_mac(self.secrets.get("signing_secret"), body, headers.get("linear-signature"))
         fresh(int(json.loads(body)["webhookTimestamp"]) // 1000, 60)
 
+    def comment(self, data, app):
+        event = data["data"]
+        action = data.get("action")
+        if action not in {"create", "update", "remove"}:
+            return {"ignored": True}
+        actor = data.get("actor") or {}
+        user = event.get("userId") or (event.get("user") or {}).get("id") or actor.get("id")
+        if (
+            user == app
+            or actor.get("id") == app
+            or actor.get("type") in {"bot", "application", "integration"}
+            or event.get("botActorId")
+        ):
+            return {"ignored": True}
+        issue = event.get("issue") or {}
+        issue_id = event.get("issueId") or issue.get("id")
+        if issue.get("id") and issue["id"] != issue_id:
+            raise AdapterError("Mismatched comment and issue")
+        teams = {
+            t
+            for t in (issue.get("teamId"), (issue.get("team") or {}).get("id"), event.get("teamId"))
+            if t
+        }
+        if len(teams) > 1 or (self.config.get("team") and self.config["team"] not in teams):
+            return {"ignored": True}
+        comment_id = event.get("id")
+        if not all(
+            isinstance(x, str) and x.strip() and len(x) <= 128 for x in (comment_id, issue_id, user)
+        ):
+            raise AdapterError("Incomplete Linear comment identity")
+        text = event.get("body") if action != "remove" else "Comment removed"
+        if not isinstance(text, str):
+            raise AdapterError("Missing Linear comment body")
+        # Retries can have a new envelope timestamp. Retain distinct edits.
+        change = (event.get("updatedAt") or digest(text)) if action == "update" else None
+        key = digest(json_text(["comment", comment_id, action, change]))
+        return Incoming(
+            key,
+            "comment." + action,
+            text,
+            {
+                "issue": issue_id,
+                "comment": comment_id,
+                "parent": event.get("parentId"),
+                "user": user,
+                "actor": actor.get("id") or user,
+                "team": next(iter(teams), None),
+                "url": event.get("url") or issue.get("url"),
+                "occurred_at": event.get("updatedAt")
+                or event.get("createdAt")
+                or data.get("webhookTimestamp"),
+            },
+        )
+
     def normalize(self, headers, body):
         data = json.loads(body)
         org, app = self.record["identity"].split(":", 1)
         if data.get("organizationId") != org:
             raise AdapterError("Wrong Linear organization")
+        if data.get("type") == "Comment":
+            return self.comment(data, app)
         if data.get("type") == "AgentSessionEvent":
             s = data["agentSession"]
             if (
@@ -475,7 +533,8 @@ class Linear(Adapter):
                 return {"ignored": True}
             source = {
                 "session": s["id"],
-                "issue": s.get("issueId"),
+                "event_ms": int(data["webhookTimestamp"]),
+                "issue": s.get("issueId") or issue.get("id"),
                 "comment": s.get("commentId"),
                 "user": activity.get("userId") or s.get("creatorId"),
                 "url": s.get("url"),
@@ -498,14 +557,28 @@ class Linear(Adapter):
             self.config.get("team") and issue.get("teamId") != self.config["team"]
         ):
             return {"ignored": True}
+        actor = data.get("actor") or {}
+        if actor.get("id") == app:
+            return {"ignored": True}
+        action = data.get("action", "updated")
+        key = digest(json_text(["issue", issue["id"], action, issue.get("updatedAt") or issue]))
         return Incoming(
-            digest(body),
-            "issue." + data.get("action", "updated"),
+            key,
+            "issue." + action,
             issue.get("title", "Issue update"),
-            {"issue": issue["id"], "url": issue.get("url")},
+            {
+                "issue": issue["id"],
+                "url": issue.get("url"),
+                "team": issue.get("teamId"),
+                "user": actor.get("id") or issue.get("creatorId"),
+                "event_ms": int(data["webhookTimestamp"]),
+            },
         )
 
     def writeback(self, source, text):
         if source.get("session"):
             return "session.response", {"session": source["session"], "text": text[:64000]}
-        return "issue.comment", {"issue": source["issue"], "text": text[:64000]}
+        params = {"issue": source["issue"], "text": text[:64000]}
+        if source.get("comment"):
+            params["parent"] = source.get("parent") or source["comment"]
+        return "issue.comment", params

@@ -652,6 +652,15 @@ def test_signed_linear_event_continues_same_agent_session_and_stops_pending_resp
     assert event(timestamp=now() - 90).status_code == 403
     assert event(team="other").json()["ignored"]
     assert not event().json()["duplicate"] and event().json()["duplicate"]
+    gates = c.get(c.p + "/approvals").json()
+    assert {gate["kind"] for gate in gates} == {"review", "founder"} and len(gates) == 2
+    initial = next(gate for gate in gates if gate["kind"] == "founder")
+    assert initial["operation"] == "session.progress"
+    post(
+        c,
+        "/approvals/" + initial["id"],
+        {"approve": False, "note": "Skip the initial reply in this scenario"},
+    )
     first = finish(c, key, checkpoint={"turn": 1})
     assert first["source_json"]["session"] == "session-a" and first["source_json"]["issue"] == "issue-1"
     approve(c)

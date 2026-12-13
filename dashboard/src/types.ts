@@ -296,6 +296,18 @@ export type Action = {
   };
 };
 export type Incoming = {
+  decision?: string;
+  decision_note?: string;
+  decided_by?: string;
+  first_action?: string;
+  first_action_status?: string;
+  first_action_check?: {
+    state: string;
+    first_activity?: { elapsed_to_check_ms?: number };
+  };
+  reply_action?: string;
+  reply_action_status?: string;
+  reply_action_check?: { state: string };
   id: string;
   connection_id: string;
   task_id?: string;

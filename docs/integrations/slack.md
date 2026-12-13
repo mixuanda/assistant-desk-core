@@ -31,3 +31,9 @@ For [reply verification](../reply-verification.md), select `thread.read` for a t
 If the event is missing, check app installation, event subscriptions, clock synchronization, channel invitation and the specific edge rule. For `not_allowed_token_type` use the supported event history or a permitted manual read. Do not substitute a human token. For `missing_scope` add only the required app grant and reinstall. To revoke, remove the event and interactive URLs, revoke locally, uninstall the Slack app or revoke the bot token, and retire the signing secret.
 
 [OAuth](https://docs.slack.dev/authentication/installing-with-oauth/) · [Request verification](https://docs.slack.dev/authentication/verifying-requests-from-slack/) · [Thread support](https://docs.slack.dev/reference/methods/conversations.replies/)
+
+## Unmentioned messages
+
+With permission to receive ordinary channel messages, ADC classifies a signed entry locally as context, a question, a handoff or unclear intent. English and Chinese rules provide hints and can miss nuance. Review the original message. The inbox keeps the channel, root thread, message timestamp, author and decision. Select **Correct classification** and record a reason to change a decision. Explicit requests for no action stay in context, including mentions. A text match alone never enables automatic routing.
+
+Open an unmentioned assignment in **Connections → Inbox** and select an executor for review. A question also supports **Prepare a direct reply**. This prepares a single message for the original thread under the original connection. Review the target and posting identity before the separate owner approval. A verified readback closes the pending reply. If the provider outcome is uncertain, reconcile it before preparing another reply.

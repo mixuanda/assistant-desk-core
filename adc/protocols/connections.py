@@ -5,8 +5,8 @@ import sqlite3
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
+from .. import intake, replies, tool_access
 from .. import integrations as service
-from .. import replies, tool_access
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
 from ..adapters.base import AdapterError
@@ -17,6 +17,8 @@ from ..models import (
     Action,
     Connection,
     Decision,
+    InboxDecision,
+    InboxReply,
     InboxReview,
     Reconciliation,
     Route,
@@ -332,7 +334,7 @@ def inbox(
 ):
     with request.app.state.store.tx(write=False) as tx:
         fields = (
-            "id,connection_id,kind,status,at,task_id,substr(summary,1,240) AS summary"
+            "id,connection_id,kind,status,at,task_id,decision,first_action,substr(summary,1,240) AS summary"
             if preview
             else "*"
         )
@@ -351,7 +353,26 @@ def inbox(
 @router.get(P + "/incoming/{key}")
 def incoming_event(key: str, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx(write=False) as tx:
-        return tx.get("incoming", actor.project, key)
+        item = tx.get("incoming", actor.project, key)
+        for key in ("first_action", "reply_action"):
+            if item[key]:
+                action = tx.get("actions", actor.project, item[key])
+                item[key + "_status"] = action["status"]
+                item[key + "_check"] = replies.latest(tx, actor.project, action=item[key])
+        return item
+
+
+@router.post(P + "/incoming/{key}/reply", status_code=202)
+def reply_to_question(key: str, body: InboxReply, request: Request, actor: Actor = Depends(manager)):
+    require(actor.interactive, "Sign in to prepare a reply", 403)
+    with request.app.state.store.tx() as tx:
+        return service.answer(tx, actor, tx.get("incoming", actor.project, key), body.text)
+
+
+@router.put(P + "/incoming/{key}/decision")
+def triage_event(key: str, body: InboxDecision, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return intake.correct(tx, actor, tx.get("incoming", actor.project, key), body)
 
 
 @router.put(P + "/incoming/{key}/reviewed")
@@ -498,6 +519,7 @@ def ingest(tx, connection, event):
     )
     if saved:
         return {"id": saved["id"], "duplicate": True}
+    decision, note = intake.classify(connection["provider"], event)
     record = tx.add(
         "incoming",
         id=uid("in"),
@@ -507,10 +529,29 @@ def ingest(tx, connection, event):
         kind=event.kind,
         source_json=redact(event.source),
         summary=redact(event.summary[:60000]),
-        status="pending",
+        status="context"
+        if decision == "context"
+        else (
+            "handled"
+            if connection["provider"] == "linear" and event.kind == "comment.remove"
+            else "pending"
+        ),
+        decision=decision,
+        decision_note=note,
+        decided_at=now() if decision else None,
+        decided_by="system" if decision else None,
         at=now(),
     )
-    emit(tx, pid, key, "integration.received", incoming=record["id"], kind=event.kind)
+    emit(
+        tx,
+        pid,
+        key,
+        "integration.received",
+        incoming=record["id"],
+        kind=event.kind,
+        decision=decision,
+        status=record["status"],
+    )
     config = connection["config"]
     if connection["provider"] == "slack" and event.kind == "review":
         review(tx, connection, event.source)
@@ -521,6 +562,7 @@ def ingest(tx, connection, event):
     elif (
         config.get("route_agent")
         and event.dispatch
+        and decision != "context"
         and tx.one("SELECT automation FROM projects WHERE id=?", pid)["automation"]
     ):
         actor = Actor(key, "connection", pid, frozenset({"dispatch"}))

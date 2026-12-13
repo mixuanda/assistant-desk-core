@@ -785,7 +785,113 @@ function IncomingData({
   return (
     <div className="stack">
       <p className="prose">{event.summary}</p>
+      {event.decision && (
+        <div className="notice stack">
+          <div className="between">
+            <b>{titleCase(event.decision)}</b>
+            <small>
+              {event.decided_by === "system" ? "Local rules" : "Owner decision"}
+            </small>
+          </div>
+          <p>{event.decision_note}</p>
+          {["context", "pending", "reviewed"].includes(event.status) && (
+            <details>
+              <summary>Correct classification</summary>
+              <Form
+                label="Save decision"
+                submit={async (f) => {
+                  await api(p + "/incoming/" + event.id + "/decision", "PUT", {
+                    decision: val(f, "decision"),
+                    note: val(f, "note"),
+                  });
+                  close();
+                  refresh();
+                  notify("Decision saved");
+                }}
+              >
+                <label>
+                  Handling
+                  <select name="decision" defaultValue={event.decision}>
+                    <option value="context">Keep as context</option>
+                    <option value="question">
+                      Answer on the source thread
+                    </option>
+                    <option value="handoff">Review delegation</option>
+                    <option value="clarify">Clarify the request</option>
+                  </select>
+                </label>
+                <label>
+                  Reason
+                  <input name="note" required maxLength={2000} />
+                </label>
+                <small>
+                  Saving a decision does not start work or send a message.
+                </small>
+              </Form>
+            </details>
+          )}
+        </div>
+      )}
       <Json value={event.source_json} />
+      {event.first_action && (
+        <div className="notice stack">
+          <b>
+            Initial progress ·{" "}
+            {titleCase(event.first_action_status || "pending")}
+          </b>
+          <small>
+            Source readback · {event.first_action_check?.state || "unverified"}
+          </small>
+          {event.first_action_check?.first_activity?.elapsed_to_check_ms !=
+            null && (
+            <small>
+              Webhook to verified read ·{" "}
+              {(
+                event.first_action_check.first_activity.elapsed_to_check_ms /
+                1000
+              ).toFixed(2)}{" "}
+              s. Check the original client separately for visibility.
+            </small>
+          )}
+          <CopyText text={event.first_action} />
+        </div>
+      )}
+      {event.reply_action && (
+        <div className="notice stack">
+          <b>
+            Source reply · {titleCase(event.reply_action_status || "pending")}
+          </b>
+          <small>
+            Source readback · {event.reply_action_check?.state || "unverified"}
+          </small>
+          <CopyText text={event.reply_action} />
+        </div>
+      )}
+      {event.decision === "question" && event.status === "pending" && (
+        <details>
+          <summary>Prepare a direct reply</summary>
+          <Form
+            label="Request approval"
+            submit={async (f) => {
+              await api(p + "/incoming/" + event.id + "/reply", "POST", {
+                text: val(f, "reply"),
+              });
+              close();
+              refresh();
+              notify("Reply awaiting owner approval");
+            }}
+          >
+            <label>
+              Reply in the original thread
+              <textarea name="reply" required maxLength={2000} rows={4} />
+            </label>
+            <small>
+              The original connection needs permission to reply. The owner
+              approves sending separately.
+            </small>
+          </Form>
+        </details>
+      )}
       {["pending", "reviewed"].includes(event.status) && (
         <button
           onClick={() =>
@@ -1236,7 +1342,14 @@ export function Connections() {
               onChange={(e) => inFilter(e.target.value)}
             >
               <option value="">All events</option>
-              {["pending", "reviewed", "routed", "handled"].map((k) => (
+              {[
+                "pending",
+                "context",
+                "reply_pending",
+                "reviewed",
+                "routed",
+                "handled",
+              ].map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
@@ -1262,6 +1375,7 @@ export function Connections() {
                 >
                   <span>
                     <strong>
+                      {e.decision && titleCase(e.decision) + " · "}
                       {e.kind} · {nameOf(items, e.connection_id)}
                     </strong>
                     <small>

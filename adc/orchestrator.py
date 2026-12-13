@@ -42,7 +42,8 @@ def detail(tx, actor, task_id):
     task["approvals"] = tx.all("SELECT * FROM approvals WHERE task_id=? ORDER BY created_at", task_id)
     task["submissions"] = tx.all("SELECT * FROM submissions WHERE task_id=? ORDER BY rowid", task_id)
     task["writebacks"] = tx.all(
-        "SELECT id,operation,status,result,error,updated_at FROM actions WHERE task_id=?", task_id
+        "SELECT id,operation,status,result,error,updated_at FROM actions WHERE task_id=? ORDER BY rowid DESC",
+        task_id,
     )
     if actor.kind == "agent":
         for reply in task["writebacks"]:
@@ -367,6 +368,14 @@ def state_for(tx, task_id):
 
 def transition(tx, task, source, status, **changes):
     require(task["ownership"] == "local", "A different system owns this task")
+    if (
+        task.get("source_json")
+        and task["status"] == "awaiting_approval"
+        and status != "awaiting_approval"
+    ):
+        from .integrations import withdraw_first_activity
+
+        withdraw_first_activity(tx, task)
     tx.edit("tasks", task["id"], status=status, updated_at=now(), **changes)
     tx.edit("sessions", task["session_id"], status=status, updated_at=now())
     emit(

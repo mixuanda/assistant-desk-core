@@ -255,6 +255,15 @@ class Route(DeliveryPolicy):
     approval: Literal["review", "founder", "none"] = "review"
 
 
+class InboxReply(Model):
+    text: Note
+
+
+class InboxDecision(Model):
+    decision: Literal["context", "question", "handoff", "clarify"]
+    note: Note
+
+
 class InboxReview(Model):
     reviewed: bool
 

@@ -1,6 +1,7 @@
 """Owner-initiated, read-only checks of already acknowledged collaboration replies."""
 
 import asyncio
+import time
 
 from . import integrations
 from .adapters import ADAPTERS, AdapterError
@@ -106,4 +107,19 @@ async def verify(store, actor, key):
             "detail": detail,
             "at": now(),
         }
+        if state == "matched":
+            first = tx.one(
+                "SELECT source_json FROM incoming WHERE first_action=? AND project_id=?", key, pid
+            )
+            if first and (ms := first["source_json"].get("event_ms")):
+                checked_ms = time.time_ns() // 1_000_000
+                report["first_activity"] = {
+                    "webhook_ms": ms,
+                    "checked_ms": checked_ms,
+                    "elapsed_to_check_ms": checked_ms - ms if checked_ms >= ms else None,
+                }
+            tx.sql(
+                "UPDATE incoming SET status='handled' WHERE reply_action=? AND status='reply_pending'",
+                key,
+            )
         return emit(tx, pid, actor.id, "reply.checked", **report)["data"]
