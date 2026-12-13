@@ -1,0 +1,111 @@
+"""Transactional event ledger, explicit receipts and idempotency."""
+
+from .db import Tx
+from .identity import Actor
+from .security import digest, json_text, now, redact, require, uid
+
+
+def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **data):
+    targets = set(recipients)
+    if task:
+        targets.update([task["agent_id"], task["requester"]])
+    event = tx.add(
+        "events",
+        id=uid("evt"),
+        project_id=project,
+        type=event_type,
+        at=now(),
+        source=source,
+        task_id=task["id"] if task else None,
+        session_id=task["session_id"] if task else None,
+        recipients=sorted(targets),
+        data=redact(data),
+    )
+    if targets:
+        for sub in tx.all(
+            "SELECT * FROM subscriptions WHERE project_id=? AND status='active' AND expires_at>?",
+            project,
+            now(),
+        ):
+            if sub["agent_id"] in targets and (not sub["types"] or event_type in sub["types"]):
+                tx.add(
+                    "deliveries",
+                    id=uid("del"),
+                    project_id=project,
+                    subscription_id=sub["id"],
+                    event_id=event["id"],
+                    status="pending",
+                    next_at=now(),
+                )
+    return event
+
+
+def record_once(tx: Tx, actor: Actor, key, operation, payload, fn):
+    if not key:
+        return fn()
+    require(0 < len(key) <= 200, "Invalid idempotency key", 422)
+    fingerprint = digest(json_text([operation, payload]))
+    saved = tx.one(
+        "SELECT * FROM idempotency WHERE project_id=? AND actor=? AND key=?",
+        actor.project,
+        actor.id,
+        key,
+    )
+    if saved:
+        require(saved["fingerprint"] == fingerprint, "Idempotency key used with another request")
+        return saved["response"]
+    response = fn()
+    tx.add(
+        "idempotency",
+        project_id=actor.project,
+        actor=actor.id,
+        key=key,
+        fingerprint=fingerprint,
+        response=response,
+        created_at=now(),
+    )
+    return response
+
+
+def feed(tx, actor, after=0, limit=50, pending=False, task_id=None, descending=False):
+    actor.need("inbox" if actor.kind == "agent" else "read")
+    where = ["e.project_id=?"]
+    params = [actor.id, actor.project]
+    if after:
+        where.append("e.seq<?" if descending else "e.seq>?")
+        params.append(after)
+    join = ""
+    if actor.kind == "agent" or pending:
+        join = "JOIN event_targets i ON i.project_id=e.project_id AND i.seq=e.seq "
+        where.append("i.recipient=?")
+        params.append(actor.id)
+    if pending:
+        where.append("r.at IS NULL")
+    if task_id:
+        where.append("e.task_id=?")
+        params.append(task_id)
+    order = "DESC" if descending else "ASC"
+    return tx.all(
+        f"SELECT e.*,r.at AS received_at FROM events e {join}LEFT JOIN receipts r "
+        "ON e.id=r.event_id AND r.recipient=? WHERE "
+        + " AND ".join(where)
+        + f" ORDER BY e.seq {order} LIMIT ?",
+        *params,
+        min(200, max(1, limit)),
+    )
+
+
+def acknowledge(tx, actor, event_id):
+    actor.need("inbox" if actor.kind == "agent" else "read")
+    event = tx.get("events", actor.project, event_id)
+    require(actor.id in event["recipients"], "Not the recipient", 403)
+    if tx.sql("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", event_id, actor.id, now()).rowcount:
+        emit(
+            tx,
+            actor.project,
+            actor.id,
+            "event.received",
+            event_id=event_id,
+            related_task=event["task_id"],
+        )
+    return {"received": event_id}

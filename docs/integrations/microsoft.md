@@ -1,0 +1,20 @@
+# Optional Microsoft Graph adapter
+
+ADC uses delegated Microsoft Graph access. Keep personal Outlook and organization Microsoft 365 grants in separate connections and, for different human readers, separate projects.
+
+1. Register a web application in Microsoft Entra ID. Select the intended account audience and enter the exact ADC callback such as `https://desk.example.org/oauth/callback`. Create a time-limited client secret and note its expiry.
+2. Choose **Microsoft Outlook / OneDrive** in ADC. For organization accounts supply a specific tenant UUID or verified domain. Personal connections use the consumers authority. Enter the client ID and secret. Pin the expected mailbox or user principal name.
+3. Begin with `User.Read` and `offline_access`. Select only the necessary delegated operations below. Authorize in the intended account. Obtain tenant admin approval if required. Check the verified identity before reading any content.
+
+| Operation | Scope | Fields |
+| --- | --- | --- |
+| `mail.list` and `mail.get` | `Mail.Read` | Recent messages or a single `id` |
+| `mail.send` | `Mail.Send` | `to`, `subject` and plain `text` |
+| `calendar.list` | `Calendars.Read` | None |
+| `drive.list` and `drive.get` | `Files.Read` | Root files or one `id` |
+| `drive.folder` | `Files.ReadWrite` | Folder `name` |
+
+4. Run one authorized read against test data. For a write check, approve creation of a uniquely named test folder and list it afterward. Mail send acceptance does not prove delivery. Activity subscriptions are not included in this adapter.
+5. For authorization failures, check tenant, redirect URL, audience, delegated permissions and secret expiry. For missing resources check mailbox or OneDrive provisioning. Revoke the local connection, remove the app grant from the user's account or Entra enterprise applications, and retire unused client secrets.
+
+[Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) · [Graph permissions](https://learn.microsoft.com/en-us/graph/permissions-reference)

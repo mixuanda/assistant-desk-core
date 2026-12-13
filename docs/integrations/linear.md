@@ -1,0 +1,36 @@
+# Linear
+
+Use a dedicated Linear OAuth application with **app actor** authorization. This adapter is for a native agent account, never a personal API key or a shared human author. A Linear workspace is optional. Use a non-production team and disposable issue for initial verification.
+
+## Register
+
+1. In Linear developer settings create an OAuth application and enable the agent capabilities allowed for this workspace. Register the exact ADC provider callback, e.g. `https://desk.example.org/oauth/callback`. Store the application ID, secret and webhook signing secret privately.
+2. In ADC choose **Connections → New connection → Linear**. Select the correct boundary. Enter the app credentials. Use **Team** to limit routing to a team UUID. Set a route identity and reply preference only after reviewing its account boundary.
+3. Choose operations. ADC requests `read`, `app:mentionable`, `app:assignable` and the scopes associated with chosen operations. Authorization requests use `actor=app`. If the app or account lacks a capability, leave the connection disabled or restrict it to the supported workflow.
+4. Save and select **Authorize account**. Let the workspace administrator approve. Run **Test connection**. Verify the resulting `organization-id:app-user-id` matches the intended application. A different author is a stop condition.
+5. Copy the signed callback URL from ADC into the app webhook settings. Select Agent Session events and optional Issue events. Preserve raw POST bodies. The receiver verifies Linear's HMAC-SHA256 header, a 60-second timestamp window, organization and, for sessions, app user and OAuth client.
+
+| Operation | Scope beyond baseline | Required fields |
+| --- | --- | --- |
+| `project.read` | None | `project` |
+| `issue.read` | None | `issue` |
+| `session.read` | None | `session` |
+| `issue.comment` | `comments:create` | `issue`, `text`, optional `parent` |
+| `issue.delegate` | `write` | `issue`, `delegate` |
+| `issue.state` | `write` | `issue`, `state` |
+| `session.start` | `write` | `issue` |
+| `session.progress`, `session.response`, `session.error` | `write` | `session`, `text` |
+
+Use canonical object IDs for mutations. Each write is reviewed separately. The adapter uses fixed GraphQL operations. It does not accept raw GraphQL from agents.
+
+## Verify in the original issue
+
+- Read the issue and its project with **Run an operation**. Check the identifiers and project access in **Operations**.
+- Mention or delegate to the registered app. Confirm an `AgentSessionEvent` in **Inbox** with the original issue and session. Regular issue change events are informational and do not independently trigger a second automatic task. A verified stop signal cancels waiting requests and unsent session replies on the same connection and session, including manually routed tasks. A running task stays in `cancelling` until the executor confirms or the lease expires. Check any provider writes already in flight separately.
+- Route the entry and review the task. For a long job, send `session.progress` only after real acceptance or start. Linear expects timely agent activity. If human review cannot meet its response window, keep native automatic use disabled. ADC does not fabricate a start on delivery.
+- When the task completes, review the proposed `session.response`. Check the returned activity ID and the author on the original Linear issue. A normal issue event can instead use `issue.comment`. A follow-up prompt in the same session can reuse a successfully bound ADC session.
+- If no event appears, verify app installation, team access, webhook subscription, clock and exact callback. For a rejected mutation check ownership of the session, app grant and target IDs. Do not post an independent replacement issue as a workaround.
+
+Disconnect by disabling the app webhook, revoking the connection in ADC, uninstalling the Linear integration and rotating the application secret if needed. Pending actions are withdrawn locally. Verify any in-flight write directly in Linear.
+
+[Linear agents](https://linear.app/developers/agents) · [OAuth](https://linear.app/developers/oauth-2-0-authentication) · [Webhooks](https://linear.app/developers/webhooks)

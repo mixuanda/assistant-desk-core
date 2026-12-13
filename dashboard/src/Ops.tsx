@@ -1,0 +1,1028 @@
+import { useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  KeyRound,
+  Lock,
+  Plus,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from "lucide-react";
+import {
+  age,
+  api,
+  Badge,
+  Confirm,
+  CopyText,
+  Empty,
+  ErrorLine,
+  Form,
+  fullTime,
+  Heading,
+  Json,
+  KeyValues,
+  LinkRow,
+  list,
+  nameOf,
+  Panel,
+  Reveal,
+  root,
+  short,
+  Tabs,
+  useDesk,
+  usePaged,
+  useResource,
+  val,
+  Wait,
+} from "./ui";
+import type {
+  Agent,
+  Approval,
+  AuditEvent,
+  Credential,
+  Item,
+  Log,
+  Project,
+} from "./types";
+
+export function ProjectForm() {
+  const { reload, choose, close } = useDesk();
+  return (
+    <Form
+      label="Create project"
+      submit={async (f) => {
+        const result = await api<Project>(root + "/projects", "POST", {
+          name: val(f, "name"),
+        });
+        await reload();
+        close();
+        choose(result.id);
+      }}
+    >
+      <label>
+        Project name
+        <input name="name" required maxLength={96} />
+      </label>
+      <div className="notice">
+        This project starts with its own agents, credentials, workers and audit
+        log.
+      </div>
+    </Form>
+  );
+}
+function Review({ item, allow }: { item: Approval; allow: boolean }) {
+  const { p, close, refresh, notify } = useDesk();
+  return (
+    <Form
+      label={allow ? "Approve" : "Reject"}
+      danger={!allow}
+      submit={async (f) => {
+        await api(
+          p + "/approvals/" + item.id,
+          "POST",
+          { approve: allow, note: val(f, "note") },
+          item.id + "-" + allow,
+        );
+        close();
+        refresh();
+        notify(allow ? "Request approved" : "Request rejected");
+      }}
+    >
+      <h3>{item.title || item.operation}</h3>
+      <p>{item.reason}</p>
+      {item.params && <Json value={item.params} />}
+      <label>
+        Decision and evidence
+        <textarea
+          name="note"
+          rows={3}
+          placeholder="Explain your decision"
+          required
+          maxLength={2000}
+        />
+      </label>
+    </Form>
+  );
+}
+type Blocker = {
+  id: string;
+  title: string;
+  reason?: string;
+  status: string;
+  parent?: string;
+  parent_status?: string;
+  parent_id?: string;
+};
+export function Approvals() {
+  const { p, manage, approve, show } = useDesk();
+  const [tab, change] = useState(
+    new URLSearchParams(location.hash.split("?")[1]).get("tab") || "Pending",
+  );
+  const { data, error, pager } = usePaged<Approval>(
+    tab !== "Blockers" ? p + "/approvals?decided=" + (tab === "History") : null,
+  );
+  const { data: blockers, error: bErr } = useResource<Blocker[]>(
+    tab === "Blockers" ? p + "/blockers" : null,
+  );
+  const items = data?.filter(
+    (r) => (r.status === "pending") === (tab === "Pending"),
+  );
+  return (
+    <>
+      <Heading
+        title="Approvals & blockers"
+        detail="Separate owner decisions from unresolved dependencies and execution problems."
+      />
+      <Tabs
+        items={["Pending", "Blockers", "History"]}
+        active={tab}
+        change={change}
+      />
+      {tab === "Blockers" ? (
+        <Panel title="Internal blockers">
+          {blockers ? (
+            blockers.length ? (
+              blockers.map((b, i) => (
+                <div className="sub-item" key={i}>
+                  <div className="between">
+                    <a href={"#/tasks/" + b.id}>
+                      <b>{b.title}</b>
+                    </a>
+                    <Badge value={b.status} />
+                  </div>
+                  {b.parent_id ? (
+                    <p>
+                      Waiting for{" "}
+                      <a href={"#/tasks/" + b.parent_id}>{b.parent}</a> ·{" "}
+                      {b.parent_status}
+                    </p>
+                  ) : (
+                    <p>{b.reason} Review the last attempt before recovery.</p>
+                  )}
+                </div>
+              ))
+            ) : (
+              <Empty title="No internal blockers" />
+            )
+          ) : (
+            <Wait error={bErr} />
+          )}
+        </Panel>
+      ) : items ? (
+        <div className="stack">
+          {items.length ? (
+            items.map((r) => (
+              <Panel key={r.id} className="decision">
+                <div className="between">
+                  <div className="ident">
+                    <span
+                      className={
+                        "glyph " + (r.kind === "founder" ? "amber" : "")
+                      }
+                    >
+                      <ShieldCheck />
+                    </span>
+                    <div>
+                      <h3>{r.title || r.operation || "Review request"}</h3>
+                      <small>
+                        {r.kind === "founder"
+                          ? "Owner decision"
+                          : "Independent review"}{" "}
+                        · {age(r.created_at)}
+                      </small>
+                    </div>
+                  </div>
+                  <Badge value={r.status} />
+                </div>
+                <p>{r.reason}</p>
+                {r.params && (
+                  <details>
+                    <summary>Inspect requested operation</summary>
+                    <Json value={r.params} />
+                  </details>
+                )}
+                {r.decision && (
+                  <p className="notice">
+                    {r.decision} · {short(r.decided_by)}
+                  </p>
+                )}
+                <div className="between">
+                  <div className="row">
+                    {r.task_id && (
+                      <a className="see" href={"#/tasks/" + r.task_id}>
+                        Inspect task <ArrowRight />
+                      </a>
+                    )}
+                    <small>{short(r.id)}</small>
+                  </div>
+                  {r.status === "pending" &&
+                    approve &&
+                    (r.kind !== "founder" || manage) && (
+                      <div className="actions">
+                        <button
+                          onClick={() =>
+                            show(
+                              "Reject request",
+                              <Review item={r} allow={false} />,
+                            )
+                          }
+                        >
+                          <X />
+                          Reject
+                        </button>
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            show("Approve request", <Review item={r} allow />)
+                          }
+                        >
+                          <Check />
+                          Approve
+                        </button>
+                      </div>
+                    )}
+                </div>
+              </Panel>
+            ))
+          ) : (
+            <Panel>
+              <Empty
+                title={
+                  tab === "Pending"
+                    ? "No decisions pending"
+                    : "No past decisions"
+                }
+              />
+            </Panel>
+          )}
+          {pager}
+        </div>
+      ) : (
+        <Wait error={error} />
+      )}
+    </>
+  );
+}
+
+function AuditFeed({ logs }: { logs: boolean }) {
+  const { p, show, overview, me } = useDesk();
+  const [cursors, set] = useState<number[]>([0]);
+  const cursor = cursors.at(-1)!;
+  const { data, error } = useResource<(Log | AuditEvent)[]>(
+    p +
+      (logs
+        ? "/logs?limit=51&before="
+        : "/events?descending=true&limit=51&after=") +
+      cursor,
+  );
+  if (!data) return <Wait error={error} />;
+  const actor = (id: string) =>
+    id === me.id
+      ? me.name
+      : id === "system"
+        ? "ADC Core"
+        : nameOf([...overview.agents, ...overview.workers], id);
+  return (
+    <Panel
+      title={logs ? "Execution logs" : "Event ledger"}
+      aside={<small>Most recent first</small>}
+    >
+      {data.length ? (
+        data.slice(0, 50).map((row) =>
+          "level" in row ? (
+            <div className="logline" key={row.seq}>
+              <small>
+                {fullTime(row.at)} · {short(row.run_id)} · {row.level}
+              </small>
+              <code>{row.message}</code>
+            </div>
+          ) : (
+            <LinkRow
+              key={row.id}
+              title={row.type}
+              detail={
+                fullTime(row.at) +
+                " · " +
+                actor(row.source) +
+                " · " +
+                (row.task_id ? short(row.task_id) : short(row.id))
+              }
+              action={() =>
+                show(
+                  row.type,
+                  <div className="stack">
+                    {row.task_id && (
+                      <a href={"#/tasks/" + row.task_id} className="see">
+                        Open task <ArrowRight />
+                      </a>
+                    )}
+                    <Json value={row} />
+                  </div>,
+                  true,
+                )
+              }
+            />
+          ),
+        )
+      ) : (
+        <Empty title="No entries yet" />
+      )}
+      <div className="pager">
+        <small>Page {cursors.length}</small>
+        <button
+          className="icon"
+          aria-label="Previous page"
+          disabled={cursors.length === 1}
+          onClick={() => set(cursors.slice(0, -1))}
+        >
+          <ChevronLeft />
+        </button>
+        <button
+          className="icon"
+          aria-label="Next page"
+          disabled={data.length <= 50}
+          onClick={() => set([...cursors, data[49].seq])}
+        >
+          <ChevronRight />
+        </button>
+      </div>
+    </Panel>
+  );
+}
+export function Audit() {
+  const { overview: o } = useDesk();
+  const [tab, change] = useState("Audit");
+  return (
+    <>
+      <Heading
+        title="Logs & usage"
+        detail="Inspect events, redacted executor output and reported model usage."
+      />
+      <Tabs
+        items={["Audit", "Execution logs", "Usage"]}
+        active={tab}
+        change={change}
+      />
+      {tab === "Usage" ? (
+        <Panel title="Reported usage">
+          {o.usage.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>Runs</th>
+                    <th>Input tokens</th>
+                    <th>Output tokens</th>
+                    <th>Reported cost</th>
+                    <th>Priced runs</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {o.usage.map((u) => (
+                    <tr key={u.agent_id}>
+                      <td>{nameOf(o.agents, u.agent_id)}</td>
+                      <td>{u.runs}</td>
+                      <td>{u.input_tokens ?? "Unknown"}</td>
+                      <td>{u.output_tokens ?? "Unknown"}</td>
+                      <td>
+                        {u.cost_usd != null
+                          ? "$" + u.cost_usd.toFixed(6)
+                          : "Unknown"}
+                      </td>
+                      <td>
+                        {u.priced_runs}/{u.runs}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="padded">
+                Totals include only values reported by the executor. Missing
+                prices stay unknown.
+              </p>
+            </div>
+          ) : (
+            <Empty title="No run data yet" />
+          )}
+        </Panel>
+      ) : (
+        <AuditFeed key={tab} logs={tab !== "Audit"} />
+      )}
+    </>
+  );
+}
+
+export function CredentialForm({ agent }: { agent?: Agent }) {
+  const { p, show, refresh } = useDesk();
+  return (
+    <Form
+      label="Issue credential"
+      submit={async (f) => {
+        const result = await api<{ token: string }>(
+          p + "/credentials",
+          "POST",
+          {
+            label: val(f, "label"),
+            permissions: list(f, "permissions"),
+            agent_id: agent?.id,
+            days: Number(val(f, "days")),
+          },
+        );
+        refresh();
+        show(
+          "New credential",
+          <Reveal
+            detail={"Scoped to " + (agent?.name || "your local identity") + "."}
+            value={result.token}
+          />,
+        );
+      }}
+    >
+      <label>
+        Label
+        <input name="label" required placeholder="e.g. Local MCP client" />
+      </label>
+      <fieldset>
+        <legend>Scopes</legend>
+        <div className="checks">
+          {(
+            agent?.permissions || [
+              "monitor",
+              "read",
+              "dispatch",
+              "approve",
+              "manage",
+            ]
+          ).map((v) => (
+            <label key={v}>
+              <input
+                type="checkbox"
+                name="permissions"
+                value={v}
+                defaultChecked={
+                  agent ? ["read", "inbox"].includes(v) : v === "monitor"
+                }
+              />
+              {v}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label>
+        Validity in days
+        <input
+          name="days"
+          type="number"
+          defaultValue={30}
+          min={1}
+          max={365}
+          required
+        />
+      </label>
+      <small>
+        Issue only the scopes this client needs. A monitor-only key reads
+        aggregate status without access to task content.
+      </small>
+    </Form>
+  );
+}
+function Access() {
+  const { p, overview, show, me } = useDesk();
+  const { data, error, pager } = usePaged<Credential>(p + "/credentials");
+  return (
+    <Panel
+      title="Scoped credentials"
+      aside={
+        <button
+          onClick={() => show("Issue my project token", <CredentialForm />)}
+        >
+          <KeyRound />
+          New token
+        </button>
+      }
+    >
+      {data ? (
+        data.length ? (
+          data.map((c) => (
+            <div className="sub-item" key={c.id}>
+              <div className="between">
+                <b>{c.label}</b>
+                <Badge
+                  value={
+                    c.revoked_at
+                      ? "revoked"
+                      : c.expires_at * 1000 < Date.now()
+                        ? "expired"
+                        : "active"
+                  }
+                />
+              </div>
+              <small>
+                {c.kind} ·{" "}
+                {nameOf(
+                  [...overview.agents, ...overview.workers, me],
+                  c.subject,
+                )}{" "}
+                · {c.scopes.join(", ")}
+              </small>
+              <div className="between">
+                <small>
+                  Expires {fullTime(c.expires_at)} · Last used{" "}
+                  {age(c.last_used)}
+                </small>
+                {!c.revoked_at && (
+                  <button
+                    className="text-danger"
+                    onClick={() =>
+                      show(
+                        "Revoke credential",
+                        <Confirm
+                          path={p + "/credentials/" + c.id}
+                          method="DELETE"
+                          text="Immediately revoke this credential and its OAuth token family, if applicable."
+                          danger
+                          label="Revoke"
+                        />,
+                      )
+                    }
+                  >
+                    Revoke
+                  </button>
+                )}
+              </div>
+            </div>
+          ))
+        ) : (
+          <Empty title="No credentials issued" />
+        )
+      ) : (
+        <Wait error={error} />
+      )}
+      {pager}
+    </Panel>
+  );
+}
+type Member = Item & { role: string };
+function MemberForm({ member }: { member?: Member }) {
+  const { p, close, refresh } = useDesk();
+  return (
+    <Form
+      label="Save member"
+      submit={async (f) => {
+        await api(p + "/members", "PUT", {
+          name: val(f, "name"),
+          role: val(f, "role"),
+          password: f.get("password") || undefined,
+        });
+        refresh();
+        close();
+      }}
+    >
+      <label>
+        Local username
+        <input
+          name="name"
+          required
+          defaultValue={member?.name}
+          readOnly={!!member}
+        />
+      </label>
+      <label>
+        Role
+        <select name="role" defaultValue={member?.role || "viewer"}>
+          <option>viewer</option>
+          <option>operator</option>
+          <option>reviewer</option>
+          <option>owner</option>
+        </select>
+      </label>
+      {!member && (
+        <label>
+          Initial password
+          <input
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+          />
+          <small>
+            Required only for new accounts. Share via a secure channel.
+          </small>
+        </label>
+      )}
+      <div className="notice">
+        Operators dispatch work. Reviewers decide independent reviews. Owners
+        also manage credentials and sensitive actions.
+      </div>
+    </Form>
+  );
+}
+function Members() {
+  const { p, me, show } = useDesk();
+  const { data, error } = useResource<Member[]>(p + "/members");
+  return (
+    <Panel
+      title="Members"
+      aside={
+        <button onClick={() => show("Add member", <MemberForm />)}>
+          <UserPlus />
+          Add member
+        </button>
+      }
+    >
+      {data ? (
+        data.map((m) => (
+          <div className="between padded" key={m.id}>
+            <div>
+              <b>{m.name}</b>
+              <small>
+                {m.role} · {short(m.id)}
+              </small>
+            </div>
+            {m.id !== me.id && (
+              <div className="actions">
+                <button
+                  onClick={() => show("Change role", <MemberForm member={m} />)}
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={() =>
+                    show(
+                      "Remove member",
+                      <Confirm
+                        method="DELETE"
+                        path={p + "/members/" + m.id}
+                        danger
+                        text={
+                          "Remove " +
+                          m.name +
+                          " from this project and revoke project tokens?"
+                        }
+                      />,
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+        ))
+      ) : (
+        <Wait error={error} />
+      )}
+    </Panel>
+  );
+}
+function Policy() {
+  const { project, p, reload, refresh, notify, close } = useDesk();
+  const choices = {
+    automation: "Enable automatic routing and configured event rules",
+    approve_all: "Require review before every task",
+    approve_cli: "Require owner approval for CLI and custom node tasks",
+    approve_api: "Require owner approval for hosted and local model API tasks",
+  };
+  return (
+    <Form
+      label="Save policy"
+      submit={async (f) => {
+        await api(p + "/policy", "PUT", {
+          ...Object.fromEntries(Object.keys(choices).map((k) => [k, f.has(k)])),
+          max_timeout: Number(val(f, "timeout")),
+        });
+        await reload();
+        refresh();
+        notify("Project policy saved");
+        close();
+      }}
+    >
+      {Object.entries(choices).map(([k, label]) => (
+        <label key={k} className="check">
+          <input
+            type="checkbox"
+            name={k}
+            defaultChecked={!!project.policy[k as keyof typeof choices]}
+          />
+          {label}
+        </label>
+      ))}
+      <label>
+        Maximum task timeout in seconds
+        <input
+          name="timeout"
+          type="number"
+          defaultValue={project.policy.max_timeout}
+          min={10}
+          max={604800}
+          required
+        />
+      </label>
+      <small>
+        Applies to new tasks. Connector writes always require a separate owner
+        decision.
+      </small>
+    </Form>
+  );
+}
+function Maintenance() {
+  const { me, overview: o, refresh, notify, show, reload, close } = useDesk();
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const policy = me.maintenance;
+  if (!policy) return null;
+  return (
+    <Panel title="Backup & upgrades">
+      <div className="padded stack">
+        <KeyValues
+          items={{
+            "Latest backup": o.last_backup?.file,
+            Completed: fullTime(o.last_backup?.at),
+            "Backup interval": policy.backup_hours
+              ? policy.backup_hours + " hours"
+              : "Manual",
+            "Scheduled copies": policy.retain,
+            "Upgrade preference": policy.upgrade_channel,
+          }}
+        />
+        <p>
+          Snapshots remain on this server. Store the master key separately.
+          Upgrades are always applied by the operator.
+        </p>
+        <div className="actions">
+          <button
+            onClick={() =>
+              show(
+                "Maintenance policy",
+                <Form
+                  submit={async (f) => {
+                    await api(root + "/maintenance", "PUT", {
+                      backup_hours: Number(val(f, "hours")),
+                      retain: Number(val(f, "retain")),
+                      upgrade_channel: val(f, "channel"),
+                    });
+                    await reload();
+                    close();
+                  }}
+                >
+                  <label>
+                    Backup interval in hours (0 for manual)
+                    <input
+                      required
+                      name="hours"
+                      type="number"
+                      defaultValue={policy.backup_hours}
+                      min={0}
+                      max={720}
+                    />
+                  </label>
+                  <label>
+                    Scheduled snapshots to retain
+                    <input
+                      required
+                      name="retain"
+                      type="number"
+                      min={1}
+                      max={100}
+                      defaultValue={policy.retain}
+                    />
+                  </label>
+                  <label>
+                    Preferred release channel
+                    <select
+                      name="channel"
+                      defaultValue={policy.upgrade_channel}
+                    >
+                      <option>manual</option>
+                      <option>stable</option>
+                      <option>preview</option>
+                    </select>
+                  </label>
+                </Form>,
+              )
+            }
+          >
+            Configure
+          </button>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await api(root + "/maintenance/backup", "POST");
+                refresh();
+                notify("Snapshot verified on the server");
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "Backup failed");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Database />
+            Back up now
+          </button>
+        </div>
+        <ErrorLine text={error} />
+      </div>
+    </Panel>
+  );
+}
+export function Settings() {
+  const { project, me, show, close, manage, notify } = useDesk();
+  const [tab, change] = useState("Project");
+  return (
+    <>
+      <Heading
+        title="Settings"
+        detail="Manage this project, personal access and host maintenance."
+      >
+        {me.admin && (
+          <button onClick={() => show("Create project", <ProjectForm />)}>
+            <Plus />
+            New project
+          </button>
+        )}
+      </Heading>
+      <Tabs
+        items={[
+          "Project",
+          ...(manage ? ["Members", "Credentials"] : []),
+          ...(me.admin ? ["Maintenance"] : []),
+        ]}
+        active={tab}
+        change={change}
+      />
+      {tab === "Project" && (
+        <div className="two-col">
+          <Panel
+            title={project.name}
+            aside={
+              manage && (
+                <button onClick={() => show("Dispatch policy", <Policy />)}>
+                  Edit policy
+                </button>
+              )
+            }
+          >
+            <div className="padded stack">
+              <small>Project namespace</small>
+              <CopyText text={project.id} />
+              <KeyValues
+                items={{
+                  Role: project.role,
+                  Automation: project.automation ? "Enabled" : "Disabled",
+                  "Review all": project.policy.approve_all
+                    ? "Required"
+                    : "Optional",
+                  "CLI approval": project.policy.approve_cli
+                    ? "Required"
+                    : "Optional",
+                  "Model API approval": project.policy.approve_api
+                    ? "Required"
+                    : "Optional",
+                  "Timeout limit": project.policy.max_timeout + "s",
+                }}
+              />
+              <div className="notice">
+                Members can read project tasks. Use separate projects for teams
+                that must not share prompts or results. Agent assignments and
+                connector routes enforce account boundaries.
+              </div>
+              <a className="see" href="#/connections">
+                Integration settings <ArrowRight />
+              </a>
+            </div>
+          </Panel>
+          <Panel title="My account">
+            <div className="padded stack">
+              <KeyValues
+                items={{
+                  Username: me.name,
+                  "Host admin": me.admin ? "Yes" : "No",
+                }}
+              />
+              <CopyText text={me.id} />
+              <button
+                onClick={() =>
+                  show(
+                    "Change password",
+                    <Form
+                      submit={async (f) => {
+                        await api(root + "/password", "POST", {
+                          current: f.get("current"),
+                          password: f.get("password"),
+                        });
+                        close();
+                        notify("Password changed");
+                      }}
+                    >
+                      <label>
+                        Current password
+                        <input
+                          name="current"
+                          type="password"
+                          autoComplete="current-password"
+                          required
+                        />
+                      </label>
+                      <label>
+                        New password
+                        <input
+                          name="password"
+                          type="password"
+                          minLength={12}
+                          autoComplete="new-password"
+                          required
+                        />
+                      </label>
+                      <p>
+                        Other sessions and your personal API keys will be
+                        revoked.
+                      </p>
+                    </Form>,
+                  )
+                }
+              >
+                <Lock />
+                Change password
+              </button>
+            </div>
+          </Panel>
+        </div>
+      )}
+      {tab === "Members" && <Members />}
+      {tab === "Credentials" && <Access />}
+      {tab === "Maintenance" && <Maintenance />}
+    </>
+  );
+}
+
+export function Consent({ pending }: { pending: string }) {
+  const { project, overview, manage } = useDesk();
+  const path = root + "/consent/" + encodeURIComponent(pending);
+  const { data, error } = useResource<{
+    name: string;
+    redirect_uri: string;
+    client_id: string;
+    resource: string;
+    scopes: string[];
+  }>(path);
+  if (!data) return <Wait error={error} />;
+  if (!manage)
+    return (
+      <Empty
+        title="Only project owners may authorize MCP"
+        body="Close this dialog, switch projects and start again from your MCP client."
+      />
+    );
+  const eligible = overview.agents.filter(
+    (a) => a.enabled && data.scopes.every((s) => a.permissions.includes(s)),
+  );
+  return (
+    <Form
+      label="Grant access"
+      disabled={!eligible.length}
+      submit={async (f) => {
+        const response = await api<{ redirect: string }>(path, "POST", {
+          agent_id: val(f, "agent"),
+          project_id: project.id,
+          allow: true,
+        });
+        window.location.replace(response.redirect);
+      }}
+    >
+      <p>
+        Only continue if you initiated this request and recognize the client and
+        return URL.
+      </p>
+      <KeyValues
+        items={{
+          Client: data.name,
+          "Client ID": data.client_id,
+          "Return URL": data.redirect_uri,
+          Resource: data.resource,
+          Project: project.name,
+          Permissions: data.scopes.join(", "),
+        }}
+      />
+      <label>
+        Act as
+        <select required name="agent">
+          <option value="">Choose an independent agent</option>
+          {eligible.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} · {a.account}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!eligible.length && <p>No agent grants all requested scopes.</p>}
+    </Form>
+  );
+}

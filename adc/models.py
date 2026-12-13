@@ -1,0 +1,259 @@
+"""Version 1 wire types."""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=96)]
+Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._-]{1,128}$")]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+Names = Annotated[list[Name], Field(max_length=32)]
+Boundary = Literal["personal", "organization"]
+Role = Literal["owner", "operator", "reviewer", "viewer"]
+AgentScope = Literal["read", "dispatch", "execute", "inbox", "approve", "tools"]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Login(Model):
+    name: Name
+    password: str = Field(min_length=1, max_length=512)
+
+
+class Setup(Login):
+    code: str = Field(min_length=16, max_length=256)
+    password: str = Field(min_length=12, max_length=512)
+    project: Name
+
+
+class Project(Model):
+    name: Name
+
+
+class Policy(Model):
+    automation: bool = False
+    approve_all: bool = False
+    approve_cli: bool = True
+    approve_api: bool = True
+    max_timeout: int = Field(86400, ge=10, le=604800)
+
+
+class Maintenance(Model):
+    backup_hours: int = Field(0, ge=0, le=720)
+    retain: int = Field(7, ge=1, le=100)
+    upgrade_channel: Literal["stable", "preview", "manual"] = "manual"
+
+
+class Member(Model):
+    name: Name
+    role: Role
+    password: str | None = Field(None, min_length=12, max_length=512)
+
+
+class Password(Model):
+    current: str = Field(max_length=512)
+    password: str = Field(min_length=12, max_length=512)
+
+
+class Credential(Model):
+    agent_id: Identifier | None = None
+    label: Name
+    permissions: Names
+    days: int = Field(30, ge=1, le=365)
+
+
+class Worker(Model):
+    name: Name
+    kind: Literal["managed", "local", "vps", "oracle", "gcp", "cloud", "custom"] = "local"
+    labels: Names = []
+    capacity: int = Field(1, ge=1, le=32)
+
+
+class Enable(Model):
+    enabled: bool
+
+
+class Enroll(Model):
+    code: str = Field(max_length=256)
+    protocol: Literal[1] = 1
+
+
+class Resources(Model):
+    platform: Name
+    architecture: Name
+    cpu_count: int | None = Field(None, ge=1, le=1048576)
+    free_disk_bytes: int | None = Field(None, ge=0, le=2**63 - 1)
+    memory_bytes: int | None = Field(None, ge=0, le=2**63 - 1)
+    local_model: Name | None = None
+    version: Name
+
+
+class Heartbeat(Model):
+    resources: Resources
+    adapters: list[Identifier] = Field(max_length=64)
+    running: list[Identifier] = Field(default=[], max_length=32)
+
+
+class Agent(Model):
+    name: Name
+    provider: Identifier
+    role: Literal["coordinator", "executor", "reviewer"] = "executor"
+    boundary: Boundary = "personal"
+    account: Name
+    capabilities: Names = []
+    models: Names = []
+    adapter: Identifier = "external"
+    worker_id: Identifier | None = None
+    connection_id: Identifier | None = None
+    permissions: list[AgentScope] = Field(default=["read", "execute", "inbox"], max_length=6)
+
+    @model_validator(mode="after")
+    def apply_role_defaults(self):
+        if "permissions" not in self.model_fields_set:
+            if self.role == "reviewer":
+                self.permissions = ["read", "approve"]
+            elif self.role == "coordinator":
+                self.permissions = ["read", "dispatch", "inbox"]
+        return self
+
+
+class Grants(Model):
+    permissions: list[AgentScope] = Field(max_length=6)
+
+
+class Task(Model):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=65536)]
+    agent_id: Identifier | None = None
+    capability: Name | None = None
+    worker_id: Identifier | None = None
+    boundary: Boundary | None = None
+    model: Name | None = None
+    priority: int = Field(0, ge=-10, le=10)
+    depends_on: list[Identifier] = Field(default=[], max_length=50)
+    session_id: Identifier | None = None
+    timeout: int = Field(900, ge=5, le=604800)
+    approval: Literal["none", "review", "founder"] = "none"
+    reason: Note | None = None
+
+
+class Workflow(Model):
+    stages: list[Task] = Field(min_length=2, max_length=20)
+
+
+class Decision(Model):
+    approve: bool
+    note: Note
+
+
+class Recover(Model):
+    mode: Literal["retry", "resume"]
+    reason: Note
+    confirmed_stopped: bool = False
+
+
+class Usage(Model):
+    input_tokens: int | None = Field(None, ge=0, le=10**12)
+    output_tokens: int | None = Field(None, ge=0, le=10**12)
+    cost_usd: float | None = Field(None, ge=0, le=10**9)
+
+
+class Progress(Model):
+    event_id: Identifier
+    kind: Literal["accept", "start", "heartbeat", "log", "checkpoint", "complete", "fail", "cancel"]
+    message: str | None = Field(None, max_length=65536)
+    level: Literal["info", "warning", "error"] = "info"
+    external_session: str | None = Field(None, min_length=1, max_length=512)
+    link: str | None = Field(None, max_length=2048)
+    checkpoint: dict[str, Any] | None = None
+    evidence: list[Note] = Field(default=[], max_length=32)
+    usage: Usage | None = None
+
+    @field_validator("link")
+    @classmethod
+    def valid_link(cls, v):
+        from urllib.parse import urlsplit
+
+        if v is not None:
+            u = urlsplit(v)
+            if (
+                u.scheme != "https"
+                or not u.hostname
+                or u.username
+                or u.password
+                or u.query
+                or u.fragment
+            ):
+                raise ValueError("Provide a permanent HTTPS URL without credentials or query parameters")
+        return v
+
+
+class Subscription(Model):
+    agent_id: Identifier
+    url: str = Field(min_length=10, max_length=2048)
+    types: Names = []
+    days: int = Field(30, ge=1, le=365)
+
+
+class Renewal(Model):
+    days: int = Field(30, ge=1, le=365)
+
+
+class Connection(Model):
+    name: Name
+    provider: Identifier
+    auth: Identifier
+    boundary: Boundary
+    config: dict[str, Any] = {}
+    secrets: dict[str, str] = {}
+
+
+class ToolGrant(Model):
+    operations: list[Identifier] = Field(max_length=64)
+
+
+class Action(Model):
+    operation: Identifier
+    params: dict[str, Any]
+
+
+class Routing(Model):
+    route_agent: Identifier | None = None
+    writeback: bool = False
+
+
+class Route(Model):
+    agent_id: Identifier
+    writeback: bool = False
+    approval: Literal["review", "founder", "none"] = "review"
+
+
+class InboxReview(Model):
+    reviewed: bool
+
+
+class Reconciliation(Model):
+    outcome: Literal["confirmed", "not_applied"]
+    evidence: Note
+
+
+class AgentProfile(Model):
+    role: Literal["coordinator", "executor", "reviewer"]
+    capabilities: Names
+    models: Names
+
+
+class CapabilityRecord(Model):
+    capability: Literal[
+        "mcp", "execution", "continuation", "native_wakeup", "subscription_renewal", "webhook"
+    ]
+    finding: Literal["observed", "unavailable", "unsupported", "experimental", "unknown"]
+    client_version: Name
+    evidence: Note
+
+
+class WorkerProfile(Model):
+    capacity: int = Field(ge=1, le=32)
+    labels: Names

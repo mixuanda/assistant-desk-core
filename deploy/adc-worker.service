@@ -1,0 +1,27 @@
+[Unit]
+Description=Assistant Desk Core outbound text worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adc-worker
+Group=adc-worker
+StateDirectory=adc-worker
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/adc-worker
+LoadCredential=node.json:/etc/adc-worker/node.json
+EnvironmentFile=-/etc/adc-worker/access.env
+ExecStart=/opt/adc/.venv/bin/adc worker --file %d/node.json --directory /var/lib/adc-worker --adapters text
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

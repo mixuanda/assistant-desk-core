@@ -1,0 +1,22 @@
+services:
+  adc:
+    build: .
+    image: assistant-desk-core:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      ADC_ORIGIN: ${ADC_ORIGIN:-http://127.0.0.1:8787}
+      ADC_LOCAL_WORKER: ${ADC_LOCAL_WORKER:-true}
+      ADC_WEBHOOK_HOSTS: ${ADC_WEBHOOK_HOSTS:-}
+      ADC_MCP_REDIRECTS: ${ADC_MCP_REDIRECTS:-}
+    volumes:
+      - state:/var/lib/adc
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  state:

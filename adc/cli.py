@@ -1,0 +1,285 @@
+"""Local operator commands. Host access has the same trust as the database owner."""
+
+import argparse
+import asyncio
+import getpass
+import json
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+import uvicorn
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from . import __version__, maintenance, transfer
+from .accounts import Setup, bootstrap
+from .adapters.base import AdapterError
+from .config import Settings, private_write
+from .db import SCHEMA_VERSION, Store, verify
+from .events import emit
+from .identity import ROLES, issue
+from .integrations import setup_connection
+from .main import STATIC, create_app
+from .models import Agent, Connection, Policy, Worker
+from .protocols.mcp import stdio
+from .registry import register_agent, register_worker
+from .security import json_text, require
+from .workers.local_model import LocalModel
+from .workers.node import Remote, RunError, enroll, poll
+
+
+def arguments():
+    p = argparse.ArgumentParser(prog="adc", description="Assistant Desk Core")
+    p.add_argument("--version", action="version", version=__version__)
+    commands = p.add_subparsers(dest="cmd", required=True)
+    serve = commands.add_parser("serve", help="Run a single control plane process")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8787)
+    init = commands.add_parser("init", help="Create the first administrator and project")
+    init.add_argument("--name", default="admin")
+    init.add_argument("--project", required=True)
+    init.add_argument("--password-file", type=Path)
+    commands.add_parser("projects")
+    commands.add_parser("doctor")
+    configure = commands.add_parser("configure", help="Apply an additive JSON project manifest")
+    configure.add_argument("project")
+    configure.add_argument("manifest", type=Path)
+    configure.add_argument("--output", type=Path, required=True)
+    key = commands.add_parser("token", help="Issue a scoped key into a new private file")
+    key.add_argument("project")
+    key.add_argument("--subject", required=True)
+    key.add_argument("--scopes", nargs="+", required=True)
+    key.add_argument("--days", type=int, default=30, choices=range(1, 366), metavar="DAYS")
+    key.add_argument("--output", type=Path, required=True)
+    commands.add_parser("backup")
+    restore = commands.add_parser("restore")
+    restore.add_argument("snapshot", type=Path)
+    restore.add_argument("--key", required=True, type=Path)
+    restore.add_argument("--to", required=True, type=Path)
+    activate = commands.add_parser("activate")
+    activate.add_argument("--source-stopped", required=True, metavar="EVIDENCE")
+    mcp = commands.add_parser("mcp", help="Start a scoped stdio bridge")
+    mcp.add_argument("--origin", default=os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787"))
+    pair = commands.add_parser("pair", help="Enroll a remote node")
+    pair.add_argument("--origin", required=True)
+    pair.add_argument("--file", required=True, type=Path)
+    pair.add_argument("--code-file", type=Path)
+    worker = commands.add_parser("worker", help="Poll outbound for approved work")
+    worker.add_argument("--file", required=True, type=Path)
+    worker.add_argument("--directory", type=Path, required=True)
+    worker.add_argument("--adapters", nargs="+", default=["text"])
+    worker.add_argument("--local-model", help="Exact model ID for the local-model adapter")
+    worker.add_argument("--local-port", type=int, help="Loopback model server port, default 11434")
+    worker.add_argument("--local-key-file", type=Path, help="Optional private model-server credential")
+    migrate = commands.add_parser("migrate")
+    migrate.add_argument("project")
+    sub = migrate.add_subparsers(dest="mode", required=True)
+    for mode in ("stage", "diff"):
+        sub.add_parser(mode).add_argument("bundle", type=Path)
+    for mode in ("adopt", "release", "export"):
+        s = sub.add_parser(mode)
+        s.add_argument("key")
+        if mode == "adopt":
+            s.add_argument("--fingerprint", required=True)
+        if mode != "export":
+            s.add_argument("--evidence", required=True)
+        if mode != "adopt":
+            s.add_argument("--output", required=True, type=Path)
+    return p.parse_args()
+
+
+def private_input(file, prompt):
+    if not file:
+        return getpass.getpass(prompt)
+    if file.stat().st_mode & 0o077:
+        raise ValueError("Protect the input file with mode 0600 first")
+    return file.read_text().strip()
+
+
+def configure(store, tx, args):
+    actor = transfer.host_owner(tx, args.project)
+    data = json.loads(args.manifest.read_text())
+    require(
+        not set(data) - {"workers", "agents", "connections", "policy", "version"}
+        and data["version"] == 1,
+        "Unknown manifest version or field",
+    )
+    outcome = {"workers": {}, "agents": {}, "connections": {}}
+    for entry in data.get("workers", []):
+        worker = register_worker(tx, actor, Worker.model_validate(entry), store.settings.local_worker)
+        outcome["workers"][worker["name"]] = worker
+    for entry in data.get("connections", []):
+        require("secrets" not in entry, "Use secret_env to reference credentials")
+        entry["secrets"] = {k: os.environ[v] for k, v in entry.pop("secret_env", {}).items()}
+        con = setup_connection(store, tx, actor, Connection.model_validate(entry))
+        outcome["connections"][con["name"]] = con["id"]
+    for entry in data.get("agents", []):
+        if "worker" in entry:
+            entry["worker_id"] = outcome["workers"][entry.pop("worker")]["id"]
+        agent = register_agent(tx, actor, Agent.model_validate(entry))
+        outcome["agents"][agent["name"]] = agent["id"]
+    if "policy" in data:
+        policy = Policy.model_validate(data["policy"])
+        tx.edit("projects", actor.project, policy=policy.model_dump(), automation=policy.automation)
+        emit(tx, actor.project, actor.id, "policy.updated", settings=policy.model_dump())
+    private_write(args.output, json_text(outcome).encode())
+    return {"created": {k: list(v) for k, v in outcome.items()}, "details": str(args.output)}
+
+
+def local_token(tx, args):
+    actor = transfer.host_owner(tx, args.project)
+    agent = tx.one(
+        "SELECT * FROM agents WHERE project_id=? AND id=? AND enabled=1", args.project, args.subject
+    )
+    if agent:
+        grants = agent["permissions"]
+    else:
+        user = tx.one(
+            "SELECT role FROM members WHERE project_id=? AND user_id=?", args.project, args.subject
+        )
+        require(user, "Subject must be an enabled agent or project member")
+        grants = ROLES[user["role"]] - {"founder"}
+    require(set(args.scopes) <= set(grants), "Invalid permission set")
+    result = issue(
+        tx,
+        "agent" if agent else "user",
+        args.subject,
+        args.project,
+        args.scopes,
+        "Host CLI",
+        args.days * 86400,
+    )
+    emit(
+        tx,
+        args.project,
+        actor.id,
+        "credential.issued",
+        subject=args.subject,
+        credential=result["id"],
+        scopes=args.scopes,
+    )
+    private_write(args.output, result.pop("token").encode())
+    return result
+
+
+def migrate(tx, args):
+    actor = transfer.host_owner(tx, args.project)
+    if args.mode in {"diff", "stage"}:
+        bundle = transfer.Bundle.model_validate_json(args.bundle.read_bytes())
+        return transfer.inventory(tx, actor, bundle, args.mode == "stage")
+    if args.mode == "adopt":
+        return transfer.adopt(tx, actor, args.key, args.fingerprint, args.evidence)
+    record = (
+        transfer.release(tx, actor, args.key, args.evidence)
+        if args.mode == "release"
+        else transfer.export(tx, args.project, args.key)
+    )
+    private_write(args.output, json_text(record).encode())
+    return {"output": str(args.output), "owner": record["owner"]}
+
+
+def run(args):
+    cmd = args.cmd
+    if cmd == "mcp":
+        return stdio(args.origin)
+    if cmd == "pair":
+        code = private_input(args.code_file, "One-time code: ")
+        return {"worker": enroll(args.origin, code, args.file)}
+    if cmd == "worker":
+        model = None
+        if "local-model" in args.adapters:
+            model = LocalModel(
+                args.local_model,
+                args.local_port if args.local_port is not None else 11434,
+                args.local_key_file,
+            )
+        elif any(v is not None for v in (args.local_model, args.local_port, args.local_key_file)):
+            raise RunError("Enable --adapters local-model for model server options.")
+        return asyncio.run(poll(Remote(args.file, args.directory, args.adapters, model)))
+    if cmd == "restore":
+        maintenance.restore(args.snapshot, args.key, args.to)
+        return {"status": "fenced", "home": str(args.to)}
+    cfg = Settings.load(getattr(args, "port", 8787))
+    if cmd == "serve":
+        app = create_app(cfg)
+        store = app.state.store
+        if store.setup_file.exists() and not cfg.setup_code:
+            print(
+                f"First run: read the one-time setup code from {store.setup_file}",
+                file=sys.stderr,
+                flush=True,
+            )
+        uvicorn.run(
+            app,
+            host=args.host,
+            port=args.port,
+            access_log=False,
+            proxy_headers=False,
+            workers=1,
+            timeout_graceful_shutdown=10,
+        )
+        return
+    store = Store(cfg)
+    if cmd == "init":
+        password = private_input(args.password_file, "New administrator password: ")
+        with store.tx(write=False) as tx:
+            require(not tx.one("SELECT 1 FROM users"), "Already initialized")
+        user, pid = bootstrap(
+            store,
+            Setup(name=args.name, password=password, project=args.project, code=store.setup_code()),
+        )
+        return {"user_id": user, "project_id": pid}
+    if cmd == "backup":
+        return maintenance.snapshot(store, "host")
+    if cmd == "activate":
+        require(args.source_stopped.strip(), "Record evidence that the source is stopped")
+        maintenance.activate(store, args.source_stopped)
+        return {"activated": True, "restart_required": True}
+    if cmd == "doctor":
+        with sqlite3.connect(cfg.database) as db:
+            verify(db)
+        with store.tx(write=False) as tx:
+            return {
+                "schema": SCHEMA_VERSION,
+                "version": __version__,
+                "origin": cfg.origin,
+                "database": "ok",
+                "dashboard": (STATIC / "index.html").is_file(),
+                "fenced": tx.meta("fenced", False),
+                "initialized": bool(tx.one("SELECT 1 FROM users")),
+                "local_worker": cfg.local_worker,
+            }
+    with store.tx() as tx:
+        if cmd == "projects":
+            return tx.all("SELECT id,name FROM projects")
+        require(not tx.meta("fenced"), "Restored installation is fenced")
+        if cmd == "token":
+            return local_token(tx, args)
+        if cmd == "configure":
+            return configure(store, tx, args)
+        if cmd == "migrate":
+            return migrate(tx, args)
+
+
+def main():
+    os.umask(0o077)
+    try:
+        result = run(arguments())
+        if result is not None:
+            print(json.dumps(result, indent=2))
+    except KeyboardInterrupt:
+        return
+    except ValidationError as exc:
+        sys.exit("Invalid fields: " + ", ".join(".".join(map(str, e["loc"])) for e in exc.errors()))
+    except HTTPException as exc:
+        sys.exit(exc.detail)
+    except (ValueError, OSError, AdapterError, RunError) as exc:
+        sys.exit(str(exc))
+    except (sqlite3.Error, KeyError, TypeError) as exc:
+        sys.exit(f"Operation failed ({type(exc).__name__}). Check configuration, IDs, and uniqueness.")
+
+
+if __name__ == "__main__":
+    main()

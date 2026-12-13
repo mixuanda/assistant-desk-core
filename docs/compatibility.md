@@ -1,0 +1,74 @@
+# Compatibility and evidence
+
+This matrix describes ADC 0.1.0a1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+
+| Label | Meaning |
+| --- | --- |
+| Verified locally | Observed on the stated build or transport with synthetic work. Limited to the named path. |
+| Official interface | A documented upstream API or protocol is the intended path. This label alone says nothing about the tested account. |
+| Experimental | Adapter code is available. A real provider round trip still needs verification. |
+| Unknown | No entitlement or working interface has been established for this client. |
+| Unavailable | The target account or administrator has explicitly denied or withheld access. Record this per deployment. |
+| Unsupported | No implementation for that capability in this release. |
+
+## Distribution and core
+
+| Environment or path | Status | What was exercised |
+| --- | --- | --- |
+| Native Linux x86_64 | Verified locally | Python 3.12, uv 0.13.9, Node 24, npm 11. Empty home, local owner, manifest, source and wheel, browser setup, worker and session continuation. |
+| Docker Compose, Linux x86_64 | Verified locally | Docker Engine 29, Compose v2, non-root image, loopback networking, setup, separate worker, return receipt, backup and persistence after restart. |
+| Linux ARM64 | Unknown | No native ARM64 execution evidence. Build from source on the actual host and repeat the platform checks. |
+| macOS and Windows | Unknown | Use a Linux host or supported Linux container environment. Native CLI process control assumes POSIX. |
+| Local Chrome/Chromium | Verified locally | Fresh browser setup, manual task, result and second turn. Desktop and mobile-width layouts. |
+| VPS, OCI, GCP, other cloud workers | Experimental | Same outbound REST pair and lease protocol. A separate process was verified on Linux loopback. Public routing, IAM and the actual cloud host remain installation-specific. |
+| Managed text analysis | Verified locally | Real deterministic word analysis and digest, persisted multi-turn state and handoff. No hosted model needed. |
+| Local model server on a paired worker | Verified locally | Two real CPU generations with a temporary Chat Completions endpoint and a small 15M-parameter language model. Matched model ID, owner approval, actual prior context, result digest and token counts. Specific Ollama and llama.cpp releases are unverified. |
+| REST v1, poll, events and explicit receipts | Verified locally | Scoped reads, task transitions, limits, cancellation, identity and replay checks. |
+| MCP Streamable HTTP and stdio | Verified locally | Official MCP Python SDK 1.30.0 using protocol `2025-11-25`. Initialization, tools, identity and targeted inbox. Generated JSON and TOML configurations exercised with the stdio bridge. Other advertised protocol versions require separate client checks. |
+| Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
+| MCP public-client OAuth | Local protocol checks | Allowlisted redirect, owner consent, S256, code exchange, refresh rotation and reuse rejection. Vendor clients must be checked independently. |
+| Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
+| Cloudflare Tunnel and Access | Deployment recipe | Optional [network configuration](cloudflare.md). No provider account or DNS changes are required for local use. |
+| Multi-writer control planes, arbitrary shell over MCP, password or cookie delegation | Unsupported | One control-plane process owns the store. Use the scoped worker protocol. |
+
+## AI clients
+
+Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client that exposes no supported automation path can still be tracked as an independent identity with manual coordination. An identity label cannot execute a client on its own.
+
+| Client | Forward path | Live result / continuation | Reverse path to verify |
+| --- | --- | --- | --- |
+| ChatGPT personal / Pro | Account-authorized remote MCP if available | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
+| Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
+| Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
+| Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Codex CLI 0.172.0-alpha.2 read the example TOML in an isolated home. Signed-in execution unknown. | Worker poll, thread ID and resume |
+| Codex Cloud | Official connector or authorized task host if available | Unknown | Check cloud-specific events and execution ownership |
+| Business Workspace Agent | Organization-authorized MCP where available | Unknown | Verify workspace policy and per-agent inbox |
+| Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
+| Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
+| Claude Code | Experimental local CLI adapter or separate MCP coordinator | Unknown | CLI result and resumed session |
+| Cowork | Supported client connector where available | Unknown | Client-side tool confirmation and return path |
+| Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
+| Gemini CLI | Experimental local CLI adapter | Unknown | Structured output, session ID and resume |
+| Antigravity | External connector or compatible worker | Unknown | Its own grants and event handling |
+| Gemini Agent | Authorized external interface when offered | Unknown | Verify its own wake-up semantics |
+| Minis | Authorized external interface when offered | Unknown | Verify availability first |
+| Workspace Agent | Organization-approved connector | Unknown | Agent permissions and events separate from office access |
+| OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |
+| Custom client | REST v1 or MCP | Verified locally for sample client | Explicit targeted receipt verified locally |
+
+ADC does not implement vendor-specific native wake-up, automatic consumer account login, a hosted IDE or a generic launch API for cloud agents. Check official client documentation and your account before using a private vendor tunnel or event subscription. A signed webhook is proof of transport only. Keep unavailable subscriptions off and use [authorized polling](events.md).
+
+## Work platforms
+
+Each row uses an official interface and is experimental until a live account completes its own check. Local fixtures validate application logic only. Preserve the original provider object, author and receipt when checking a write.
+
+| Adapter | Implemented surface | Verification still required |
+| --- | --- | --- |
+| [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | Local signed stop and routing checks passed. Live Agent Session timing, identity, original issue, independent author, response and continuation |
+| [Slack](integrations/slack.md) | Bot token or OAuth, channel and thread operations, mentions, review buttons, replies and deduplication | Workspace installation, actual bot author, thread permissions and interactive callback |
+| [Google](integrations/google.md) | Separate personal and hosted identities, Gmail, Drive, Calendar, Docs and Sheets | Personal and Workspace OAuth, least-privilege data access, write and readback for each approved operation |
+| [GitHub](integrations/github.md) | Pinned GitHub App installation, one repository, issue, pull, checks, workflow runs, comments and events | Installation scope, webhook, delivery evidence, bot author and repository policy |
+| [Microsoft](integrations/microsoft.md) | Delegated Outlook mail, calendar listing, OneDrive metadata and folder creation | Account tenant, Graph scopes, read and permitted write evidence |
+| [Custom webhook](events.md) | Configured HMAC, replay controls and optional reviewed route | Local signed probe, duplicate detection and invalid signature refusal passed. Verify a remote producer and an authenticated consumer separately. |
+
+Check the running operation catalog under **Connections** or `GET /api/v1/catalog`. Operations beyond those listed in each guide are unsupported until implemented and reviewed. API scope approval can be broader than the operations permitted inside ADC. Grant both layers narrowly.

@@ -1,0 +1,269 @@
+export type Item = { id: string; name: string };
+export type Policy = {
+  automation: boolean;
+  approve_all: boolean;
+  approve_cli: boolean;
+  approve_api: boolean;
+  max_timeout: number;
+};
+export type Project = Item & {
+  role: string;
+  automation: boolean;
+  policy: Policy;
+};
+export type Account = Item & {
+  projects: Project[];
+  origin: string;
+  admin: boolean;
+  local_worker: boolean;
+  maintenance?: {
+    backup_hours: number;
+    retain: number;
+    upgrade_channel: string;
+  };
+};
+export type Agent = Item & {
+  provider: string;
+  role: string;
+  boundary: string;
+  adapter: string;
+  account: string;
+  models: string[];
+  capabilities: string[];
+  permissions: string[];
+  worker_id?: string;
+  connection_id?: string;
+  availability: string;
+  enabled: boolean;
+  last_seen?: number;
+};
+export type Worker = Item & {
+  kind: string;
+  availability: string;
+  labels: string[];
+  capacity: number;
+  busy: number;
+  enabled: boolean;
+  resources: {
+    platform?: string;
+    architecture?: string;
+    version?: string;
+    cpu_count?: number;
+    free_disk_bytes?: number;
+    memory_bytes?: number;
+    local_model?: string;
+  };
+  adapters: string[];
+  heartbeat?: number;
+  code?: string;
+};
+export type Session = {
+  id: string;
+  worker_id?: string;
+  agent_id: string;
+  external_id?: string;
+  status: string;
+  link?: string;
+  checkpoint?: object;
+  updated_at: number;
+  tasks?: Task[];
+};
+export type Task = {
+  id: string;
+  title: string;
+  agent_id: string;
+  priority: number;
+  session_id: string;
+  status: string;
+  worker_id?: string;
+  updated_at: number;
+  created_at: number;
+  model?: string;
+  reason?: string;
+  prompt?: string;
+  result?: { text: string; reported_by?: string; agent_id?: string };
+  evidence?: string[];
+  current_run?: string;
+  session?: Session;
+  runs?: Run[];
+  dependencies?: Task[];
+  approvals?: Approval[];
+  writebacks?: Action[];
+  stage?: number;
+  workflow_id?: string;
+  source_json?: object;
+  ownership: string;
+  cursor: number;
+  requester: string;
+};
+export type Run = {
+  id: string;
+  session_id: string;
+  actor: string;
+  status: string;
+  attempt: number;
+  dispatched_at: number;
+  accepted_at?: number;
+  started_at?: number;
+  ended_at?: number;
+  deadline: number;
+  lease_until: number;
+  evidence: string[];
+  usage?: object;
+  reason?: string;
+};
+export type AuditEvent = {
+  seq: number;
+  id: string;
+  type: string;
+  at: number;
+  source: string;
+  task_id?: string;
+  session_id?: string;
+  data: Record<string, unknown>;
+  recipients: string[];
+  received_at?: number;
+};
+export type Log = {
+  seq: number;
+  at: number;
+  message: string;
+  level: string;
+  run_id: string;
+};
+export type Approval = {
+  id: string;
+  task_id?: string;
+  action_id?: string;
+  status: string;
+  kind: string;
+  reason: string;
+  title?: string;
+  params?: object;
+  created_at: number;
+  decision?: string;
+  decided_by?: string;
+  operation?: string;
+};
+export type Usage = {
+  agent_id: string;
+  runs: number;
+  reported: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number;
+  priced_runs: number;
+};
+export type Overview = {
+  checks: { connected: boolean; receipt: boolean; completed: boolean };
+  as_of: number;
+  tasks: Record<string, number>;
+  counts: Record<string, number>;
+  workers: Worker[];
+  agents: Agent[];
+  activity: AuditEvent[];
+  recent: Task[];
+  usage: Usage[];
+  by_day: { day: string; created: number; succeeded: number }[];
+  last_backup?: { file: string; at: number };
+};
+export type Operation = {
+  description: string;
+  write: boolean;
+  required: string[];
+  optional: string[];
+  scopes: string[];
+};
+export type Spec = {
+  name: string;
+  auth: string[];
+  protocol: string;
+  status: string;
+  requirements: Record<string, string[]>;
+  operations: Record<string, Operation>;
+  config_fields: string[];
+  note: string;
+  inbound: boolean;
+  automatic_reply?: string;
+  base_scopes: string[];
+};
+export type Catalog = {
+  agents: Record<
+    string,
+    {
+      name: string;
+      adapter: string;
+      status: string;
+      note: string;
+      external_client: boolean;
+    }
+  >;
+  connections: Record<string, Spec>;
+  oauth_callback: string;
+};
+export type Connection = Item & {
+  identity?: string;
+  provider: string;
+  status: string;
+  boundary: string;
+  auth: string;
+  config: { operations?: string[]; route_agent?: string; writeback?: boolean };
+  scopes: string[];
+  diagnostic?: string;
+  tested_at?: number;
+  expires_at?: number;
+  callback?: string;
+};
+export type Action = {
+  id: string;
+  task_id?: string;
+  connection_id: string;
+  status: string;
+  operation: string;
+  result?: object;
+  error?: string;
+  created_at: number;
+  params?: object;
+};
+export type Incoming = {
+  id: string;
+  connection_id: string;
+  task_id?: string;
+  kind: string;
+  source_json: object;
+  summary: string;
+  status: string;
+  at: number;
+};
+export type Subscription = {
+  id: string;
+  url: string;
+  agent_id: string;
+  expires_at: number;
+  status: string;
+  last_success?: number;
+  last_error?: string;
+  types: string[];
+};
+export type Delivery = {
+  id: string;
+  subscription_id: string;
+  event_id: string;
+  task_id?: string;
+  status: string;
+  type: string;
+  attempts: number;
+  last_error?: string;
+  delivered_at?: number;
+  next_at: number;
+};
+export type Credential = {
+  id: string;
+  kind: string;
+  label: string;
+  subject: string;
+  expires_at: number;
+  last_used?: number;
+  revoked_at?: number;
+  scopes: string[];
+};

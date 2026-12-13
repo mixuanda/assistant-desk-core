@@ -1,0 +1,47 @@
+# Backup, restore and fencing
+
+An ADC snapshot contains task text, results, audit records, account data, password hashes and encrypted integration credentials. Encrypt backups at rest and in transit. The 32-byte master key is **not** part of the snapshot. Keep a protected key copy in a separate recovery system. Without the matching key the store refuses to start.
+
+## Make a consistent snapshot
+
+Use **Settings → Maintenance → Back up now** as the installation administrator or run `adc backup` with the same ADC_HOME and key as the service. For Compose use `docker compose exec adc adc backup`. The command returns a filename, byte count, SHA-256 digest and timestamp. The file is in `$ADC_HOME/backups`. This uses the SQLite online backup API followed by integrity and foreign-key checks. Do not copy only a live WAL database file.
+
+1. Copy the named snapshot into protected off-host storage. For example, use `docker compose cp adc:/var/lib/adc/backups/FILENAME ./private-backup/` from a private directory. Make the destination readable only to its owner. Record a SHA-256 digest privately.
+2. Back up the matching key from your key manager or `$ADC_HOME/master.key` through a separate encrypted channel. Never put it in the snapshot archive or ordinary application logs.
+3. Back up the release revision, host settings, provider app configuration, worker directory references, callback policies and node-local session stores separately. A database snapshot cannot capture a provider session that has expired or a deleted worker directory.
+4. Configure automatic backups with **Settings → Maintenance**. Zero hours means manual only. Retention applies to scheduled snapshots. Manual snapshots require operator-managed retention. Scheduled snapshots live on the server until copied off-host.
+
+## Restore into a separate installation
+
+Use a trusted snapshot and the corresponding binary. Verify the off-host digest first. Use a mode 0600 key and a local filesystem with hard link support. ADC publishes the database only after the restore safeguards have been committed. A restore must use an empty, private destination. Keep network egress and public routing disabled for the drill.
+
+```sh
+umask 077
+adc restore /recovery/snapshot.sqlite3 --key /recovery-key/master.key --to /srv/adc-restored
+export ADC_HOME=/srv/adc-restored
+export ADC_ORIGIN=http://127.0.0.1:9797
+adc doctor
+adc serve --port 9797
+```
+
+If using a separately mounted `ADC_KEY_FILE`, point it to the same verified key or unset it when using the restored key copy. The CLI validates the key fingerprint, schema, SQLite integrity and foreign keys. The restored copy starts **fenced**. Background processing is off, broker writes are locked and old sessions, machine credentials and pending OAuth exchanges are invalidated. Sign in with an existing local account to inspect the copy. Prior unfinished runs are interrupted. Previously queued, dependency-blocked or approval-pending work gets a new owner gate. Earlier pending task decisions are withdrawn, including external review links. Automatic routing is disabled and existing subscriptions expire until explicitly renewed. Queued or unconfirmed connector actions require reconciliation.
+
+For Docker, restore with the image's `adc restore` command into a fresh, private bind mount or a new volume owned by the container user. Mount the source snapshot and key read-only and separately. For example, with a compatible host UID mapping and the same image revision:
+
+```sh
+docker run --rm --network none \
+  -v /recovery/snapshot.sqlite3:/in/state:ro \
+  -v /recovery-key/master.key:/in/key:ro \
+  -v /srv/adc-restored:/out \
+  assistant-desk-core:local restore /in/state --key /in/key --to /out
+```
+
+Verify the target volume and key mapping before starting a replacement service. Do not mount the original live volume as the restore destination.
+
+## Activate or discard
+
+1. Compare project IDs, original task IDs, ownership, statuses, evidence links, approvals, last event sequence and session references against the chosen checkpoint. Verify that API writes return 423 while fenced.
+2. For a rehearsal, stop here. Keep the production owner running. Destroy the isolated recovery copy only under your retention policy.
+3. For an approved replacement, stop **both** servers and fence the old scheduler and executors. Reconcile provider actions, subscriptions, messages, pending tasks and remote side effects since the snapshot. Check for any queued work that would duplicate a live run. Keep outbound routes closed until reconciled.
+4. Run `adc activate --source-stopped "private change reference"` on the restored directory while offline. The command records the operator's attestation. It cannot stop a different system. Restart only the replacement with its canonical origin. Reissue scoped keys, pair remote workers and confirm provider authorization before enabling external routes.
+5. Monitor leases, outstanding deliveries and uncertain actions. If activation fails, fence the replacement first, export any new authoritative changes, reconcile side effects, then restart the prior owner. Never run both as active writers.

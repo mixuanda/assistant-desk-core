@@ -1,0 +1,27 @@
+[Unit]
+Description=Assistant Desk Core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adc
+Group=adc
+WorkingDirectory=/opt/adc
+StateDirectory=adc
+StateDirectoryMode=0700
+Environment=ADC_HOME=/var/lib/adc
+EnvironmentFile=/etc/adc/adc.env
+ExecStart=/opt/adc/.venv/bin/adc serve
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

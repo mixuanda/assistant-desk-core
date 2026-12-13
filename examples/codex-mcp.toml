@@ -1,0 +1,5 @@
+# Merge only this entry into the client configuration. Use a unique local name.
+[mcp_servers.adc-studio]
+command = "/absolute/path/to/adc"
+args = ["mcp", "--origin", "http://127.0.0.1:8787"]
+env = { ADC_TOKEN_FILE = "/private/adc-studio.key" }

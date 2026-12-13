@@ -1,0 +1,19 @@
+[Unit]
+Description=Cloudflare Tunnel for Assistant Desk Core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel.token:/etc/adc/tunnel.token
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel.token
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

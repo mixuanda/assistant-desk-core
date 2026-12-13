@@ -1,31 +1,68 @@
-# Assistant Desk Core (ADC)
+# Assistant Desk Core
 
-**Connect the AI agents you already use.**
+**Connect the AI agents you already use. Build and operate your AI-native company.**
 
-Assistant Desk Core is a planned self-hosted, vendor-neutral AI agent control plane for solo founders, AI-native startups, and small teams.
+Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-## Vision
+This is a development alpha. The control plane, dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Provider adapters have different authorization and verification requirements. See the [compatibility matrix](docs/compatibility.md) before enabling an integration.
 
-Bring existing AI agents, subscriptions, collaboration tools, and execution environments into a unified, reliable operating system for AI-assisted work. Keep the tools and accounts you already use, while maintaining independent agent identities, explicit permissions, and durable task state.
+![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
-## Design goals
+*Dashboard from an isolated installation with synthetic work.*
 
-- **Personal-first, enterprise-compatible:** integrate supported personal and organizational AI accounts without conflating their authorization or data boundaries.
-- **Bring your own agents:** connect existing agents and coding assistants through supported interfaces.
-- **Bring your own tools:** treat Linear, Slack, Google Workspace, and GitHub as first-class integration targets.
-- **Bring your own infrastructure:** support self-hosted workers and extensible execution environments.
-- **Bidirectional by design:** support task dispatch, events, callbacks, and agent wake-up where officially supported.
-- **Persistent and governed:** maintain task and session state, recovery, audit trails, and human approvals.
-- **Configurable and extensible:** provide a web dashboard, connection diagnostics, documented APIs, and adapter interfaces.
+## Start locally
 
-## Project status
+With Docker and the Compose plugin, run these commands from the repository root.
 
-ADC is in initial development. The capabilities described above are design goals, not a claim of implemented integrations. Installation instructions, compatibility information, and release documentation will accompany verified implementations.
+```sh
+docker compose up --build -d
+docker compose exec adc cat /var/lib/adc/setup-code
+```
 
-## Project language
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the code once to create a local administrator and a project. Do not paste it into chat, a ticket or a log.
 
-English is the primary language for repository documentation, issues, pull requests, commit messages, code comments, and releases. A synchronized Chinese README may be provided as an optional translation.
+1. Select **Add a worker** and create a managed worker.
+2. Select **Register an agent** and register the local text analyst.
+3. Dispatch a short text sample. Inspect the result, input digest, task history and execution receipts.
+4. Choose **Continue** to process another sample with the same session. The turn count and cumulative word count should advance.
+
+The text analyst is an offline reference executor. For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
+
+[Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
+
+## How work moves
+
+- A local owner creates a project, grants project roles and binds agents to accounts and execution methods.
+- Manual tasks and staged workflows share one durable queue. Automatic routing is off by default.
+- A worker or external agent reserves a task, acknowledges it, starts execution, renews a lease and reports evidence. An open terminal or webhook response cannot complete a task.
+- Execution, event receipts and third-party replies have separate records. External writes require an owner decision in the dashboard.
+- A transactional event ledger backs live MCP inbox notifications, polling and signed outbound subscriptions. Restore into an isolated directory before resuming execution.
+
+## Documentation
+
+| Goal | Guides |
+| --- | --- |
+| Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Workers and CLI adapters](docs/workers.md) |
+| Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
+| Grant tool access | [Delegate exact operations to agents](docs/tools.md) |
+| Connect work tools | [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |
+| Build extensions | [Architecture](docs/architecture.md) · [REST reference](docs/api.md) · [Events and bidirectional delivery](docs/events.md) · [Adapter developer guide](docs/adapters.md) |
+| Operate safely | [Security](SECURITY.md) · [Troubleshooting](docs/troubleshooting.md) · [Backup and restore](docs/backup.md) · [Upgrade and migration](docs/migration.md) |
+| Evaluate readiness | [Compatibility](docs/compatibility.md) · [Acceptance](docs/acceptance.md) · [Migration coverage](docs/coverage.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) |
+
+## Development
+
+The modular Python service uses FastAPI, SQLite in WAL mode and encrypted connector credentials. A React and TypeScript dashboard ships as local static files. Install Python 3.12, uv, and Node.js 24 with npm.
+
+```sh
+uv sync --locked
+npm --prefix dashboard ci --ignore-scripts
+npm --prefix dashboard run build
+uv run adc serve
+```
+
+Read [Contributing](CONTRIBUTING.md) for the focused checks, synthetic fixture policy and release review. Repository documentation, code comments and contributions use English.
 
 ## License
 
-The project license has not yet been selected. A license will be published before the first open-source release.
+Assistant Desk Core is released under the [MIT License](LICENSE). Third-party software retains its [own licenses](docs/dependencies.md).

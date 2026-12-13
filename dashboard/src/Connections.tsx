@@ -1,0 +1,1137 @@
+import { useState } from "react";
+import { McpSetup } from "./McpSetup";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  ExternalLink,
+  Link2,
+  Plus,
+  RadioTower,
+  RefreshCw,
+  Unplug,
+} from "lucide-react";
+import {
+  age,
+  api,
+  Avatar,
+  Badge,
+  Confirm,
+  CopyText,
+  Empty,
+  ErrorLine,
+  Form,
+  fullTime,
+  Heading,
+  Json,
+  KeyValues,
+  list,
+  message,
+  nameOf,
+  Panel,
+  requestId,
+  Reveal,
+  short,
+  split,
+  Tabs,
+  titleCase,
+  useDesk,
+  usePaged,
+  useResource,
+  val,
+  Wait,
+} from "./ui";
+import type {
+  Action,
+  Connection,
+  Delivery,
+  Incoming,
+  Subscription,
+} from "./types";
+
+export function ConnectionForm() {
+  const { catalog, p, overview, refresh, show, notify } = useDesk();
+  const [provider, change] = useState("slack"),
+    [auth, authenticate] = useState("oauth"),
+    [boundary, setBoundary] = useState("organization");
+  const [ops, update] = useState<string[]>([]);
+  const spec = catalog.connections[provider];
+  const scopes = Array.from(
+    new Set([
+      ...spec.base_scopes,
+      ...ops.flatMap((k) => spec.operations[k].scopes),
+    ]),
+  );
+  const { data: members } = useResource<
+    { id: string; name: string; role: string }[]
+  >(p + "/members");
+  return (
+    <Form
+      label="Save connection"
+      submit={async (f) => {
+        const config: Record<string, unknown> = {
+          operations: list(f, "operations"),
+        };
+        for (const field of [
+          ...spec.config_fields,
+          "expected_identity",
+          "route_agent",
+        ])
+          if (val(f, field)) config[field] = val(f, field);
+        if (f.has("writeback")) config.writeback = true;
+        const secrets = Object.fromEntries(
+          spec.requirements[auth].map((k) => [k, val(f, k)]),
+        );
+        const record = await api<Connection>(p + "/connections", "POST", {
+          name: val(f, "name"),
+          provider,
+          boundary,
+          auth,
+          config,
+          secrets,
+        });
+        refresh();
+        notify("Connection saved. Verify the identity before use.");
+        show(record.name, <Connect initial={record} />);
+      }}
+    >
+      <div className="fields">
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(e) => {
+              const k = e.target.value;
+              change(k);
+              authenticate(catalog.connections[k].auth[0]);
+              update([]);
+            }}
+          >
+            {Object.entries(catalog.connections).map(([k, s]) => (
+              <option key={k} value={k}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Connection name
+          <input name="name" required placeholder="e.g. Operations bot" />
+        </label>
+        <label>
+          Boundary
+          <select
+            value={boundary}
+            onChange={(e) => setBoundary(e.target.value)}
+          >
+            <option>organization</option>
+            <option>personal</option>
+          </select>
+        </label>
+        <label>
+          Authentication
+          <select value={auth} onChange={(e) => authenticate(e.target.value)}>
+            {spec.auth.map((v) => (
+              <option key={v} value={v}>
+                {v === "oauth" ? "OAuth 2.0" : titleCase(v)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="notice">
+        {spec.protocol} · {spec.note}
+      </div>
+      {auth === "oauth" && (
+        <div>
+          <small>Register this exact OAuth callback</small>
+          <CopyText text={catalog.oauth_callback} />
+        </div>
+      )}
+      <div className="fields" key={provider + auth}>
+        {spec.requirements[auth].map((k) => (
+          <label key={k} className={k === "private_key" ? "span" : ""}>
+            {titleCase(k)}
+            {k === "private_key" ? (
+              <textarea name={k} required rows={4} autoComplete="off" />
+            ) : (
+              <input
+                type={
+                  ["client_id", "app_id", "installation_id"].includes(k)
+                    ? "text"
+                    : "password"
+                }
+                name={k}
+                autoComplete="off"
+                required
+              />
+            )}
+          </label>
+        ))}
+        {spec.config_fields
+          .filter(
+            (k) =>
+              !(k === "domain" || k === "tenant") ||
+              boundary === "organization",
+          )
+          .map((k) => (
+            <label key={k}>
+              {titleCase(k)}
+              {k === "reviewer_user" ? (
+                <select name={k}>
+                  <option value="">Optional ADC reviewer</option>
+                  {members
+                    ?.filter((v) => ["reviewer", "owner"].includes(v.role))
+                    .map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <input
+                  name={k}
+                  required={["domain", "tenant", "repository"].includes(k)}
+                  placeholder={
+                    k === "repository"
+                      ? "owner/repository"
+                      : k === "domain"
+                        ? "example.org"
+                        : k === "tenant"
+                          ? "Tenant ID"
+                          : k === "reviewer_id"
+                            ? "Slack user ID (optional)"
+                            : "Optional"
+                  }
+                />
+              )}
+            </label>
+          ))}
+        <label>
+          Expected identity
+          <input name="expected_identity" placeholder="Optional identity pin" />
+        </label>
+      </div>
+      {!!Object.keys(spec.operations).length && (
+        <fieldset>
+          <legend>Permitted operations</legend>
+          <div className="checks scroll">
+            {Object.entries(spec.operations).map(([k, v]) => (
+              <label key={k} title={v.description}>
+                <input
+                  type="checkbox"
+                  name="operations"
+                  value={k}
+                  checked={ops.includes(k)}
+                  onChange={(e) =>
+                    update(
+                      e.target.checked
+                        ? [...ops, k]
+                        : ops.filter((x) => x !== k),
+                    )
+                  }
+                />
+                {k}
+                {v.write && <small>Write</small>}
+              </label>
+            ))}
+          </div>
+          <small>
+            Writes require owner approval.{" "}
+            {scopes.length
+              ? "Requested scopes: " + scopes.join(", ")
+              : "No optional grants."}
+          </small>
+        </fieldset>
+      )}
+      {spec.inbound && (
+        <fieldset>
+          <legend>Native events</legend>
+          <label>
+            Automatic route
+            <select name="route_agent">
+              <option value="">Keep in the inbox for manual routing</option>
+              {overview.agents
+                .filter(
+                  (a) =>
+                    a.enabled &&
+                    a.permissions.includes("execute") &&
+                    a.boundary === boundary,
+                )
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {spec.automatic_reply && (
+            <label className="check">
+              <input
+                type="checkbox"
+                name="writeback"
+                disabled={!ops.includes(spec.automatic_reply)}
+              />
+              Request a reply after completion · requires {spec.automatic_reply}
+            </label>
+          )}
+          <small>
+            Requires project automation and the corresponding write grant. The
+            inbox remains available without automation.
+          </small>
+        </fieldset>
+      )}
+    </Form>
+  );
+}
+function Connect({ initial }: { initial: Connection }) {
+  const { catalog, p, refresh, show, notify, overview } = useDesk();
+  const { data } = useResource<Connection[]>(p + "/connections");
+  const c = data?.find((x) => x.id === initial.id) || initial;
+  const spec = catalog.connections[c.provider];
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const path = p + "/connections/" + c.id;
+  const { data: proof } = useResource<{
+    last_signed_event?: { at: number; kind: string };
+    last_successful_operation?: { updated_at: number; operation: string };
+    last_writeback?: { status: string };
+  }>(path + "/diagnostics");
+  async function verify(oauth: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      if (oauth) {
+        const data = await api<{ url: string }>(path + "/authorize", "POST");
+        window.location.assign(data.url);
+      } else {
+        await api(path + "/test", "POST");
+        notify(
+          c.provider === "webhook"
+            ? "Signature configuration valid"
+            : "Identity check passed",
+        );
+      }
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+  return (
+    <div className="stack">
+      <div className="between">
+        <h3>{spec.name}</h3>
+        <Badge value={c.status} />
+      </div>
+      <CopyText text={c.id} />
+      <KeyValues
+        items={{
+          Identity: c.identity,
+          Boundary: c.boundary,
+          Authentication: c.auth,
+          Protocol: spec.protocol,
+          "Last check": fullTime(c.tested_at),
+          "Credential expiry": fullTime(c.expires_at),
+          "Outbound operations": c.config.operations?.join(", ") || "None",
+          "Inbound events": spec.inbound
+            ? "Signed callback · verify with a real event"
+            : "No native wake-up configured",
+        }}
+      />
+      <div className="notice">{spec.note}</div>
+      {c.callback && (
+        <div>
+          <small>Signed event callback</small>
+          <CopyText text={c.callback} />
+        </div>
+      )}
+      {c.auth === "oauth" && (
+        <div>
+          <small>OAuth callback</small>
+          <CopyText text={catalog.oauth_callback} />
+        </div>
+      )}
+      <details>
+        <summary>Direction checks & evidence</summary>
+        <KeyValues
+          items={{
+            "Last signed event": proof?.last_signed_event
+              ? proof.last_signed_event.kind +
+                " · " +
+                fullTime(proof.last_signed_event.at)
+              : spec.inbound
+                ? "Unknown"
+                : "Unavailable",
+            "Last successful operation": proof?.last_successful_operation
+              ? proof.last_successful_operation.operation +
+                " · " +
+                fullTime(proof.last_successful_operation.updated_at)
+              : "Unknown",
+            "Latest writeback": proof?.last_writeback?.status,
+          }}
+        />
+        <small>
+          Identity checks do not confirm provider operations or native wake-up.
+        </small>
+        {proof && <Json value={proof} />}
+      </details>
+      {spec.inbound && c.status !== "revoked" && (
+        <details>
+          <summary>Configure automatic route</summary>
+          <Form
+            label="Save routing"
+            submit={async (f) => {
+              await api(path + "/routing", "PUT", {
+                route_agent: val(f, "agent") || null,
+                writeback: f.has("writeback"),
+              });
+              refresh();
+              notify("Routing updated");
+            }}
+          >
+            <label>
+              Route new requests to
+              <select name="agent" defaultValue={c.config.route_agent || ""}>
+                <option value="">Keep in the inbox</option>
+                {overview.agents
+                  .filter(
+                    (a) =>
+                      a.enabled &&
+                      a.permissions.includes("execute") &&
+                      a.boundary === c.boundary,
+                  )
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {spec.automatic_reply && (
+              <label className="check">
+                <input
+                  name="writeback"
+                  type="checkbox"
+                  defaultChecked={c.config.writeback}
+                />
+                Request an approved reply on the original thread
+              </label>
+            )}
+            <small>
+              Applies to future events only. Project automation and a verified
+              connection are required. Clear reply when switching to manual
+              routing.
+            </small>
+          </Form>
+        </details>
+      )}
+      <details>
+        <summary>Scopes & routing</summary>
+        <Json value={{ scopes: c.scopes, settings: c.config }} />
+      </details>
+      <ErrorLine text={error || c.diagnostic} />
+      {c.status !== "revoked" && (
+        <>
+          {c.auth === "oauth" && (
+            <button
+              disabled={busy}
+              className="primary"
+              onClick={() => verify(true)}
+            >
+              <ExternalLink />
+              Authorize account
+            </button>
+          )}
+          <button
+            disabled={busy}
+            className={c.auth !== "oauth" ? "primary" : ""}
+            onClick={() => verify(false)}
+          >
+            <RefreshCw />
+            {busy ? "Checking…" : "Test connection"}
+          </button>
+          {c.status === "connected" && !!c.config.operations?.length && (
+            <button
+              onClick={() =>
+                show("Run an operation", <OperationForm connection={c} />)
+              }
+            >
+              <ArrowUpRight />
+              Run an operation
+            </button>
+          )}
+          <button
+            className="text-danger"
+            onClick={() =>
+              show(
+                "Revoke " + c.name,
+                <Confirm
+                  path={path}
+                  method="DELETE"
+                  text="Remove local credentials and cancel outstanding requests that have not started. Revoke the application at the provider separately."
+                  danger
+                  label="Revoke locally"
+                />,
+              )
+            }
+          >
+            <Unplug />
+            Revoke locally
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function OperationForm({ connection: c }: { connection: Connection }) {
+  const { p, refresh, catalog, show } = useDesk();
+  const [op, setOp] = useState(c.config.operations![0]),
+    [key] = useState(requestId);
+  const spec = catalog.connections[c.provider].operations[op];
+  return (
+    <Form
+      label={spec.write ? "Request approval" : "Queue read"}
+      submit={async (f) => {
+        const params: Record<string, unknown> = {};
+        for (const k of [...spec.required, ...spec.optional])
+          if (val(f, k))
+            params[k] = k === "values" ? JSON.parse(val(f, k)) : val(f, k);
+        const action = await api<Action>(
+          p + "/connections/" + c.id + "/actions",
+          "POST",
+          { operation: op, params },
+          key,
+        );
+        refresh();
+        show("Operation receipt", <ActionData id={action.id} />, true);
+      }}
+    >
+      <label>
+        Operation
+        <select value={op} onChange={(e) => setOp(e.target.value)}>
+          {c.config.operations?.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+      </label>
+      <div className="notice">
+        {spec.description} ·{" "}
+        {spec.write ? "Requires owner approval" : "Read only"} · {c.identity}
+      </div>
+      <div className="stack" key={op}>
+        {[...spec.required, ...spec.optional].map((k) => (
+          <label key={k}>
+            {titleCase(k)}
+            {spec.optional.includes(k) && " (optional)"}
+            {["text", "values", "description"].includes(k) ? (
+              <textarea
+                name={k}
+                rows={4}
+                placeholder={k === "values" ? '[["A", "B"]]' : ""}
+                required={spec.required.includes(k)}
+              />
+            ) : (
+              <input
+                name={k}
+                placeholder={
+                  ["start", "end", "after"].includes(k)
+                    ? "ISO-8601 with timezone"
+                    : ""
+                }
+                required={spec.required.includes(k)}
+              />
+            )}
+          </label>
+        ))}
+      </div>
+    </Form>
+  );
+}
+function ActionData({ id }: { id: string }) {
+  const { p, close, refresh, notify } = useDesk();
+  const { data: a, error } = useResource<Action>(p + "/actions/" + id);
+  if (!a) return <Wait error={error} />;
+  return (
+    <div className="stack">
+      <div className="between">
+        <b>{a.operation}</b>
+        <Badge value={a.status} />
+      </div>
+      <CopyText text={id} />
+      <Json value={a.params} />
+      {a.result && <Json value={a.result} />}
+      <ErrorLine text={a.error} />
+      {["uncertain", "failed"].includes(a.status) && (
+        <Form
+          label="Record reconciliation"
+          submit={async (form) => {
+            await api(p + "/actions/" + id + "/reconcile", "POST", {
+              outcome: val(form, "outcome"),
+              evidence: val(form, "evidence"),
+            });
+            refresh();
+            close();
+            notify("Reconciliation recorded");
+          }}
+        >
+          <div className="notice warn">
+            Verify the outcome at the provider first. Recording a decision does
+            not send the request again.
+          </div>
+          <label>
+            Observed status
+            <select name="outcome" required>
+              <option value="">Choose an outcome</option>
+              <option value="confirmed">Applied by the provider</option>
+              <option value="not_applied">Not applied</option>
+            </select>
+          </label>
+          <label>
+            Evidence
+            <textarea
+              name="evidence"
+              required
+              placeholder="Provider reference or investigation notes"
+            />
+          </label>
+        </Form>
+      )}
+      {a.status === "awaiting_approval" && (
+        <a href="#/approvals" className="button primary" onClick={close}>
+          Review approval
+        </a>
+      )}
+    </div>
+  );
+}
+function IncomingData({
+  event: entry,
+  connection,
+}: {
+  event: Incoming;
+  connection: Connection;
+}) {
+  const { p, overview, close, refresh, notify, show } = useDesk();
+  const { data: event, error } = useResource<Incoming>(
+    p + "/incoming/" + entry.id,
+  );
+  if (!event) return <Wait error={error} />;
+  return (
+    <div className="stack">
+      <p className="prose">{event.summary}</p>
+      <Json value={event.source_json} />
+      {["pending", "reviewed"].includes(event.status) && (
+        <button
+          onClick={() =>
+            show(
+              "Update inbox",
+              <Confirm
+                method="PUT"
+                path={p + "/incoming/" + event.id + "/reviewed"}
+                body={{ reviewed: event.status === "pending" }}
+                text="Update the inbox without dispatching any work or sending a reply."
+              />,
+            )
+          }
+        >
+          {event.status === "pending" ? "Mark reviewed" : "Return to inbox"}
+        </button>
+      )}
+      {event.task_id ? (
+        <a className="see" href={"#/tasks/" + event.task_id}>
+          Open task <ChevronRight />
+        </a>
+      ) : (
+        event.status === "pending" && (
+          <Form
+            label="Route to agent"
+            submit={async (f) => {
+              await api(p + "/incoming/" + event.id + "/route", "POST", {
+                agent_id: val(f, "agent_id"),
+                writeback: f.has("writeback"),
+              });
+              close();
+              refresh();
+              notify("Task sent to review");
+            }}
+          >
+            <label>
+              Agent
+              <select name="agent_id" required>
+                <option value="">Choose an agent</option>
+                {overview.agents
+                  .filter(
+                    (a) =>
+                      a.enabled &&
+                      a.permissions.includes("execute") &&
+                      a.boundary === connection.boundary,
+                  )
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {connection.provider !== "webhook" && (
+              <label className="check">
+                <input type="checkbox" name="writeback" />
+                Request a reply on the original thread
+              </label>
+            )}
+          </Form>
+        )
+      )}
+    </div>
+  );
+}
+
+function SubscriptionForm() {
+  const { p, overview, show, refresh } = useDesk();
+  return (
+    <Form
+      label="Subscribe"
+      submit={async (f) => {
+        const result = await api<{ secret: string }>(
+          p + "/subscriptions",
+          "POST",
+          {
+            agent_id: val(f, "agent"),
+            url: val(f, "url"),
+            days: Number(val(f, "days")),
+            types: split(val(f, "types")),
+          },
+        );
+        refresh();
+        show(
+          "Signing secret",
+          <Reveal
+            value={result.secret}
+            detail="Use this secret to verify the signature on the exact request body."
+          />,
+        );
+      }}
+    >
+      <label>
+        Receiving agent
+        <select name="agent" required>
+          {overview.agents
+            .filter((a) => a.enabled && a.permissions.includes("inbox"))
+            .map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        Delivery endpoint
+        <input
+          type="url"
+          name="url"
+          required
+          placeholder="https://events.example.org/adc"
+        />
+        <small>
+          HTTPS only. Add the exact hostname to ADC_WEBHOOK_HOSTS on the server.
+        </small>
+      </label>
+      <label>
+        Event types
+        <input name="types" placeholder="task.queued, task.succeeded" />
+        <small>Leave blank for all events addressed to this agent.</small>
+      </label>
+      <label>
+        Subscription duration in days
+        <input
+          type="number"
+          min={1}
+          max={365}
+          defaultValue={30}
+          name="days"
+          required
+        />
+      </label>
+    </Form>
+  );
+}
+
+function Subscriptions() {
+  const { p, overview, show, manage } = useDesk();
+  const { data: subs, error } = useResource<Subscription[]>(
+    p + "/subscriptions",
+  );
+  const [filter, choose] = useState("");
+  const {
+    data: deliveries,
+    error: deliveryError,
+    pager,
+  } = usePaged<Delivery>(
+    p + "/deliveries" + (filter ? "?status=" + filter : ""),
+  );
+  return (
+    <div className="stack">
+      <Panel
+        title="Webhook subscriptions"
+        aside={
+          manage && (
+            <button
+              onClick={() =>
+                show("Subscribe to agent events", <SubscriptionForm />)
+              }
+            >
+              <RadioTower />
+              Subscribe
+            </button>
+          )
+        }
+      >
+        {subs ? (
+          subs.length ? (
+            subs.map((s) => (
+              <div key={s.id} className="sub-item">
+                <div className="between">
+                  <b>{nameOf(overview.agents, s.agent_id)}</b>
+                  <Badge value={s.status} />
+                </div>
+                <CopyText text={s.url} />
+                <small>
+                  Expires {fullTime(s.expires_at)} · Last delivered{" "}
+                  {fullTime(s.last_success)}
+                </small>
+                <ErrorLine text={s.last_error} />
+                {manage && s.status !== "revoked" && (
+                  <div className="actions">
+                    <button
+                      onClick={() =>
+                        show(
+                          "Renew subscription",
+                          <Confirm
+                            path={p + "/subscriptions/" + s.id + "/renew"}
+                            body={{ days: 30 }}
+                            text="Extend delivery by 30 days. Pending events will be eligible for delivery."
+                          />,
+                        )
+                      }
+                    >
+                      Renew 30 days
+                    </button>
+                    <button
+                      onClick={() =>
+                        show(
+                          "Stop delivery",
+                          <Confirm
+                            path={p + "/subscriptions/" + s.id}
+                            method="DELETE"
+                            text="Revoke the signing secret and stop further deliveries."
+                            danger
+                          />,
+                        )
+                      }
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          ) : (
+            <Empty
+              title="No outbound subscriptions"
+              body="Poll the durable inbox or add a verified HTTPS receiver."
+            />
+          )
+        ) : (
+          <Wait error={error} />
+        )}
+      </Panel>
+      <Panel
+        title="Delivery attempts"
+        aside={
+          <select
+            aria-label="Delivery status"
+            value={filter}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">All attempts</option>
+            {[
+              "pending",
+              "sending",
+              "retry",
+              "dead",
+              "delivered",
+              "cancelled",
+            ].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        }
+      >
+        {!deliveries ? (
+          <Wait error={deliveryError} />
+        ) : deliveries.length ? (
+          deliveries.map((d) => (
+            <div className="sub-item" key={d.id}>
+              <div className="between">
+                <b>
+                  {d.type} · {short(d.event_id)}
+                </b>
+                <Badge value={d.status} />
+              </div>
+              <small>
+                {d.attempts} attempts ·{" "}
+                {d.delivered_at
+                  ? "Delivered " + fullTime(d.delivered_at)
+                  : d.last_error || "Pending"}
+              </small>
+              {manage && ["retry", "dead"].includes(d.status) && (
+                <button
+                  onClick={() =>
+                    show(
+                      "Retry delivery",
+                      <Confirm
+                        path={p + "/deliveries/" + d.id + "/retry"}
+                        text="Send the same event again using the original delivery ID."
+                      />,
+                    )
+                  }
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          ))
+        ) : (
+          <Empty title="No deliveries recorded" />
+        )}
+        {pager}
+      </Panel>
+    </div>
+  );
+}
+export function Connections() {
+  const { p, show, manage, catalog } = useDesk();
+  const [tab, choose] = useState(
+    new URLSearchParams(location.hash.split("?")[1]).get("tab") || "Providers",
+  );
+  const { data: items, error } = useResource<Connection[]>(p + "/connections");
+  const [inStatus, inFilter] = useState(""),
+    [outStatus, outFilter] = useState("");
+  const {
+    data: incoming,
+    error: inError,
+    pager: inPages,
+  } = usePaged<Incoming>(
+    tab === "Inbox" && manage
+      ? p + "/incoming?preview=true" + (inStatus ? "&status=" + inStatus : "")
+      : null,
+  );
+  const {
+    data: actions,
+    error: outError,
+    pager: outPages,
+  } = usePaged<Action>(
+    tab === "Operations" && manage
+      ? p + "/actions" + (outStatus ? "?status=" + outStatus : "")
+      : null,
+  );
+  const add = manage && (
+    <button
+      className="primary"
+      onClick={() => show("New connection", <ConnectionForm />, true)}
+    >
+      <Plus />
+      New connection
+    </button>
+  );
+  return (
+    <>
+      <Heading
+        title="Connections"
+        detail="Authorize tools, inspect incoming events and track independent replies."
+      >
+        {add}
+      </Heading>
+      <Tabs
+        items={
+          manage
+            ? ["Providers", "Inbox", "Operations", "Subscriptions", "MCP"]
+            : ["Providers", "Subscriptions", "MCP"]
+        }
+        active={tab}
+        change={choose}
+      />
+      {tab === "Providers" &&
+        (!items ? (
+          <Wait error={error} />
+        ) : items.length ? (
+          <div className="cards">
+            {items.map((c) => (
+              <Panel key={c.id} className="identity-card">
+                <div className="between">
+                  <div className="ident">
+                    <Avatar name={catalog.connections[c.provider].name} />
+                    <div>
+                      <h3>{c.name}</h3>
+                      <small>{catalog.connections[c.provider].name}</small>
+                    </div>
+                  </div>
+                  <Badge value={c.status} />
+                </div>
+                <KeyValues
+                  items={{
+                    Identity: c.identity,
+                    Account: c.boundary,
+                    Authentication: c.auth,
+                    "Last check": age(c.tested_at),
+                  }}
+                />
+                <ErrorLine text={c.diagnostic} />
+                {manage && (
+                  <button
+                    className="card-link"
+                    onClick={() => show(c.name, <Connect initial={c} />)}
+                  >
+                    <Link2 />
+                    Inspect & test
+                    <ChevronRight />
+                  </button>
+                )}
+              </Panel>
+            ))}
+          </div>
+        ) : (
+          <Panel>
+            <Empty
+              title="Connect the tools you use"
+              body="Slack, Linear, GitHub, Google Workspace and model APIs are optional."
+              action={add}
+            />
+          </Panel>
+        ))}
+      {tab === "Inbox" && manage && (
+        <Panel
+          title="Native events"
+          aside={
+            <select
+              aria-label="Inbox status"
+              value={inStatus}
+              onChange={(e) => inFilter(e.target.value)}
+            >
+              <option value="">All events</option>
+              {["pending", "reviewed", "routed", "handled"].map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          }
+        >
+          {incoming && items ? (
+            incoming.length ? (
+              incoming.map((e) => (
+                <button
+                  key={e.id}
+                  className="linkrow"
+                  onClick={() =>
+                    show(
+                      e.kind,
+                      <IncomingData
+                        event={e}
+                        connection={items.find(
+                          (c) => c.id === e.connection_id,
+                        )!}
+                      />,
+                    )
+                  }
+                >
+                  <span>
+                    <strong>
+                      {e.kind} · {nameOf(items, e.connection_id)}
+                    </strong>
+                    <small>
+                      {age(e.at)} · {e.summary.slice(0, 120)}
+                    </small>
+                  </span>
+                  <Badge value={e.status} />
+                </button>
+              ))
+            ) : (
+              <Empty
+                title="Waiting for a signed event"
+                body="Find the callback URL in your provider settings."
+              />
+            )
+          ) : (
+            <Wait error={inError} />
+          )}{" "}
+          {inPages}
+        </Panel>
+      )}
+      {tab === "Operations" && manage && (
+        <Panel
+          title="Read and write receipts"
+          aside={
+            <select
+              aria-label="Operation status"
+              value={outStatus}
+              onChange={(e) => outFilter(e.target.value)}
+            >
+              <option value="">All operations</option>
+              {[
+                "awaiting_approval",
+                "queued",
+                "sending",
+                "succeeded",
+                "confirmed",
+                "not_applied",
+                "uncertain",
+                "failed",
+                "rejected",
+                "cancelled",
+              ].map((k) => (
+                <option value={k} key={k}>
+                  {k.replaceAll("_", " ")}
+                </option>
+              ))}
+            </select>
+          }
+        >
+          {actions && items ? (
+            actions.length ? (
+              actions.map((a) => (
+                <button
+                  className="linkrow"
+                  key={a.id}
+                  onClick={() =>
+                    show("Operation receipt", <ActionData id={a.id} />, true)
+                  }
+                >
+                  <span>
+                    <strong>
+                      {a.operation} · {nameOf(items, a.connection_id)}
+                    </strong>
+                    <small>
+                      {age(a.created_at)} · {short(a.id)}
+                    </small>
+                  </span>
+                  <Badge value={a.status} />
+                </button>
+              ))
+            ) : (
+              <Empty
+                title="No operations yet"
+                body="Open a verified connection and run an operation."
+              />
+            )
+          ) : (
+            <Wait error={outError} />
+          )}{" "}
+          {outPages}
+        </Panel>
+      )}
+      {tab === "Subscriptions" && <Subscriptions />}
+      {tab === "MCP" && <McpSetup />}
+    </>
+  );
+}

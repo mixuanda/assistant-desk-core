@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "external_key": "sample-editorial-0042",
+      "owner": "example-source",
+      "agent_id": "replace-with-agent-id",
+      "boundary": "personal",
+      "account": "local",
+      "permissions": ["read", "execute", "inbox"],
+      "title": "Review an example",
+      "prompt": "Count words in a synthetic sample.",
+      "status": "queued",
+      "dependencies": [],
+      "history": [{"type": "created", "at": 1700000000}],
+      "evidence": ["https://example.org/records/42"],
+      "notifications": [{"recipient": "reviewer", "event": "completed"}],
+      "source": {"original_id": "42", "generation": 1},
+      "session": null
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+# MCP configuration and tool reference
+
+ADC provides a Streamable HTTP endpoint at `/mcp` and an optional stdio bridge. It negotiates `2025-11-25`, `2025-06-18` or `2025-03-26`. The bridge sends JSON-RPC over HTTP and emits only newline-delimited JSON-RPC on stdout. ADC returns JSON responses to requests and HTTP 202 for notifications. Both transports expose scoped tools and, with an agent inbox grant, a readable inbox resource. Streamable HTTP clients can also subscribe to resource changes over an authenticated GET stream. ADC does not support the legacy HTTP+SSE transport.
+
+## 1. Choose one identity
+
+Under **Agents**, register the actual client separately, even if it uses an existing provider account. Choose personal or organization boundary, account label, role and allowed scopes. Keep the client registration independent from any worker assigned to a different agent.
+
+| Use | Minimum useful grants |
+| --- | --- |
+| Inspect assigned tasks | `read` |
+| Poll, verify and acknowledge a targeted event | `inbox` |
+| Coordinate work and get its result | `read dispatch inbox` |
+| Claim and execute external tasks | `read execute inbox`, external adapter |
+| Request selected connector operations | `tools` and an [explicit grant](tools.md), optionally `inbox` to receive outcomes |
+| Review eligible independent tasks | `read approve`, separate review identity |
+
+The client needs only the intersection of its credential and current agent grants. A CLI-bound agent executes through its paired worker. A tool call cannot claim a worker-bound task. Do not expose browser sessions, shell access or provider keys to MCP.
+
+### Generate a client configuration
+
+In **Connections → MCP**, select **MCP JSON**, **Codex CLI** or **Streamable HTTP**. The generator uses the running instance's canonical origin. For a local bridge, enter a unique server name, the absolute ADC executable path on the client and a private file path. The browser generates the configuration locally. Never enter a token into the path field. Copy only the new entry into the intended client, preserving existing servers. A path on the control plane may differ from the path on the client.
+
+Use **Verify a client** to select the expected agent. An owner can issue a credential here. The selection does not bind a token or change any grants. After installing the entry, compare `whoami` with the displayed identity, then send a probe and verify the exact event ID as described below. An HTTP client needs the full endpoint URL and its own authentication setup.
+
+![Client configuration and verification on a disposable loopback instance](images/mcp.png)
+
+## 2A. Local stdio
+
+1. Select **Agents → View identity → Issue scoped credential**. Use a short lifetime. Save it to a private file outside the repository, mode 0600. Alternatively, use the host-side `adc token` command from [configuration](configuration.md).
+2. Resolve the absolute path of the installed executable using `command -v adc` or the checkout's `.venv/bin/adc`. Copy the relevant entry from [mcp-stdio.json](../examples/mcp-stdio.json) into your client's local MCP configuration. Adjust the executable, URL and credential file path. Preserve unrelated entries. On a remote machine use its reachable HTTPS URL.
+3. Restart the client and explicitly enable the ADC server. If the client can inject a secret but cannot mount a file, pass `ADC_TOKEN` using its secret store instead. Never paste the raw token into command arguments or tracked JSON.
+
+For Codex CLI versions supporting `codex mcp add`, use a unique server name and verify flags with `codex mcp add --help` first.
+
+```sh
+codex mcp add adc-studio --env ADC_TOKEN_FILE=/private/adc-studio.key -- /absolute/path/to/adc mcp --origin http://127.0.0.1:8787
+codex mcp list
+```
+
+To configure Codex with a file, merge [the TOML entry](../examples/codex-mcp.toml) into the intended user's Codex configuration, normally `~/.codex/config.toml`. Preserve all existing tables, correct the executable and token paths, and use a unique table name. Choose one configuration method to avoid duplicate registrations. Check `codex mcp get adc-studio` and restart the client before the first call.
+
+For Claude Code or Gemini CLI versions that support local stdio, use [the JSON entry](../examples/mcp-stdio.json) with a separate key and name per client. For Claude Code use a reviewed local project configuration or the supported user-level MCP registration command. Do not commit a machine-specific `.mcp.json`. For Gemini CLI merge the entry into the user-level `~/.gemini/settings.json` only if that version supports `mcpServers`. Run `claude mcp list` or `gemini mcp list` as the corresponding account, review the client trust prompt, then call `whoami`. If flags or configuration differ, consult the installed client's `mcp --help` before making changes. Remove only the entry you added and revoke the matching key.
+
+To remove the local entry use `codex mcp remove adc-studio`. Revoke its ADC credential separately.
+
+## 2B. Streamable HTTP with an explicit bearer
+
+Use `https://desk.example.org/mcp` and secret-store injection for `Authorization: Bearer <scoped-credential>`. Never append the token to a URL. For Codex CLI, inject the secret into the client environment under `STUDIO_ADC_TOKEN`, then register only its variable name.
+
+```sh
+codex mcp add adc-studio --url https://desk.example.org/mcp --bearer-token-env-var STUDIO_ADC_TOKEN
+```
+
+Set `Accept: application/json, text/event-stream`, `Content-Type: application/json` and, after initialization, `MCP-Protocol-Version` to the negotiated version. Pass a bearer with **every** request. If an Origin header is supplied it must match the configured ADC origin. Cross-origin browser JavaScript is not enabled. For Cloudflare machine authentication, use the [Access instructions](cloudflare.md). The local bridge can supply both Access headers and the ADC bearer.
+
+## 2C. Remote OAuth with PKCE
+
+Use this path for compatible public clients that cannot accept static headers. Confirm support for dynamic client registration, S256 and resource indicators on the exact account and client.
+
+1. Configure a reachable HTTPS origin and [protect the machine and browser routes separately](cloudflare.md). Verify the dashboard operator can complete login. Sign into the project that will own the grant.
+2. Obtain the **exact callback URI from the MCP client**. Do not guess it or substitute the office integration callback. Add it to `ADC_MCP_REDIRECTS` and restart ADC. Use an exact allowlist. The only HTTP exception is a loopback callback.
+3. Point the client at `https://desk.example.org/mcp`. A missing bearer returns HTTP 401 with the protected resource metadata location. Confirm the issuer at `/.well-known/oauth-authorization-server`. Client registration at `/oauth/register` accepts public clients with `token_endpoint_auth_method=none`.
+4. The client sends a random state, `response_type=code`, the exact callback, a `code_challenge` with method `S256`, space-separated scopes and `resource=https://desk.example.org/mcp` to `/oauth/authorize`. The default request is `read inbox`. Review client ID, callback, resource, project and scopes in the dashboard. Select a single eligible agent. Grant only requests you initiated. Close the dialog to decline.
+5. The client exchanges the one-use code at `/oauth/token` using form encoding, its registration ID, the same redirect and resource, and the original verifier. The code expires in 90 seconds. Access tokens last one hour. A refresh grant lasts 30 days and rotates on use. The client must atomically save the new refresh token and include the same resource on renewal. Reuse revokes the token family. OAuth MCP tokens are rejected by the normal REST API.
+6. Test `whoami` and `tools/list`. If the client lacks a required feature, use a supported bridge or manual inbox polling. Do not work around authorization requirements by copying login cookies.
+
+## 3. Verify one round trip
+
+Send these three JSON messages in order over the configured transport. The middle notification has no JSON response. Use the client's MCP inspector or the [read-only example](../examples/check_mcp.py).
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"studio","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whoami","arguments":{}}}
+```
+
+Verify the returned project, subject and scopes. In **Agents**, send an inbox probe. Call `list_inbox`, locate `connection.probe` and call `ack_event` with that event's ID. Confirm the corresponding receipt. Only a separate claim, accept, start and completion exercise real execution. Use the [task sequence](api.md) on a disposable job. Treat webhook delivery, native wake-up and a successful client poll as different observations.
+
+To run both examples locally from the checkout, use a private scoped key and replace the project ID. The second command needs a normal REST credential with `inbox` permission. A token issued only for MCP OAuth cannot be used for REST.
+
+```sh
+export ADC_ORIGIN=http://127.0.0.1:8787
+export ADC_TOKEN_FILE=/private/agent.key
+export ADC_PROJECT=PROJECT_ID
+uv run python examples/check_mcp.py
+uv run python examples/poll_inbox.py
+```
+
+## 4. Subscribe to a connected inbox
+
+A client with the agent `inbox` grant can subscribe to changes while online. This uses [MCP resource subscriptions](https://modelcontextprotocol.io/specification/2025-11-25/server/resources). It is separate from vendor-native wake-up for a suspended or closed app.
+
+1. Initialize over HTTP with `Accept: application/json, text/event-stream`. Check `capabilities.resources.subscribe`. Send the returned `Mcp-Session-Id`, negotiated version and original bearer with subsequent HTTP requests. The session ID never authorizes a request on its own.
+2. Keep one `GET /mcp` open with `Accept: text/event-stream` for that session. Use `resources/list` to discover `adc://inbox/pending`. Call `resources/subscribe` with `{"uri":"adc://inbox/pending"}` and immediately call `resources/read` with the same argument. The JSON text contains up to 50 pending event summaries and `has_more`.
+3. On `notifications/resources/updated`, reread the resource or call `list_inbox`. Several changes can produce one notification. A resource update carries the URI only. Page through pending events by sequence, deduplicate by event ID and acknowledge each durably processed event with `ack_event`. Acknowledgments also change the resource.
+4. After any interruption, read the durable inbox again. The stream is a change signal with no replay cursor. If the session expired, the token rotated or the server restarted, initialize a new session and subscribe again. Without a client request for 30 minutes the session expires. A credential can hold up to eight sessions and the server can hold 256. Clients without a stream slot retain resource reads and inbox tools.
+5. To disconnect call `resources/unsubscribe` and `DELETE /mcp` with the session header. Revoke the credential separately if it should no longer be usable. The stdio bridge supports resource reads and inbox polling.
+
+### Verify with the official Python SDK
+
+In a disposable project choose an agent with `inbox`, provision a matching key file in a private location and run [the one-shot listener](../examples/watch_inbox.py) from the checkout. The optional SDK is installed for the example only.
+
+```sh
+export ADC_ORIGIN=http://127.0.0.1:8787
+export ADC_TOKEN_FILE=/private/agent.key
+export ADC_PROJECT=PROJECT_ID
+export ADC_AGENT=AGENT_ID
+uv run --locked --with mcp==1.30.0 python examples/watch_inbox.py --ack-probe
+```
+
+Wait for **Listening**. Within 90 seconds select that identity in **Connections → MCP** and click **Send inbox probe**. Compare event IDs and confirm the receipt. Omit `--ack-probe` to observe without sending a receipt. The example ignores historical events and never claims tasks. To verify absence of cross-delivery, target a second agent first. If a proxy buffers events, disable buffering on the exact MCP path and check GET authorization. Fall back to [inbox polling](events.md) on unsupported clients.
+
+## Tool reference
+
+Use `tools/list` for authoritative input schemas and only the tools available to this credential. Tool results are JSON in a text content item. Check both JSON-RPC errors and `isError`.
+
+| Tool | Inputs and result |
+| --- | --- |
+| `whoami` | No arguments. Identity, project, grants and lease duration. |
+| `list_agents` | No arguments. Eligible registered identities for dispatch. |
+| `list_tasks` | Optional `limit`, `before` cursor and `status`. |
+| `get_task` | `task_id`. Evidence, result, attempts and authorized session fields. |
+| `get_logs` | `run_id`, optional `before` and `limit`. Redacted lines from an authorized attempt. |
+| `get_session` | `session_id`. Bound memory and task history. |
+| `submit_task` | Stable `request_id`, title, prompt, agent ID or automatic route, optional task fields from REST. |
+| `submit_workflow` | `request_id` and `stages` containing 2–20 task objects. Dependencies are created in order. |
+| `continue_session` | Same request plus explicit `session_id` and `agent_id`. The executor identity must match. |
+| `cancel_task` | `task_id`. Running jobs need executor confirmation. |
+| `claim_task` | No arguments. A leased job or null. |
+| `active_runs` | No arguments. Outstanding leases for this execution identity. |
+| `report_run` | `run_id`, unique `event_id`, `kind`, optional message, checkpoint, provider session, link, usage and evidence. |
+| `list_inbox` | `pending` defaults true. Optional `after` sequence and `limit`. |
+| `ack_event` | `event_id`. Idempotent receipt. |
+| `list_integrations` | No arguments. Approved connector names, IDs and permitted operation schemas. |
+| `request_operation` | `request_id`, `connection_id`, `operation` and `params`. Returns an action ID for owner review. |
+| `get_operation` | `action_id`. Status and the result available to the original requester. |
+| `pending_approvals` | Optional `before` and `limit`. Eligible independent review gates. |
+| `decide_approval` | `approval_id`, stable `request_id`, boolean `approve` and a note. Owner decisions require the dashboard. |
+
+## Disconnect and troubleshoot
+
+Revoke the credential or OAuth family in **Settings → Credentials**, remove the server from the client and remove obsolete redirect URIs. Disable the agent to revoke its credentials and subscriptions. A 401 means missing or expired authorization. A 403 can indicate the wrong project, forbidden Origin or missing grant. A 400 on GET can indicate a missing session header. A 404 for an expired session requires fresh initialization. A 406 means the event-stream Accept header is missing. For invalid grants, check exact callback, resource, clock and refresh-token rotation. See [the MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).

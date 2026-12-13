@@ -1,0 +1,492 @@
+"""Connector management, native events and manual routing."""
+
+import sqlite3
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
+
+from .. import integrations as service
+from .. import tool_access
+from ..accounts import current_user
+from ..adapters import ADAPTERS
+from ..adapters.base import AdapterError
+from ..adapters.catalog import AGENTS
+from ..events import emit, record_once
+from ..identity import Actor, manager, member, reader
+from ..models import Action, Connection, Decision, InboxReview, Reconciliation, Route, Routing, ToolGrant
+from ..orchestrator import cancel, decide
+from ..security import now, redact, require, uid
+from .authorization import read_state
+
+router = APIRouter()
+P = "/api/v1/projects/{project_id}"
+
+
+@router.get("/api/v1/catalog")
+def catalog(request: Request, actor: Actor = Depends(current_user)):
+    return {
+        "agents": AGENTS,
+        "connections": {k: v.describe() for k, v in ADAPTERS.items()},
+        "oauth_callback": request.app.state.store.settings.origin + "/oauth/callback",
+    }
+
+
+@router.get(P + "/connections")
+def connections(request: Request, actor: Actor = Depends(reader)):
+    store = request.app.state.store
+    with store.tx(write=False) as tx:
+        return [
+            service.present(store, r)
+            for r in tx.all(
+                "SELECT * FROM connections WHERE project_id=? ORDER BY created_at DESC", actor.project
+            )
+        ]
+
+
+@router.post(P + "/connections", status_code=201)
+def create(body: Connection, request: Request, actor: Actor = Depends(manager)):
+    store = request.app.state.store
+    with store.tx() as tx:
+        return service.setup_connection(store, tx, actor, body)
+
+
+@router.put(P + "/connections/{key}/routing")
+def edit_routing(key: str, body: Routing, request: Request, actor: Actor = Depends(manager)):
+    store = request.app.state.store
+    with store.tx() as tx:
+        return service.update_routing(store, tx, actor, key, body)
+
+
+@router.get(P + "/connections/{key}/diagnostics")
+def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx(write=False) as tx:
+        record = tx.get("connections", actor.project, key)
+        latest = tx.one(
+            "SELECT id,kind,status,at,task_id FROM incoming WHERE connection_id=? "
+            "ORDER BY rowid DESC LIMIT 1",
+            key,
+        )
+        success = tx.one(
+            "SELECT id,operation,updated_at FROM actions WHERE connection_id=? AND status='succeeded' "
+            "ORDER BY updated_at DESC,rowid DESC LIMIT 1",
+            key,
+        )
+        reply = tx.one(
+            "SELECT id,operation,status,updated_at,task_id FROM actions WHERE connection_id=? "
+            "AND task_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+            key,
+        )
+        return {
+            "as_of": now(),
+            "status": record["status"],
+            "last_signed_event": latest,
+            "last_successful_operation": success,
+            "last_writeback": reply,
+        }
+
+
+@router.post(P + "/connections/{key}/test")
+async def test(key: str, request: Request, actor: Actor = Depends(manager)):
+    store = request.app.state.store
+    client = await service.connected(store, actor.project, key, test=True, actor=actor.id)
+    return service.present(store, client.record)
+
+
+@router.post(P + "/connections/{key}/authorize")
+def authorize(key: str, request: Request, actor: Actor = Depends(manager)):
+    store = request.app.state.store
+    with store.tx() as tx:
+        require(
+            tx.one("SELECT kind FROM credentials WHERE id=?", actor.credential)["kind"] == "session",
+            "Authorize from the Dashboard",
+            403,
+        )
+        return service.start_oauth(store, tx, actor, key)
+
+
+@router.get("/oauth/callback")
+async def callback(
+    request: Request, state: str, code: str | None = None, actor: Actor = Depends(current_user)
+):
+    store = request.app.state.store
+    with store.tx() as tx:
+        item = read_state(tx, "provider", state, True)
+        require(
+            item["actor"] == actor.id
+            and item["session"] == actor.credential
+            and tx.one(
+                "SELECT 1 FROM members WHERE user_id=? AND project_id=? AND role='owner'",
+                actor.id,
+                item["project"],
+            ),
+            "OAuth session mismatch",
+            403,
+        )
+    if code:
+        try:
+            await service.connected(
+                store,
+                item["project"],
+                item["connection"],
+                test=True,
+                actor=actor.id,
+                authorization=(code, item["verifier"]),
+            )
+        except AdapterError:
+            pass
+    else:
+        with store.tx() as tx:
+            tx.edit("connections", item["connection"], diagnostic="Authorization declined")
+    return RedirectResponse(store.settings.origin + "/#/connections", 303)
+
+
+@router.delete(P + "/connections/{key}")
+def revoke(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        service.revoke(tx, actor, key)
+        return {"ok": True}
+
+
+@router.post(P + "/connections/{key}/actions", status_code=202)
+def action(
+    key: str,
+    body: Action,
+    request: Request,
+    actor: Actor = Depends(manager),
+    operation_id: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
+):
+    with request.app.state.store.tx() as tx:
+        connection = tx.get("connections", actor.project, key)
+        return record_once(
+            tx,
+            actor,
+            operation_id,
+            "action." + key,
+            body.model_dump(),
+            lambda: service.queue_action(tx, actor, connection, body.operation, body.params),
+        )
+
+
+@router.get(P + "/agents/{agent_id}/tools")
+def agent_tools(agent_id: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx(write=False) as tx:
+        return tool_access.grants(tx, actor, agent_id)
+
+
+@router.put(P + "/agents/{agent_id}/tools/{connection_id}")
+def assign_tools(
+    agent_id: str, connection_id: str, body: ToolGrant, request: Request, actor: Actor = Depends(manager)
+):
+    with request.app.state.store.tx() as tx:
+        return tool_access.set_grant(tx, actor, agent_id, connection_id, body.operations)
+
+
+@router.get(P + "/tools")
+def allowed_tools(request: Request, actor: Actor = Depends(member)):
+    with request.app.state.store.tx(write=False) as tx:
+        return tool_access.grants(tx, actor)
+
+
+@router.post(P + "/tools/{connection_id}/actions", status_code=202)
+def tool_request(
+    connection_id: str,
+    body: Action,
+    request: Request,
+    actor: Actor = Depends(member),
+    request_id: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
+):
+    with request.app.state.store.tx() as tx:
+        return tool_access.request_operation(
+            tx, actor, connection_id, body.operation, body.params, request_id
+        )
+
+
+@router.get(P + "/tools/actions/{action_id}")
+def tool_result(action_id: str, request: Request, actor: Actor = Depends(member)):
+    with request.app.state.store.tx(write=False) as tx:
+        return tool_access.result(tx, actor, action_id)
+
+
+@router.get(P + "/actions")
+def list_actions(
+    request: Request,
+    actor: Actor = Depends(manager),
+    before: int = 0,
+    limit: int = Query(150, ge=1, le=200),
+    status: str | None = None,
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return tx.all(
+            "SELECT rowid AS cursor,id,connection_id,operation,status,error,task_id,created_at,updated_at "
+            "FROM actions WHERE project_id=? AND (?=0 OR rowid<?) AND (? IS NULL OR status=?) "
+            "ORDER BY rowid DESC LIMIT ?",
+            actor.project,
+            before,
+            before,
+            status,
+            status,
+            limit,
+        )
+
+
+@router.get(P + "/actions/{key}")
+def action_detail(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx(write=False) as tx:
+        return tx.get("actions", actor.project, key)
+
+
+@router.post(P + "/actions/{key}/reconcile")
+def reconcile_action(key: str, body: Reconciliation, request: Request, actor: Actor = Depends(manager)):
+    require(actor.interactive, "Reconciliation needs an interactive owner", 403)
+    with request.app.state.store.tx() as tx:
+        item = tx.get("actions", actor.project, key)
+        require(
+            item["status"] in {"uncertain", "failed"}, "Only unresolved outcomes need reconciliation"
+        )
+        task = tx.get("tasks", actor.project, item["task_id"]) if item["task_id"] else None
+        proof = {"operator": actor.id, "evidence": redact(body.evidence), "at": now()}
+        tx.edit("actions", key, status=body.outcome, result=proof, updated_at=now())
+        emit(
+            tx,
+            actor.project,
+            actor.id,
+            "action.reconciled",
+            task=task,
+            action_id=key,
+            outcome=body.outcome,
+            evidence=[proof["evidence"]],
+            recipients=[item["requester"]] if item["grant_id"] else [],
+        )
+        return tx.get("actions", actor.project, key)
+
+
+@router.get(P + "/incoming")
+def inbox(
+    request: Request,
+    actor: Actor = Depends(manager),
+    before: int = 0,
+    limit: int = Query(150, ge=1, le=200),
+    status: str | None = None,
+    preview: bool = False,
+):
+    with request.app.state.store.tx(write=False) as tx:
+        fields = (
+            "id,connection_id,kind,status,at,task_id,substr(summary,1,240) AS summary"
+            if preview
+            else "*"
+        )
+        return tx.all(
+            f"SELECT rowid AS cursor,{fields} FROM incoming WHERE project_id=? AND (?=0 OR rowid<?) "
+            "AND (? IS NULL OR status=?) ORDER BY rowid DESC LIMIT ?",
+            actor.project,
+            before,
+            before,
+            status,
+            status,
+            limit,
+        )
+
+
+@router.get(P + "/incoming/{key}")
+def incoming_event(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx(write=False) as tx:
+        return tx.get("incoming", actor.project, key)
+
+
+@router.put(P + "/incoming/{key}/reviewed")
+def review_event(key: str, body: InboxReview, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        entry = tx.get("incoming", actor.project, key)
+        require(entry["status"] in {"pending", "reviewed"}, "This event already has an outcome")
+        status = "reviewed" if body.reviewed else "pending"
+        if entry["status"] != status:
+            tx.edit("incoming", key, status=status)
+            emit(
+                tx,
+                actor.project,
+                actor.id,
+                "incoming." + status,
+                incoming=key,
+                connection_id=entry["connection_id"],
+            )
+        return {"id": key, "status": status}
+
+
+@router.post(P + "/incoming/{key}/route", status_code=202)
+def route(key: str, body: Route, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        entry = tx.get("incoming", actor.project, key)
+        return service.route(tx, actor, entry, **body.model_dump())
+
+
+def review(tx, connection, source):
+    pid = connection["project_id"]
+    user = connection["config"].get("reviewer_user")
+    require(
+        user
+        and tx.one(
+            "SELECT 1 FROM members WHERE project_id=? AND user_id=? AND role IN ('owner','reviewer')",
+            pid,
+            user,
+        ),
+        "Review assignment revoked",
+        403,
+    )
+    require(
+        tx.one(
+            "SELECT 1 FROM actions WHERE connection_id=? AND operation='review.notify' "
+            "AND status='succeeded' AND json_extract(params,'$.approval_id')=? AND "
+            "json_extract(result,'$.ts')=? AND json_extract(result,'$.channel')=?",
+            connection["id"],
+            source["approval_id"],
+            source["message_ts"],
+            source["channel"],
+        ),
+        "Review message does not match",
+        403,
+    )
+    reviewer = Actor(user, "slack", pid, frozenset({"approve"}))
+    decide(
+        tx,
+        reviewer,
+        source["approval_id"],
+        Decision(approve=source["decision"], note="Signed Slack review by " + source["user"]),
+    )
+
+
+def stop_session(tx, pid, key, session):
+    """Handle one verified stop for a provider session, including queued follow-ups."""
+    require(isinstance(session, str) and session.strip(), "Invalid provider session", 400)
+    actor = Actor(key, "connection", pid, frozenset({"dispatch"}))
+    tasks = tx.all(
+        "SELECT id FROM tasks WHERE project_id=? AND ownership='local' "
+        "AND json_extract(source_json,'$.connection_id')=? AND json_extract(source_json,'$.session')=? "
+        "AND status IN ('blocked','awaiting_approval','queued','dispatched','accepted','running') "
+        "ORDER BY rowid DESC",
+        pid,
+        key,
+        session,
+    )
+    for task in tasks:
+        cancel(tx, actor, task["id"])
+    withdrawn = tx.sql(
+        "UPDATE incoming SET status='handled' WHERE project_id=? AND connection_id=? "
+        "AND json_extract(source_json,'$.session')=? AND kind IN ('session.created','session.prompted') "
+        "AND status IN ('pending','reviewed')",
+        pid,
+        key,
+        session,
+    ).rowcount
+    # Never interrupt an in-flight provider write, which might already have committed.
+    replies = tx.all(
+        "SELECT id,task_id FROM actions WHERE project_id=? AND connection_id=? "
+        "AND operation IN ('session.progress','session.response','session.error') "
+        "AND json_extract(params,'$.session')=? AND status IN ('queued','awaiting_approval')",
+        pid,
+        key,
+        session,
+    )
+    for reply in replies:
+        tx.sql(
+            "UPDATE approvals SET status='withdrawn',decided_at=? WHERE action_id=? AND status='pending'",
+            now(),
+            reply["id"],
+        )
+        tx.edit(
+            "actions",
+            reply["id"],
+            status="cancelled",
+            updated_at=now(),
+            error="Provider requested a stop",
+        )
+        task = tx.get("tasks", pid, reply["task_id"]) if reply["task_id"] else None
+        emit(
+            tx,
+            pid,
+            key,
+            "writeback.cancelled" if task else "action.cancelled",
+            task=task,
+            action_id=reply["id"],
+        )
+    emit(
+        tx,
+        pid,
+        key,
+        "integration.stop_requested",
+        provider_session=session,
+        task_count=len(tasks),
+        withdrawn_events=withdrawn,
+        withdrawn_actions=len(replies),
+    )
+
+
+def ingest(tx, connection, event):
+    pid = connection["project_id"]
+    key = connection["id"]
+    require(
+        isinstance(event.external_id, str)
+        and 1 <= len(event.external_id) <= 256
+        and isinstance(event.kind, str)
+        and 1 <= len(event.kind) <= 128
+        and isinstance(event.summary, str),
+        "Invalid event fields",
+        400,
+    )
+    saved = tx.one(
+        "SELECT id FROM incoming WHERE connection_id=? AND external_id=?", key, event.external_id
+    )
+    if saved:
+        return {"id": saved["id"], "duplicate": True}
+    record = tx.add(
+        "incoming",
+        id=uid("in"),
+        project_id=pid,
+        connection_id=key,
+        external_id=event.external_id,
+        kind=event.kind,
+        source_json=redact(event.source),
+        summary=redact(event.summary[:60000]),
+        status="pending",
+        at=now(),
+    )
+    emit(tx, pid, key, "integration.received", incoming=record["id"], kind=event.kind)
+    config = connection["config"]
+    if connection["provider"] == "slack" and event.kind == "review":
+        review(tx, connection, event.source)
+        tx.edit("incoming", record["id"], status="handled")
+    elif connection["provider"] == "linear" and event.kind == "stop":
+        stop_session(tx, pid, key, event.source["session"])
+        tx.edit("incoming", record["id"], status="handled")
+    elif (
+        config.get("route_agent")
+        and event.dispatch
+        and tx.one("SELECT automation FROM projects WHERE id=?", pid)["automation"]
+    ):
+        actor = Actor(key, "connection", pid, frozenset({"dispatch"}))
+        tx.sql("SAVEPOINT route")
+        try:
+            service.route(
+                tx, actor, record, config["route_agent"], config.get("writeback", False), "review"
+            )
+        except (HTTPException, ValueError, AdapterError, sqlite3.IntegrityError):
+            tx.sql("ROLLBACK TO route")
+            emit(tx, pid, key, "integration.route_blocked", incoming=record["id"])
+    return {"id": record["id"], "duplicate": False}
+
+
+@router.post("/hooks/{key}")
+async def receive(key: str, request: Request):
+    store = request.app.state.store
+    raw = await request.body()
+    with store.tx() as tx:
+        connection = tx.one("SELECT * FROM connections WHERE id=? AND status='connected'", key)
+        require(connection, "Unknown or unavailable callback", 404)
+        client = service.adapter(store, connection)
+        try:
+            client.verify(request.headers, raw)
+            event = client.normalize(request.headers, raw)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, AdapterError):
+            raise HTTPException(403, "Invalid signature, identity or event") from None
+        if isinstance(event, dict):
+            return event
+        return ingest(tx, connection, event)

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "workers": [{"name": "Local worker", "kind": "managed", "capacity": 2}],
+  "agents": [
+    {
+      "name": "Text analyst",
+      "provider": "text",
+      "adapter": "text",
+      "worker": "Local worker",
+      "boundary": "personal",
+      "account": "local",
+      "capabilities": ["text-analysis"],
+      "permissions": ["read", "execute", "inbox"]
+    }
+  ],
+  "policy": {"automation": false, "approve_cli": true, "approve_api": true}
+}

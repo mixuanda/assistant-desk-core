@@ -1,0 +1,47 @@
+# Independent acceptance
+
+Use a clean installation and a disposable project. The base checks require no account with an AI, cloud or collaboration provider. Every example uses synthetic text. The optional checks apply only to a provider you intend to enable. Never run a live write against someone else's inbox, issue, repository or calendar to qualify a build.
+
+## Minimum local checks
+
+From the repository root, run the locked [installation](installation.md) and these focused checks.
+
+```sh
+uv run --locked ruff check adc tests examples
+npm --prefix dashboard run build
+uv run --locked pytest -q
+```
+
+| Case | Exercise | Required observation |
+| --- | --- | --- |
+| A1 · Clean install | Follow [first run](quick-start.md). For the headless variant, use [the manifest](configuration.md). Pair a second node using [the worker guide](workers.md). | The first administrator and project are created once. A worker shows an actual heartbeat, resources and adapter. Reusing its pairing code fails. |
+| A2 · Execution | Use a local analyst, a reviewed text job and a second dependent stage. Continue the first session. Enable capability routing in the disposable project. | No execution before the gate. Dispatch, acceptance, start, completion, result actor and evidence are distinct. The next stage receives the result. The second session turn advances the cumulative count. Unsupported cost remains unknown. |
+| A3 · Failure | Use a disposable external agent. Start work, issue cancellation and acknowledge the stop. Exercise a lost lease, deadline, restart and controlled recovery with [lifecycle checks](../tests/test_lifecycle.py). | A requested cancellation waits for confirmation. A stale run cannot complete. Uncertain work does not automatically restart. The owner must confirm recovery. Withdrawing execution access stops active leases. |
+| A4 · Access and delivery | Use separate personal, organization and project identities. Run [the MCP probe](mcp.md), the connected [inbox subscription](mcp.md#4-subscribe-to-a-connected-inbox) and review [protocol checks](../tests/test_protocols.py). | Cross-project access, wrong executor, expired tokens, untrusted redirects and unauthorized grants fail. Replayed requests are idempotent. A delegated operation needs the right connection, boundary, active grant and separate owner decision. A new grant cannot reopen earlier results. Receipt differs from acceptance. A failed delivery retries, reaches a visible dead queue and can be reviewed. |
+| A5 · Recovery | Run [the synthetic transfer and restore checks](../tests/test_recovery.py). Follow [backup](backup.md) against an isolated copy. | Shadow staging cannot schedule. A conflicting owner or wrong fingerprint blocks adoption. Historical work creates no fake attempts. Export preserves the source, history, dependencies, continuation and evidence. A restored copy is fenced, tokens are invalid and earlier queued work needs owner review. |
+
+The tests instantiate local stores and use the actual state machine. They move deadlines in the temporary database to exercise expiration without waiting for a long job. Fixtures for Google identity, Linear, Slack and failed outbound delivery substitute transport responses. The Linear stop case also checks multiple waiting prompts, the active executor and a different session. Those fixtures do not demonstrate vendor behavior.
+
+## Optional platform checks
+
+For self-hosted inference, use the [two-turn model procedure](local-model.md#3-register-and-verify). Set a small prompt budget. Require the configured model, original worker and returned evidence. Leave unsupported usage unknown.
+
+Use a new restricted identity and one controlled object. Start with the narrowest read, record the actual account returned by the provider and compare it to the expected identity. Obtain a separate owner decision before a write. Read back the same upstream object. Revoke the grant and verify denial.
+
+| Case | Scope | Required evidence |
+| --- | --- | --- |
+| P1 | [Linear](integrations/linear.md) | Original issue and project, native mention or delegation, real agent session, start/progress, independent app author and one response ID. Test a second prompt and stop signal. |
+| P2 | [Slack](integrations/slack.md) | One original thread, one real bot author, callback signature, duplicate delivery producing one logical task, approved reply, mapped reviewer and rejected wrong reviewer. |
+| P3 | [Google](integrations/google.md) | Separate personal and hosted-domain authorizations. Test the approved Gmail, Drive, Calendar, Docs and Sheets operations individually. Require wrong-account refusal and readback on the same object. |
+| P4 | [GitHub](integrations/github.md) | Repository and installation match, issue, pull, commit, check and workflow references. Confirm the assigned bot author and original conversation for an approved comment. |
+| P5 | [Agent](agents.md), [worker](workers.md), [Microsoft](integrations/microsoft.md) or [custom adapter](adapters.md) | Exact client, account, environment, scopes and supported commands. For execution require the actual result, original identity, actual session continuation where available, revocation and a failed unauthorized request. |
+| P6 | [Reverse delivery](events.md) | Record subscription creation, idle-client behavior, signed event, renewal or expiry, recipient receipt and separately observed acceptance. An inbox poll, webhook 2xx or open CLI cannot qualify native wake-up. |
+| P7 | [External deployment](cloudflare.md) | Verify the entire dashboard is protected, scoped machine paths work, missing credentials fail, untrusted requests cannot reach control actions, origin is private and a rollback route has been tested. |
+
+## Evidence and release decision
+
+Keep dated records privately. Capture version, architecture, transport, agent and grant references, task/session/run IDs, upstream object IDs, expected outcome, observed result and rollback. Redact account IDs and customer content before sharing. Mark optional unavailable capabilities explicitly. Compare release coverage with the [compatibility matrix](compatibility.md) and [source inventory](coverage.md). A provider qualifies only for the exact account, version, permissions and operations observed.
+
+For an operational baseline, count routine dispatch, status, logs, continuation and polling requests that needed remote desktop or SSH before and after deployment. Use equal windows and exclude installation, emergency repairs and maintenance consistently. A 90% reduction is a possible local target. No percentage is assumed or claimed without measurements.
+
+Before a public release, require reviewed licensing, a clean secret scan, reviewed dependency reports, a reproducible installation, a fenced recovery drill and evidence for every advertised verified integration. A production handoff also requires source reconciliation and explicit approval for the specific cutover.

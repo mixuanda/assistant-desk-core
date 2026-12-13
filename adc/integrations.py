@@ -1,0 +1,450 @@
+"""Project-scoped connector lifecycle, OAuth and durable, approval-gated operations."""
+
+import asyncio
+import secrets
+from collections import defaultdict
+from urllib.parse import urlencode
+
+from .adapters import ADAPTERS
+from .adapters.base import AdapterError, request
+from .events import emit
+from .orchestrator import request_approval
+from .protocols.authorization import pkce, put_state
+from .security import json_text, now, redact, require, uid
+from .tool_access import revoke_grants
+
+_locks = defaultdict(asyncio.Lock)
+
+
+def adapter(store, record):
+    return ADAPTERS[record["provider"]](record, store.vault.open(record["id"], record["encrypted"]))
+
+
+def present(store, record):
+    return {
+        **{k: v for k, v in record.items() if k != "encrypted"},
+        "scopes": ADAPTERS[record["provider"]](record, {}).scopes(),
+        "callback": store.settings.origin + "/hooks/" + record["id"]
+        if ADAPTERS[record["provider"]].inbound
+        else None,
+    }
+
+
+def validate_route(tx, actor, client):
+    config = client.config
+    if config.get("route_agent"):
+        require(client.inbound, "No inbound events for this connector", 422)
+        agent = tx.get("agents", actor.project, config["route_agent"])
+        require(
+            agent["boundary"] == client.record["boundary"],
+            "Route agent belongs to a different boundary",
+            403,
+        )
+        require(
+            agent["enabled"] and "execute" in agent["permissions"],
+            "Select an enabled execution agent",
+            422,
+        )
+    if config.get("writeback"):
+        require(config.get("route_agent"), "Choose an automatic route before enabling its reply", 422)
+        op = client.automatic_reply
+        require(op, "No automatic reply for this provider", 422)
+        require(op in config.get("operations", []), "Select the write permission for " + op, 422)
+
+
+def update_routing(store, tx, actor, key, body):
+    require(actor.interactive, "Use an interactive owner login", 403)
+    conn = tx.get("connections", actor.project, key)
+    require(conn["status"] != "revoked" and ADAPTERS[conn["provider"]].inbound, "Route unavailable")
+    if body.route_agent:
+        require(conn["status"] == "connected", "Test the connection before enabling a route")
+    config = {k: v for k, v in conn["config"].items() if k not in {"route_agent", "writeback"}}
+    config.update(body.model_dump(exclude_none=True))
+    conn["config"] = config
+    validate_route(tx, actor, ADAPTERS[conn["provider"]](conn, {}))
+    tx.edit("connections", key, config=config)
+    emit(
+        tx, actor.project, actor.id, "connection.routing_changed", connection_id=key, **body.model_dump()
+    )
+    return present(store, conn)
+
+
+def setup_connection(store, tx, actor, body):
+    require(body.provider in ADAPTERS, "Unknown provider", 422)
+    key = uid("con")
+    record = {
+        "id": key,
+        "project_id": actor.project,
+        "created_at": now(),
+        "status": "pending",
+        **body.model_dump(exclude={"secrets"}),
+        "encrypted": store.vault.seal(key, body.secrets),
+    }
+    client = adapter(store, record)
+    client.validate()
+    validate_route(tx, actor, client)
+    if body.config.get("reviewer_user"):
+        require(
+            tx.one(
+                "SELECT 1 FROM members WHERE project_id=? AND user_id=? AND role IN ('reviewer','owner')",
+                actor.project,
+                body.config["reviewer_user"],
+            ),
+            "Select an existing project reviewer",
+            422,
+        )
+    tx.add("connections", **record)
+    emit(
+        tx,
+        actor.project,
+        actor.id,
+        "connection.created",
+        connection_id=key,
+        provider=body.provider,
+        boundary=body.boundary,
+        scopes=client.scopes(),
+    )
+    return present(store, tx.get("connections", actor.project, key))
+
+
+def start_oauth(store, tx, actor, key):
+    record = tx.get("connections", actor.project, key)
+    require(record["auth"] == "oauth" and record["status"] != "revoked", "OAuth unavailable")
+    client = adapter(store, record)
+    verifier = secrets.token_urlsafe(56)
+    state = put_state(
+        tx,
+        "provider",
+        {
+            "actor": actor.id,
+            "session": actor.credential,
+            "connection": key,
+            "project": actor.project,
+            "verifier": verifier,
+        },
+    )
+    values = {
+        "response_type": "code",
+        "client_id": client.secrets["client_id"],
+        "redirect_uri": store.settings.origin + "/oauth/callback",
+        "state": state,
+        "scope": ("," if record["provider"] in {"linear", "slack"} else " ").join(client.scopes()),
+        **client.authorization(),
+    }
+    if client.pkce:
+        values.update(code_challenge_method="S256", code_challenge=pkce(verifier))
+    return {"url": client.authorize_url + "?" + urlencode(values)}
+
+
+def failure(store, record, message, status="error", actor="system"):
+    with store.tx() as tx:
+        current = tx.get("connections", record["project_id"], record["id"])
+        if current["status"] == "revoked" or current["encrypted"] != record["encrypted"]:
+            return
+        tx.edit("connections", record["id"], status=status, diagnostic=message, tested_at=now())
+        emit(
+            tx,
+            record["project_id"],
+            actor,
+            "connection.failed",
+            connection_id=record["id"],
+            diagnostic=message,
+        )
+
+
+async def oauth_token(store, client, **values):
+    data = await request(
+        "POST",
+        client.token_url,
+        data={
+            "client_id": client.secrets["client_id"],
+            "client_secret": client.secrets["client_secret"],
+            **values,
+        },
+    )
+    new = client.oauth_data(data)
+    if values.get("grant_type") == "authorization_code":
+        for key in ("access_token", "refresh_token", "expires_in", "scope"):
+            client.secrets.pop(key, None)
+    client.secrets.update(new)
+    client.record["expires_at"] = now() + int(new["expires_in"]) if new.get("expires_in") else None
+
+
+async def verify(store, client, actor):
+    record = client.record
+    ident = await client.probe()
+    if not ident or any(
+        expected and expected != ident
+        for expected in [record.get("identity"), record["config"].get("expected_identity")]
+    ):
+        raise AdapterError("Authenticated identity differs from the pinned account", auth=True)
+    key, pid = record["id"], record["project_id"]
+    with store.tx() as tx:
+        current = tx.get("connections", pid, key)
+        require(
+            current["status"] != "revoked" and current["encrypted"] == record["encrypted"],
+            "Connection changed. Retry the operation.",
+        )
+        # GitHub installation tokens are ephemeral and are never saved.
+        if record["auth"] == "installation":
+            client.secrets.pop("access_token", None)
+        tx.edit(
+            "connections",
+            key,
+            status="connected",
+            identity=ident,
+            tested_at=now(),
+            diagnostic=None,
+            encrypted=store.vault.seal(key, client.secrets),
+            expires_at=record.get("expires_at"),
+        )
+        emit(tx, pid, actor, "connection.verified", connection_id=key, provider=record["provider"])
+        client.record = tx.get("connections", pid, key)
+    return client
+
+
+async def connected(store, pid, key, *, test=False, actor="system", authorization=None):
+    async with _locks[key]:
+        with store.tx(write=False) as tx:
+            record = tx.get("connections", pid, key)
+        if record["status"] == "revoked" or not test and record["status"] != "connected":
+            raise AdapterError("Authorize and test this connection first", auth=True)
+        client = adapter(store, record)
+        try:
+            if authorization:
+                code, verifier = authorization
+                await oauth_token(
+                    store,
+                    client,
+                    grant_type="authorization_code",
+                    code=code,
+                    redirect_uri=store.settings.origin + "/oauth/callback",
+                    **({"code_verifier": verifier} if client.pkce else {}),
+                )
+            elif record["expires_at"] and record["expires_at"] < now() + 90:
+                if not client.secrets.get("refresh_token"):
+                    raise AdapterError(
+                        "Authorization expired. Authorize this connection again.", auth=True
+                    )
+                await oauth_token(
+                    store,
+                    client,
+                    grant_type="refresh_token",
+                    refresh_token=client.secrets["refresh_token"],
+                )
+                test = True
+            return await verify(store, client, actor) if test else client
+        except AdapterError as exc:
+            failure(store, record, str(exc), "expired" if exc.auth else "error", actor)
+            raise
+        except (KeyError, TypeError, ValueError, IndexError):
+            failure(store, record, "Provider returned an unexpected identity or token response.")
+            raise AdapterError(
+                "Unexpected provider response. Check credentials and API version."
+            ) from None
+
+
+def revoke(tx, actor, key):
+    tx.get("connections", actor.project, key)
+    revoke_grants(tx, actor, connection_id=key)
+    tx.edit(
+        "connections",
+        key,
+        status="revoked",
+        encrypted=None,
+        diagnostic="Local access removed. Revoke the app upstream.",
+    )
+    tx.sql(
+        "UPDATE approvals SET status='withdrawn',decided_at=? WHERE action_id IN "
+        "(SELECT id FROM actions WHERE connection_id=?) AND status='pending'",
+        now(),
+        key,
+    )
+    tx.sql(
+        "UPDATE actions SET status='cancelled',updated_at=? WHERE connection_id=? AND "
+        "status IN ('queued','awaiting_approval')",
+        now(),
+        key,
+    )
+    emit(tx, actor.project, actor.id, "connection.revoked", connection_id=key)
+
+
+def queue_action(tx, actor, connection, op, params, task=None, *, grant_id=None, agent_name=None):
+    require(connection["status"] == "connected", "Connection must be tested first")
+    provider = ADAPTERS[connection["provider"]](connection, {})
+    spec = provider.check_operation(op, params)
+    if op == "review.notify":
+        gate = tx.get("approvals", actor.project, params["approval_id"])
+        require(
+            gate["status"] == "pending" and gate["kind"] == "review",
+            "Only pending reviews support Slack decisions",
+        )
+        review = tx.get("tasks", actor.project, gate["task_id"])
+        require(
+            tx.get("agents", actor.project, review["agent_id"])["boundary"] == connection["boundary"],
+            "Review belongs to another account boundary",
+            403,
+        )
+        params = {**params, "text": review["title"] + " · " + gate["reason"] + " · " + gate["id"]}
+    gated = spec.write or bool(grant_id)
+    item = tx.add(
+        "actions",
+        id=uid("act"),
+        project_id=actor.project,
+        connection_id=connection["id"],
+        grant_id=grant_id,
+        operation=op,
+        params=params,
+        task_id=task["id"] if task else None,
+        status="awaiting_approval" if gated else "queued",
+        requester=actor.id,
+        created_at=now(),
+        updated_at=now(),
+    )
+    if gated:
+        reason = f"Review {op} as {connection['identity']} via {connection['name']}."
+        if grant_id:
+            reason += f" Share the result with {agent_name} ({actor.id})."
+        request_approval(tx, actor, "founder", reason, task, item["id"])
+    emit(
+        tx,
+        actor.project,
+        actor.id,
+        "action.requested",
+        task=task,
+        action_id=item["id"],
+        operation=op,
+        recipients=[actor.id] if grant_id else [],
+    )
+    return item
+
+
+def queue_writeback(tx, actor, task):
+    source = task["source_json"]
+    connection = tx.get("connections", actor.project, source["connection_id"])
+    provider = ADAPTERS[connection["provider"]](connection, {})
+    try:
+        if connection["status"] != "connected":
+            raise AdapterError("Connection unavailable")
+        op, params = provider.writeback(source, task["result"]["text"])
+        queue_action(tx, actor, connection, op, params, task)
+    except (AdapterError, KeyError) as exc:
+        diagnostic = str(exc) if isinstance(exc, AdapterError) else "Missing source thread reference"
+        emit(tx, actor.project, "system", "writeback.blocked", task=task, diagnostic=diagnostic)
+        tx.add(
+            "actions",
+            id=uid("act"),
+            project_id=actor.project,
+            connection_id=connection["id"],
+            operation="writeback",
+            params={},
+            task_id=task["id"],
+            status="failed",
+            requester=actor.id,
+            created_at=now(),
+            updated_at=now(),
+            error=diagnostic,
+        )
+
+
+async def execute_one(store):
+    with store.tx() as tx:
+        action = tx.one("SELECT * FROM actions WHERE status='queued' ORDER BY rowid LIMIT 1")
+        if not action:
+            return False
+        tx.edit("actions", action["id"], status="sending", updated_at=now())
+    pid = action["project_id"]
+    result, error, client = None, None, None
+    try:
+        async with asyncio.timeout(120):
+            client = await connected(store, pid, action["connection_id"])
+            output = await client.perform(action["operation"], action["params"])
+            result = redact(output)
+            if len(json_text(result).encode()) > 256000:
+                result = None
+                raise AdapterError("Result exceeds 256 KB. Narrow the query.", uncertain=True)
+            status = "succeeded"
+    except AdapterError as exc:
+        error = str(exc)
+        status = "uncertain" if exc.uncertain else "failed"
+        if client and exc.auth:
+            failure(store, client.record, error, "expired")
+    except Exception as exc:
+        status, error = (
+            "uncertain",
+            f"Outcome unknown ({type(exc).__name__}). Reconcile with the provider.",
+        )
+    with store.tx() as tx:
+        tx.edit("actions", action["id"], status=status, result=result, error=error, updated_at=now())
+        task = tx.get("tasks", pid, action["task_id"]) if action["task_id"] else None
+        emit(
+            tx,
+            pid,
+            action["connection_id"],
+            ("writeback." if task else "action.") + status,
+            task=task,
+            action_id=action["id"],
+            operation=action["operation"],
+            diagnostic=error,
+            recipients=[action["requester"]] if action["grant_id"] else [],
+            connection_identity=client.record["identity"] if client else None,
+            reported_author=result.get("author") if isinstance(result, dict) else None,
+        )
+    return True
+
+
+def route(tx, actor, record, agent_id, writeback, approval):
+    from .models import Task
+    from .orchestrator import create_task
+
+    agent = tx.get("agents", actor.project, agent_id)
+    connection = tx.get("connections", actor.project, record["connection_id"])
+    require(
+        record["status"] == "pending" and connection["status"] == "connected", "Event is not routable"
+    )
+    require(
+        agent["boundary"] == connection["boundary"], "Agent and connection must share a boundary", 403
+    )
+    source = {**record["source_json"], "connection_id": connection["id"], "incoming": record["id"]}
+    if writeback:
+        provider = ADAPTERS[connection["provider"]](connection, {})
+        op, params = provider.writeback(source, "Review reply")
+        provider.check_operation(op, params)
+    session_id = None
+    previous = None
+    if source.get("session") or source.get("thread_ts"):
+        previous = tx.one(
+            "SELECT t.* FROM tasks t WHERE t.agent_id=? AND "
+            "json_extract(t.source_json,'$.connection_id')=? AND "
+            "(json_extract(t.source_json,'$.session')=? OR (json_extract(t.source_json,'$.thread_ts')=? "
+            "AND json_extract(t.source_json,'$.channel')=?)) ORDER BY t.rowid DESC LIMIT 1",
+            agent_id,
+            connection["id"],
+            source.get("session"),
+            source.get("thread_ts"),
+            source.get("channel"),
+        )
+        if previous and previous["status"] in ("cancelled", "rejected"):
+            previous = None
+        if previous and previous["status"] == "succeeded":
+            session = tx.get("sessions", actor.project, previous["session_id"])
+            if session["external_id"] or session["checkpoint"]:
+                session_id = session["id"]
+    text = record["summary"].strip() or "Review the linked event."
+    task = create_task(
+        tx,
+        actor,
+        Task(
+            title=(connection["name"] + " · " + text)[:190],
+            prompt=text,
+            agent_id=agent_id,
+            approval=approval,
+            reason="Review external input before execution.",
+            session_id=session_id,
+            depends_on=[previous["id"]] if previous and not session_id else [],
+        ),
+        source=source,
+        writeback=writeback,
+    )
+    tx.edit("incoming", record["id"], status="routed", task_id=task["id"])
+    return task
