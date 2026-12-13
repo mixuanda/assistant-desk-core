@@ -1,0 +1,520 @@
+import { useRef, useState, type ChangeEvent } from "react";
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  Cloud,
+  FileText,
+  KeyRound,
+  Mail,
+  Plus,
+  Settings2,
+  Sheet,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
+import type { Connection, Spec } from "./types";
+import {
+  Badge,
+  CopyText,
+  ErrorLine,
+  fullTime,
+  Panel,
+  useDesk,
+  useResource,
+} from "./ui";
+
+const apps = [
+  {
+    key: "gmail",
+    name: "Gmail",
+    Icon: Mail,
+    description: "Inspect mailbox details, search messages or request a send.",
+  },
+  {
+    key: "drive",
+    name: "Drive",
+    Icon: Cloud,
+    description: "Find files, inspect versions or read small text files.",
+  },
+  {
+    key: "calendar",
+    name: "Calendar",
+    Icon: CalendarDays,
+    description: "Read a time window or request an event change.",
+  },
+  {
+    key: "docs",
+    name: "Docs",
+    Icon: FileText,
+    description: "Read document tabs or request an edit to a specific tab.",
+  },
+  {
+    key: "sheets",
+    name: "Sheets",
+    Icon: Sheet,
+    description:
+      "Inspect tabs, read cells or request literal values in a range.",
+  },
+];
+const presets = [
+  { name: "Identity only", grants: [] as string[] },
+  {
+    name: "Mail & file checks",
+    grants: ["gmail.profile", "drive.list", "drive.get"],
+  },
+  {
+    name: "Mailbox overview",
+    grants: ["gmail.profile", "gmail.inbox", "gmail.metadata"],
+  },
+  {
+    name: "File lookup",
+    grants: [
+      "drive.list",
+      "drive.get",
+      "docs.text",
+      "sheets.info",
+      "sheets.read",
+    ],
+  },
+  { name: "Read calendar", grants: ["calendar.list", "calendar.get"] },
+];
+
+export function GoogleClient({ callback }: { callback: string }) {
+  const id = useRef<HTMLInputElement>(null);
+  const secret = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  async function load(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !id.current || !secret.current) return;
+    setNotice("");
+    setError("");
+    id.current.value = "";
+    secret.current.value = "";
+    if (file.size > 65536) {
+      setError("Choose a Google OAuth web client JSON file under 64 KiB.");
+      return;
+    }
+    try {
+      const { web } = JSON.parse(await file.text());
+      if (
+        !web ||
+        typeof web.client_id !== "string" ||
+        !web.client_id.endsWith(".apps.googleusercontent.com") ||
+        typeof web.client_secret !== "string" ||
+        !web.client_secret.trim()
+      ) {
+        setError(
+          "Choose a Web application client. Desktop clients and service accounts use different credentials.",
+        );
+        return;
+      }
+      if (
+        !Array.isArray(web.redirect_uris) ||
+        !web.redirect_uris.includes(callback)
+      ) {
+        setError(
+          "The file is missing this exact redirect URI. Add it in Google Cloud and download the client again.",
+        );
+        return;
+      }
+      if (!id.current || !secret.current) return;
+      id.current.value = web.client_id;
+      secret.current.value = web.client_secret;
+      setNotice(
+        "Web client loaded. The redirect URI matches this installation.",
+      );
+    } catch {
+      setError(
+        "Could not read this file. Choose the JSON downloaded for a Google web client.",
+      );
+    }
+  }
+  return (
+    <>
+      <div className="span google-import">
+        <label>
+          <span>
+            <Upload size={15} /> Import web client JSON (optional)
+          </span>
+          <input type="file" accept=".json,application/json" onChange={load} />
+        </label>
+        <small>
+          The file is read locally. Saving sends only the client ID, secret and
+          selected settings to your ADC server.
+        </small>
+        {notice && <small role="status">{notice}</small>}
+        <ErrorLine text={error} />
+      </div>
+      <label>
+        Client ID
+        <input name="client_id" ref={id} required autoComplete="off" />
+      </label>
+      <label>
+        Client secret
+        <input
+          name="client_secret"
+          ref={secret}
+          type="password"
+          required
+          autoComplete="off"
+        />
+      </label>
+    </>
+  );
+}
+
+export function GooglePermissions({
+  spec,
+  ops,
+  update,
+}: {
+  spec: Spec;
+  ops: string[];
+  update: (value: string[]) => void;
+}) {
+  const [library, setLibrary] = useState(false);
+  const fileReads = ops.some((k) => spec.library_scopes?.[k]);
+  const permissions = new Set([
+    ...spec.base_scopes,
+    ...ops.flatMap((k) =>
+      library && spec.library_scopes?.[k]
+        ? [spec.library_scopes[k]]
+        : spec.operations[k].scopes,
+    ),
+  ]);
+  const base = "https://www.googleapis.com/auth/";
+  if (permissions.has(base + "gmail.readonly"))
+    permissions.delete(base + "gmail.metadata");
+  if (permissions.has(base + "calendar.events"))
+    permissions.delete(base + "calendar.events.readonly");
+  if (permissions.has(base + "drive.readonly")) {
+    for (const item of [
+      "drive.metadata.readonly",
+      "documents.readonly",
+      "spreadsheets.readonly",
+    ])
+      permissions.delete(base + item);
+  }
+  const scopes = Array.from(permissions).sort();
+  return (
+    <fieldset className="ga-permissions">
+      <legend>Google permissions</legend>
+      <p>
+        Choose only what this account needs. Start with an identity check or a
+        small set of reads.
+      </p>
+      <div className="ga-presets">
+        {presets.map((preset) => (
+          <button
+            type="button"
+            key={preset.name}
+            aria-pressed={
+              ops.length === preset.grants.length &&
+              ops.every((k) => preset.grants.includes(k))
+            }
+            onClick={() => {
+              setLibrary(false);
+              update([...preset.grants]);
+            }}
+          >
+            {preset.name}
+          </button>
+        ))}
+      </div>
+      {fileReads && (
+        <label className="ga-file-access">
+          File access
+          <select
+            name="file_access"
+            value={library ? "existing" : "selected"}
+            onChange={(e) => setLibrary(e.target.value === "existing")}
+          >
+            <option value="selected">Files granted to this app</option>
+            <option value="existing">
+              Existing files · expanded read access
+            </option>
+          </select>
+          <small>
+            {library
+              ? "Google read permissions can cover existing files visible to this account. Writes still require drive.file and ADC approval."
+              : "Only files created by or explicitly shared with this app are visible."}
+          </small>
+        </label>
+      )}
+      {apps.map(({ key, name, Icon }) => {
+        const keys = Object.keys(spec.operations).filter((k) =>
+          k.startsWith(key + "."),
+        );
+        return (
+          <details key={key}>
+            <summary>
+              <Icon size={16} aria-hidden />
+              {name}
+              <small>
+                {keys.filter((k) => ops.includes(k)).length} of {keys.length}
+              </small>
+            </summary>
+            <div className="ga-options">
+              {keys.map((k) => (
+                <label key={k} className="check">
+                  <input
+                    type="checkbox"
+                    name="operations"
+                    value={k}
+                    checked={ops.includes(k)}
+                    onChange={(e) =>
+                      update(
+                        e.target.checked
+                          ? [...ops, k]
+                          : ops.filter((v) => v !== k),
+                      )
+                    }
+                  />
+                  <span>
+                    {spec.operations[k].description}
+                    <small>{k}</small>
+                  </span>
+                  {spec.operations[k].write && (
+                    <small className="ga-write">Write</small>
+                  )}
+                </label>
+              ))}
+            </div>
+          </details>
+        );
+      })}
+      <div className="ga-grants">
+        <strong>
+          {ops.length} operations ·{" "}
+          {ops.filter((k) => spec.operations[k].write).length} writes
+        </strong>
+        <small>
+          ADC requires owner approval for writes. Check the underlying Google
+          permissions before consenting.
+        </small>
+        {scopes.some((v) => v.endsWith("/drive.file")) && (
+          <small>
+            Google's drive.file permission includes editing files granted to the
+            app. ADC limits use to the operations selected here.
+          </small>
+        )}
+        {scopes.some((v) => v.endsWith("/gmail.readonly")) && (
+          <small>
+            Google grants read access to the mailbox, including message bodies.
+            Use Mailbox overview for metadata only.
+          </small>
+        )}
+        {scopes.includes(base + "gmail.compose") && (
+          <small>
+            Google's draft permission also covers sending. ADC requires a
+            separate send operation and approval.
+          </small>
+        )}
+        {scopes.includes(base + "drive.readonly") && (
+          <small>
+            Google grants read access across this account's Drive. ADC only
+            reads the selected operations. Choose app files above for narrower
+            access.
+          </small>
+        )}
+        <details>
+          <summary>Requested OAuth scopes ({scopes.length})</summary>
+          {scopes.map((scope) => (
+            <code key={scope}>{scope}</code>
+          ))}
+        </details>
+      </div>
+    </fieldset>
+  );
+}
+
+type Activity = {
+  operation: string;
+  last_attempt: number;
+  last_success: number | null;
+};
+type Props = {
+  items: Connection[];
+  create: () => void;
+  inspect: (c: Connection) => void;
+  operate: (c: Connection, operation: string) => void;
+};
+export function Workspace({ items, create, inspect, operate }: Props) {
+  const { p, catalog } = useDesk();
+  const [selected, select] = useState(
+    new URLSearchParams(location.hash.split("?")[1]).get("connection") || "",
+  );
+  const accounts = items.filter(
+    (c) => c.provider === "google" && c.status !== "revoked",
+  );
+  const c = accounts.find((x) => x.id === selected) || accounts[0];
+  const spec = catalog.connections.google;
+  const { data: proof, error } = useResource<{
+    operation_activity: Activity[];
+  }>(c ? p + "/connections/" + c.id + "/diagnostics" : null);
+  const enabled = c?.config.operations || [];
+  const writes = enabled.filter((k) => spec.operations[k]?.write);
+  return (
+    <div className="workspace-layout">
+      <Panel
+        title="Google Workspace"
+        className="ws-main"
+        aside={
+          <button onClick={create}>
+            <Plus /> Add account
+          </button>
+        }
+      >
+        <div className="ws-account">
+          {c ? (
+            <>
+              <label>
+                Connected account
+                <select value={c.id} onChange={(e) => select(e.target.value)}>
+                  {accounts.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {item.boundary}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="ws-status">
+                <Badge value={c.status} />
+                <strong>
+                  {c.identity ||
+                    c.config.expected_identity ||
+                    "Awaiting Google consent"}
+                </strong>
+                <button onClick={() => inspect(c)}>
+                  <Settings2 />{" "}
+                  {c.status === "connected"
+                    ? "Manage access"
+                    : "Review & authorize"}
+                </button>
+              </div>
+              <small>
+                {c.boundary === "organization"
+                  ? "Workspace domain · " + c.config.domain
+                  : "Personal Google account"}{" "}
+                · {enabled.length} operations · {writes.length} writes
+              </small>
+              <ErrorLine text={c.diagnostic || error} />
+            </>
+          ) : (
+            <p>
+              Connect your organization or a personal Google account. Each
+              connection has its own OAuth approval, identity and tool
+              permissions.
+            </p>
+          )}
+        </div>
+        {apps.map(({ name, key, Icon, description }) => {
+          const ops = enabled.filter((k) => k.startsWith(key + "."));
+          const successful = proof?.operation_activity
+            .filter((row) => ops.includes(row.operation) && row.last_success)
+            .sort((a, b) => (b.last_success || 0) - (a.last_success || 0))[0];
+          const first = ops.find((k) => !spec.operations[k]?.write) || ops[0];
+          return (
+            <section key={key} className={"ws-row service-" + key}>
+              <span className="ws-icon">
+                <Icon size={20} />
+              </span>
+              <div>
+                <h3>{name}</h3>
+                <p>{description}</p>
+                {ops.length > 0 && <small>{ops.join(" · ")}</small>}
+                {successful?.last_success && (
+                  <small className="ga-pass">
+                    <CheckCircle2 size={14} /> {successful.operation} succeeded
+                    · {fullTime(successful.last_success)}
+                  </small>
+                )}
+                {c && ops.length > 0 && !successful && proof && (
+                  <small>No successful operations recorded</small>
+                )}
+              </div>
+              {c?.status === "connected" && first ? (
+                <button
+                  onClick={() => operate(c, first)}
+                  aria-label={"Open " + name + " operations"}
+                >
+                  Open <ArrowUpRight />
+                </button>
+              ) : (
+                <small>
+                  {!c
+                    ? "Available"
+                    : first
+                      ? "Awaiting access"
+                      : "Not selected"}
+                </small>
+              )}
+            </section>
+          );
+        })}
+      </Panel>
+      <div className="stack">
+        <Panel title="Connect an account" className="ws-guide">
+          <ol>
+            <li>
+              <strong>Prepare a web client</strong>
+              <p>
+                Enable the required APIs in your Google Cloud project. Register
+                this exact redirect URI.
+              </p>
+              <CopyText text={catalog.oauth_callback} />
+            </li>
+            <li>
+              <strong>Choose the boundary</strong>
+              <p>
+                Use the verified Workspace domain for organization accounts.
+                Keep personal profiles separate.
+              </p>
+            </li>
+            <li>
+              <strong>Review Google consent</strong>
+              <p>
+                Import the web client or enter its details. Select the smallest
+                operation set, then authorize the intended account.
+              </p>
+            </li>
+            <li>
+              <strong>Check one operation</strong>
+              <p>
+                Use a test file or a limited calendar window. Inspect the
+                receipt under Operations.
+              </p>
+            </li>
+          </ol>
+          <a
+            className="see"
+            href="https://console.cloud.google.com/auth/clients"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Google Cloud clients <ArrowUpRight size={15} />
+          </a>
+        </Panel>
+        <div className="notice">
+          <ShieldCheck />{" "}
+          <span>
+            AI subscriptions have separate sign-ins. Delegate individual tools
+            under Agents. Every agent request needs an owner decision.
+          </span>
+        </div>
+        {c && (
+          <div className="notice">
+            <KeyRound />
+            <span>
+              To change permissions, create a new connection and verify it
+              before retiring the old grant.
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

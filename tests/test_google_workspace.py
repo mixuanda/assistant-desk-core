@@ -1,0 +1,436 @@
+"""Workspace contract tests use synthetic responses and no tenant credentials."""
+
+import asyncio
+import base64
+import hashlib
+from email import message_from_bytes
+from email.policy import default
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+from conftest import external, post
+
+from adc import integrations
+from adc.adapters import base, office
+from adc.adapters.base import AdapterError
+from adc.adapters.office import CAL, DRIVE, GMAIL, GOOGLE, META, Google
+from adc.security import now
+
+EMAIL = "reader@example.org"
+GOOGLE_USER = {"email": EMAIL, "email_verified": True, "hd": "example.org", "sub": "test-subject"}
+OAUTH_CLIENT = {"client_id": "sample.apps.googleusercontent.com", "client_secret": "local-sample"}
+START = "2026-01-02T10:00:00+08:00"
+END = "2026-01-02T11:00:00+08:00"
+MAIL = {"to": "test@example.org", "subject": "Sample", "text": "First line"}
+VALUES = {"id": "abc", "range": "Test!A1:B2", "values": [["Item", "Qty"], ["=sample", 3]]}
+PARAGRAPH = {"paragraph": {"elements": [{"textRun": {"content": "Tab text"}}]}}
+DOCUMENT = {
+    "documentId": "abc",
+    "tabs": [
+        {
+            "tabId": "one",
+            "documentTab": {"body": {"content": [PARAGRAPH]}},
+            "childTabs": [
+                {
+                    "tabId": "two",
+                    "documentTab": {
+                        "body": {
+                            "content": [
+                                {"table": {"tableRows": [{"tableCells": [{"content": [PARAGRAPH]}]}]}}
+                            ]
+                        }
+                    },
+                }
+            ],
+        }
+    ],
+}
+MESSAGE = {
+    "id": "abc",
+    "threadId": "t01",
+    "payload": {
+        "mimeType": "multipart/mixed",
+        "headers": [{"name": "Subject", "value": "Test"}, {"name": "X-Test", "value": "hidden"}],
+        "parts": [
+            {
+                "mimeType": "multipart/alternative",
+                "parts": [
+                    {"mimeType": "text/plain", "body": {"data": "SGVsbG8"}},
+                    {"mimeType": "text/html", "body": {"data": "PGI+WA=="}},
+                ],
+            },
+            {"mimeType": "text/plain", "filename": "other.txt", "body": {"data": "WA=="}},
+            {"mimeType": "text/plain", "body": {"attachmentId": "other-file"}},
+        ],
+    },
+}
+
+
+def config(ops, **extra):
+    return {
+        "name": "Workspace sandbox",
+        "auth": "oauth",
+        "provider": "google",
+        "boundary": "organization",
+        "secrets": OAUTH_CLIENT.copy(),
+        "config": {
+            "domain": "example.org",
+            "expected_identity": EMAIL.upper(),
+            "operations": ops,
+            **extra,
+        },
+    }
+
+
+def authorize(c, key):
+    url = post(c, f"/connections/{key}/authorize")["url"]
+    assert urlsplit(url)._replace(query="").geturl() == Google.authorize_url
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def finish(c, params):
+    return c.get(
+        "/oauth/callback",
+        params={"code": "example-code", "state": params["state"]},
+        follow_redirects=False,
+    )
+
+
+def record(c, key):
+    return next(x for x in c.get(c.p + "/connections").json() if x["id"] == key)
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    data = {
+        "token": {
+            "access_token": "sample-access",
+            "refresh_token": "sample-refresh",
+            "expires_in": 3600,
+            "scope": f"openid {GOOGLE}userinfo.email {META} {DRIVE} {GOOGLE}gmail.compose",
+        },
+        "user": GOOGLE_USER.copy(),
+        "calls": [],
+    }
+
+    async def token(method, url, **kw):
+        assert method == "POST" and url == Google.token_url
+        data["calls"].append(kw["data"])
+        return data["token"].copy()
+
+    async def api(method, url, **kw):
+        assert kw["headers"] == {"Authorization": "Bearer " + data["token"]["access_token"]}
+        if url == "https://openidconnect.googleapis.com/v1/userinfo":
+            return data["user"].copy()
+        data["calls"].append((method, url))
+        if url.endswith("/users/me/profile"):
+            return {"emailAddress": EMAIL, "messagesTotal": 3, "threadsTotal": 2, "historyId": "hidden"}
+        if url.endswith("/users/me/drafts"):
+            return {"id": "unsent-draft"}
+        raise AssertionError("Unexpected call")
+
+    monkeypatch.setattr(integrations, "request", token)
+    monkeypatch.setattr(base, "request", api)
+    return data
+
+
+def test_scoped_consent_refresh_receipts_approvals_and_revocation(client, provider):
+    c = client
+    ops = ["gmail.profile", "gmail.draft", "drive.list"]
+    result = post(c, "/connections", config(ops))
+    key = result["id"]
+    path = f"/connections/{key}"
+    params = authorize(c, key)
+    assert params["access_type"] == "offline" and params["prompt"] == "consent select_account"
+    assert params["hd"] == "example.org" and params["login_hint"].casefold() == EMAIL
+    assert params["code_challenge_method"] == "S256"
+    assert (
+        set(params["scope"].split())
+        == set(result["scopes"])
+        == {"openid", "email", META, DRIVE, GOOGLE + "gmail.compose"}
+    )
+    assert "client_secret" not in params and "secrets" not in result
+    assert (
+        c.get(
+            "/oauth/callback?state=" + params["state"] + "&code=a&code=b", follow_redirects=False
+        ).status_code
+        == 400
+    )
+    callback = finish(c, params)
+    assert callback.status_code == 303
+    assert callback.headers["location"].endswith("/#/connections?tab=Workspace&connection=" + key)
+    assert finish(c, params).is_client_error
+    grant = provider["calls"][0]
+    assert grant["grant_type"] == "authorization_code"
+    assert grant["redirect_uri"] == params["redirect_uri"]
+    digest = hashlib.sha256(grant["code_verifier"].encode()).digest()
+    assert base64.urlsafe_b64encode(digest).decode().rstrip("=") == params["code_challenge"]
+    conn = record(c, key)
+    assert conn["status"] == "connected" and conn["identity"] == EMAIL
+    for value in ["local-sample", "sample-access", "sample-refresh", "test-subject", "encrypted"]:
+        assert value not in str(conn)
+    with c.store.tx() as tx:
+        row = tx.get("connections", c.pid, key)
+        assert c.store.vault.open(key, row["encrypted"])["google_subject"] == "test-subject"
+        tx.edit("connections", key, expires_at=now() + 1)
+    provider["token"] = {"access_token": "renewed-test-token", "expires_in": 3600}
+    post(c, path + "/test")
+    assert provider["calls"][-1]["refresh_token"] == "sample-refresh"
+    assert provider["calls"][-1]["grant_type"] == "refresh_token"
+
+    def enqueue(op, p):
+        return post(c, path + "/actions", {"operation": op, "params": p}, **{"Idempotency-Key": op})
+
+    read = enqueue("gmail.profile", {})
+    assert read["status"] == "queued"
+    assert asyncio.run(integrations.execute_one(c.store))
+    receipt = c.get(c.p + "/actions/" + read["id"]).json()
+    assert receipt["result"] == {"emailAddress": EMAIL, "messagesTotal": 3, "threadsTotal": 2}
+    write = enqueue("gmail.draft", MAIL)
+    assert write["status"] == "awaiting_approval"
+    assert not asyncio.run(integrations.execute_one(c.store))
+    gate = c.get(c.p + "/approvals").json()[0]
+    post(c, "/approvals/" + gate["id"], {"approve": True, "note": "Unsent test draft only"})
+    assert asyncio.run(integrations.execute_one(c.store))
+    assert provider["calls"][-1][1].endswith("/drafts")
+    assert enqueue("gmail.draft", MAIL)["id"] == write["id"]
+    assert not asyncio.run(integrations.execute_one(c.store))
+    activity = c.get(c.p + path + "/diagnostics").json()["operation_activity"]
+    assert {x["operation"] for x in activity if x["last_success"]} == {"gmail.profile", "gmail.draft"}
+    assert "First line" not in str(activity)
+    assert c.post(
+        c.p + path + "/actions",
+        json={"operation": "gmail.send", "params": MAIL},
+        headers={"Idempotency-Key": "send"},
+    ).is_client_error
+    personal, _ = external(c, permissions=["tools"])
+    assert (
+        c.put(
+            c.p + f"/agents/{personal}/tools/{key}", json={"operations": ["gmail.profile"]}
+        ).status_code
+        == 403
+    )
+    state = authorize(c, key)
+    assert c.delete(c.p + path).is_success
+    assert finish(c, state).is_client_error
+    assert record(c, key)["status"] == "revoked"
+
+
+@pytest.mark.parametrize(
+    "change,diagnostic",
+    [
+        ({"user": {"email_verified": False}}, "verified Google"),
+        ({"user": {"email": "other@example.org"}}, "pinned account"),
+        ({"user": {"hd": "other.example"}}, "Wrong Workspace domain"),
+        ({"user": {"hd": ""}}, "Wrong Workspace domain"),
+        ({"user": {"sub": None}}, "stable account"),
+        ({"token": {"scope": "openid email"}}, "only part"),
+        ({"token": {"refresh_token": ""}}, "Offline access"),
+        ({"token": {"expires_in": 0}}, "token lifetime"),
+    ],
+)
+def test_invalid_google_grants_are_never_connected(client, provider, change, diagnostic):
+    for k, v in change.items():
+        provider[k].update(v)
+    key = post(client, "/connections", config(["gmail.profile"]))["id"]
+    assert finish(client, authorize(client, key)).status_code == 303
+    conn = record(client, key)
+    assert conn["status"] == "expired" and diagnostic in conn["diagnostic"]
+    with client.store.tx(write=False) as tx:
+        row = tx.get("connections", client.pid, key)
+        assert client.store.vault.open(key, row["encrypted"]) == OAUTH_CLIENT
+
+
+def test_google_subject_cannot_change_on_reauthorization(client, provider):
+    key = post(client, "/connections", config(["gmail.profile"]))["id"]
+    finish(client, authorize(client, key))
+    provider["user"]["sub"] = "different-identifier"
+    finish(client, authorize(client, key))
+    conn = record(client, key)
+    assert conn["status"] == "expired" and "identifier changed" in conn["diagnostic"]
+    other = config([])
+    other["name"] = "Personal sandbox"
+    other["boundary"] = "personal"
+    del other["config"]["domain"]
+    key = post(client, "/connections", other)["id"]
+    params = authorize(client, key)
+    assert "hd" not in params
+    finish(client, params)
+    assert "personal account" in record(client, key)["diagnostic"]
+
+
+def test_file_and_mail_scope_selection():
+    def scopes(ops, access):
+        return set(Google(config(ops, file_access=access), OAUTH_CLIENT).scopes()) - {"openid", "email"}
+
+    checks = ["drive.list", "drive.get", "drive.revisions", "sheets.read", "docs.text"]
+    assert scopes(checks, "selected") == {DRIVE}
+    assert scopes(checks, "existing") == {
+        GOOGLE + n for n in ["drive.metadata.readonly", "documents.readonly", "spreadsheets.readonly"]
+    }
+    assert scopes(checks + ["drive.text", "docs.append"], "existing") == {
+        GOOGLE + "drive.readonly",
+        DRIVE,
+    }
+    assert scopes(["gmail.inbox", "gmail.metadata"], "selected") == {META}
+    assert scopes(["gmail.list", "gmail.metadata", "calendar.list", "calendar.create"], "selected") == {
+        GMAIL,
+        CAL,
+    }
+    for args in [
+        {"domain": "*.example.org"},
+        {"domain": "bad"},
+        {"domain": "https://example.org"},
+        {"domain": ""},
+        {"expected_identity": "two@example.org,test@example.org"},
+        {"file_access": "all"},
+    ]:
+        with pytest.raises(AdapterError):
+            Google(config([], **args), OAUTH_CLIENT).validate()
+
+
+CASES = {
+    "gmail.profile": ({}, "GET", "/users/me/profile"),
+    "gmail.inbox": ({"page": "after"}, "GET", "/users/me/messages"),
+    "gmail.list": ({"query": "in:inbox", "page": "after"}, "GET", "/users/me/messages"),
+    "gmail.metadata": ({"id": "abc"}, "GET", "/messages/abc"),
+    "gmail.text": ({"id": "abc"}, "GET", "/messages/abc"),
+    "gmail.get": ({"id": "abc"}, "GET", "/messages/abc"),
+    "gmail.draft": (MAIL, "POST", "/users/me/drafts"),
+    "gmail.send": (MAIL, "POST", "/messages/send"),
+    "drive.list": ({"query": "trashed = false", "page": "after"}, "GET", "/drive/v3/files"),
+    "drive.get": ({"id": "abc"}, "GET", "/files/abc"),
+    "drive.revisions": ({"id": "abc", "page": "after"}, "GET", "/files/abc/revisions"),
+    "drive.text": ({"id": "abc"}, "GET", "/files/abc"),
+    "drive.create": (
+        {"name": "Samples", "parent": "p001", "mime": "application/vnd.google-apps.folder"},
+        "POST",
+        "/drive/v3/files",
+    ),
+    "drive.upload": (
+        {"name": "Example.txt", "text": "Hello", "parent": "p001"},
+        "POST",
+        "/upload/drive/v3/files",
+    ),
+    "calendar.list": ({"after": START, "before": END, "page": "after"}, "GET", "/primary/events"),
+    "calendar.get": ({"id": "abc", "calendar": EMAIL}, "GET", "/reader%40example.org/events/abc"),
+    "calendar.create": ({"title": "Test", "start": START, "end": END}, "POST", "/primary/events"),
+    "calendar.update": ({"id": "abc", "start": START, "end": END}, "PATCH", "/primary/events/abc"),
+    "docs.create": ({"title": "Test"}, "POST", "/v1/documents"),
+    "docs.get": ({"id": "abc"}, "GET", "/documents/abc"),
+    "docs.text": ({"id": "abc", "tab": "two"}, "GET", "/documents/abc"),
+    "docs.append": ({"id": "abc", "tab": "one", "text": "Sample"}, "POST", "/documents/abc:batchUpdate"),
+    "sheets.create": ({"title": "Test"}, "POST", "/v4/spreadsheets"),
+    "sheets.info": ({"id": "abc"}, "GET", "/spreadsheets/abc"),
+    "sheets.read": ({"id": "abc", "range": VALUES["range"]}, "GET", "/abc/values/Test%21A1%3AB2"),
+    "sheets.append": (VALUES, "POST", "/abc/values/Test%21A1%3AB2:append"),
+    "sheets.update": (VALUES, "PUT", "/abc/values/Test%21A1%3AB2"),
+}
+
+
+@pytest.mark.parametrize("op", list(Google.operations))
+def test_google_operation_contract(op, monkeypatch):
+    data, verb, ending = CASES[op]
+    calls = []
+
+    async def api(method, url, **kw):
+        assert method == verb and url.endswith(ending)
+        assert urlsplit(url).hostname in {
+            "gmail.googleapis.com",
+            "www.googleapis.com",
+            "docs.googleapis.com",
+            "sheets.googleapis.com",
+        }
+        assert kw["headers"]["Authorization"] == "Bearer example-access"
+        calls.append(kw)
+        return {
+            "gmail.profile": {"emailAddress": EMAIL},
+            "gmail.text": MESSAGE,
+            "docs.text": DOCUMENT,
+        }.get(op, {"id": "ok"})
+
+    monkeypatch.setattr(base, "request", api)
+    monkeypatch.setattr(office, "request", api)
+    client = Google({**config([op]), "identity": EMAIL}, {"access_token": "example-access"})
+    output = asyncio.run(client.perform(op, data))
+    assert len(calls) == 1
+    call = calls[0]
+    params = call.get("params", {})
+    if data.get("page"):
+        assert params["pageToken"] == data["page"]
+    if data.get("query"):
+        assert params["q"] == data["query"]
+    if op == "gmail.inbox":
+        assert params["labelIds"] == "INBOX" and "q" not in params
+    if op == "gmail.text":
+        assert output["text"] == "Hello" and output["headers"] == MESSAGE["payload"]["headers"][:1]
+    if op == "gmail.metadata":
+        assert params["format"] == "metadata" and "snippet" not in params["fields"]
+    if op in {"gmail.send", "gmail.draft"}:
+        mail = call["json"]
+        if op == "gmail.draft":
+            mail = mail["message"]
+        msg = message_from_bytes(base64.urlsafe_b64decode(mail["raw"]), policy=default)
+        assert msg["From"] == EMAIL and msg["To"] == MAIL["to"]
+        assert msg["Subject"] == MAIL["subject"] and msg.get_content().strip() == MAIL["text"]
+    if op == "drive.text":
+        assert call["plain_text"] and params["alt"] == "media"
+    if op == "drive.upload":
+        assert b"Hello" in call["content"] and b'"parents":["p001"]' in call["content"]
+        assert call["headers"]["Content-Type"].startswith("multipart/related;")
+        assert params["uploadType"] == "multipart"
+    if op in {"drive.list", "drive.get"}:
+        assert params["supportsAllDrives"] and "version" in params["fields"]
+    if op == "calendar.list":
+        assert params["timeMin"] == START and params["timeMax"] == END
+    if op == "docs.text":
+        assert params["includeTabsContent"] and output["tabs"] == [
+            {"tabId": "two", "title": None, "text": "Tab text"}
+        ]
+    if op == "docs.append":
+        assert call["json"]["requests"][0]["insertText"]["endOfSegmentLocation"] == {"tabId": "one"}
+    if op in {"sheets.append", "sheets.update"}:
+        assert params["valueInputOption"] == "RAW" and call["json"]["values"] == VALUES["values"]
+
+
+@pytest.mark.parametrize(
+    "op,bad",
+    [
+        ("gmail.inbox", {"query": "any"}),
+        ("gmail.send", {**MAIL, "subject": "Subject\r\nBcc: hidden@example.org"}),
+        ("gmail.draft", {**MAIL, "to": "test@example.org,hidden@example.org"}),
+        ("calendar.list", {"after": END, "before": START}),
+        ("calendar.create", {"title": "invalid", "start": START, "end": "2026-01-02T11:00"}),
+        ("drive.text", {"id": "../other"}),
+        ("docs.append", {"id": "abc", "text": "test", "tab": "../other"}),
+        ("sheets.append", {**VALUES, "values": [[]]}),
+        ("sheets.read", {"id": "abc", "range": ".."}),
+    ],
+)
+def test_bad_parameters_fail_before_approval(op, bad):
+    with pytest.raises(AdapterError):
+        Google(config([op]), {}).check_operation(op, bad)
+
+
+def test_plain_file_limits(monkeypatch):
+    response = {"content": b"\xef\xbb\xbfHello", "headers": {"Content-Type": "text/plain"}}
+    original = httpx.AsyncClient
+
+    def transport(**kwargs):
+        return original(
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, **response)), **kwargs
+        )
+
+    monkeypatch.setattr(base.httpx, "AsyncClient", transport)
+
+    def get():
+        return asyncio.run(base.request("GET", "https://www.googleapis.com/", plain_text=True))
+
+    assert get() == {"text": "Hello"}
+    response["content"] = b"x" * (128 * 1024 + 1)
+    with pytest.raises(AdapterError, match="128 KiB"):
+        get()
+    response["headers"] = {"Content-Type": "application/pdf"}
+    with pytest.raises(AdapterError, match="UTF-8"):
+        get()

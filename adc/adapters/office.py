@@ -1,77 +1,260 @@
 """Official user-delegated Google and Microsoft APIs with operation-selected scopes."""
 
 import base64
+import binascii
+import re
+import secrets
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import parseaddr
 from urllib.parse import quote
 
-from .base import Adapter, AdapterError, component, read, write
+from ..security import json_text
+from .base import Adapter, AdapterError, component, read, request, write
 
 GOOGLE = "https://www.googleapis.com/auth/"
 DRIVE = GOOGLE + "drive.file"
 GMAIL = GOOGLE + "gmail.readonly"
+META = GOOGLE + "gmail.metadata"
 CAL = GOOGLE + "calendar.events"
+LIBRARY_SCOPES = {
+    "drive.list": GOOGLE + "drive.metadata.readonly",
+    "drive.get": GOOGLE + "drive.metadata.readonly",
+    "drive.revisions": GOOGLE + "drive.metadata.readonly",
+    "drive.text": GOOGLE + "drive.readonly",
+    "docs.text": GOOGLE + "documents.readonly",
+    "docs.get": GOOGLE + "documents.readonly",
+    "sheets.info": GOOGLE + "spreadsheets.readonly",
+    "sheets.read": GOOGLE + "spreadsheets.readonly",
+}
 
 
 def recipient(address):
-    if "\n" in address or "\r" in address or parseaddr(address)[1] != address or "@" not in address:
+    if (
+        not isinstance(address, str)
+        or not re.fullmatch(r'[^\s<>@,;:"]+@[^\s<>@,;:"]+', address)
+        or parseaddr(address)[1] != address
+    ):
         raise AdapterError("Specify one recipient email address without display name")
     return address
 
 
+def message_text(message):
+    """Return plain-text MIME parts only. Skip attached messages, files and HTML."""
+
+    def parts(part):
+        if part.get("filename") or part.get("body", {}).get("attachmentId"):
+            return
+        mime = part.get("mimeType", "").lower()
+        if mime == "text/plain":
+            data = part.get("body", {}).get("data", "")
+            try:
+                yield base64.b64decode(
+                    data + "=" * (-len(data) % 4), altchars=b"-_", validate=True
+                ).decode("utf-8", errors="replace")
+            except (ValueError, binascii.Error):
+                raise AdapterError("The message contained invalid body data.") from None
+        elif mime.startswith("multipart/"):
+            for child in part.get("parts", []):
+                yield from parts(child)
+
+    payload = message.get("payload", {})
+    selected = [
+        h
+        for h in payload.get("headers", [])
+        if h.get("name", "").casefold() in {"subject", "date", "from", "to"}
+    ]
+    return {
+        "id": message["id"],
+        "threadId": message.get("threadId"),
+        "headers": selected,
+        "text": "\n".join(parts(payload)),
+    }
+
+
 def interval(p):
-    try:
-        start, end = datetime.fromisoformat(p["start"]), datetime.fromisoformat(p["end"])
-    except ValueError:
-        raise AdapterError("Use ISO-8601 timestamps with time zones") from None
-    if not start.tzinfo or not end.tzinfo or start >= end:
+    start, end = moment(p["start"]), moment(p["end"])
+    if start >= end:
         raise AdapterError("Supply ordered ISO-8601 dates with time zones")
     return {"start": {"dateTime": start.isoformat()}, "end": {"dateTime": end.isoformat()}}
 
 
+def moment(value):
+    try:
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        raise AdapterError("Use ISO-8601 timestamps with time zones") from None
+    if not date.tzinfo:
+        raise AdapterError("Supply an explicit time zone")
+    return date
+
+
+def document_text(document, tab_id=None):
+    """Read body text in document order, including nested tabs, tables and contents."""
+
+    def body(elements):
+        for element in elements:
+            for part in element.get("paragraph", {}).get("elements", []):
+                yield part.get("textRun", {}).get("content", "")
+            for row in element.get("table", {}).get("tableRows", []):
+                for cell in row.get("tableCells", []):
+                    yield from body(cell.get("content", []))
+            if "tableOfContents" in element:
+                yield from body(element["tableOfContents"].get("content", []))
+
+    def tabs(items):
+        for item in items:
+            if not tab_id or item["tabId"] == tab_id:
+                parts = item.get("documentTab", {}).get("body", {}).get("content", [])
+                yield {"tabId": item["tabId"], "title": item.get("title"), "text": "".join(body(parts))}
+            yield from tabs(item.get("childTabs", []))
+
+    result = list(tabs(document.get("tabs", [])))
+    if not result:
+        raise AdapterError("No matching document tab. Check the document and tab ID.")
+    return {"documentId": document["documentId"], "title": document.get("title"), "tabs": result}
+
+
 class Google(Adapter):
     name = "Google Workspace / personal Google"
-    config_fields = ("domain",)
+    config_fields = ("domain", "file_access")
     authorize_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
     base_scopes = ("openid", "email")
-    note = "Verify hosted domain and account. Files are limited to those granted to the app."
+    note = "Google OAuth is independent of AI sign-in. Pin the account and verify the Workspace domain."
     operations = {
+        "gmail.profile": read("Check mailbox identity and counts", "", "", META),
+        "gmail.inbox": read("List inbox message IDs", "", "page", META),
         "gmail.list": read("Search messages", "", "query page", GMAIL),
+        "gmail.metadata": read("Read subject, sender and date", "id", "", META),
+        "gmail.text": read("Read plain-text message content", "id", "", GMAIL),
+        "gmail.draft": write("Create an unsent draft", "to subject text", "", GOOGLE + "gmail.compose"),
         "gmail.get": read("Read a message", "id", "", GMAIL),
         "gmail.send": write("Send plain-text mail", "to subject text", "", GOOGLE + "gmail.send"),
-        "drive.list": read("List app-accessible files", "", "query page", DRIVE),
+        "drive.list": read("Find files by name or query", "", "query page", DRIVE),
         "drive.get": read("Read file metadata", "id", "", DRIVE),
+        "drive.revisions": read("List available file revisions", "id", "page", DRIVE),
+        "drive.text": read("Read a small UTF-8 text file", "id", "", DRIVE),
+        "drive.upload": write("Upload a new plain-text file", "name text", "parent", DRIVE),
         "drive.create": write("Create a file or folder", "name", "parent mime", DRIVE),
-        "calendar.list": read("List events", "", "calendar after page", CAL + ".readonly"),
+        "calendar.list": read(
+            "List events in a time window", "", "calendar after before page", CAL + ".readonly"
+        ),
         "calendar.get": read("Read an event", "id", "calendar", CAL + ".readonly"),
         "calendar.create": write("Schedule an event", "title start end", "description calendar", CAL),
         "calendar.update": write("Reschedule an event", "id start end", "calendar", CAL),
         "docs.create": write("Create a document", "title", "", DRIVE),
         "docs.get": read("Read a document", "id", "", DRIVE),
-        "docs.append": write("Append to a document", "id text", "", DRIVE),
+        "docs.text": read("Read text from document tabs", "id", "tab", DRIVE),
+        "docs.append": write("Append to a document", "id text", "tab", DRIVE),
+        "sheets.info": read("List spreadsheet tabs and dimensions", "id", "", DRIVE),
         "sheets.create": write("Create a spreadsheet", "title", "", DRIVE),
         "sheets.read": read("Read cells", "id range", "", DRIVE),
         "sheets.append": write("Append rows as literal values", "id range values", "", DRIVE),
         "sheets.update": write("Update cells as literal values", "id range values", "", DRIVE),
     }
 
+    @classmethod
+    def describe(cls):
+        return {**super().describe(), "library_scopes": LIBRARY_SCOPES}
+
+    def scopes(self):
+        grants = set(self.base_scopes)
+        existing = self.config.get("file_access") == "existing"
+        for operation in self.config.get("operations", []):
+            if existing and operation in LIBRARY_SCOPES:
+                grants.add(LIBRARY_SCOPES[operation])
+            else:
+                grants.update(self.operations[operation].scopes)
+        if GMAIL in grants:
+            grants.discard(META)
+        if CAL in grants:
+            grants.discard(CAL + ".readonly")
+        if GOOGLE + "drive.readonly" in grants:
+            for narrower in ("drive.metadata.readonly", "documents.readonly", "spreadsheets.readonly"):
+                grants.discard(GOOGLE + narrower)
+        return sorted(grants)
+
     def validate(self):
         super().validate()
+        if self.config.get("file_access", "selected") not in {"selected", "existing"}:
+            raise AdapterError("Choose selected files or existing file reads")
         if self.record["boundary"] == "organization" and not self.config.get("domain"):
             raise AdapterError("Set the verified Google Workspace domain")
         if self.record["boundary"] == "personal" and self.config.get("domain"):
             raise AdapterError("Personal connections cannot specify a hosted domain")
+        domain = self.config.get("domain")
+        if domain and (
+            len(domain) > 253
+            or "." not in domain
+            or any(
+                not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in domain.split(".")
+            )
+        ):
+            raise AdapterError("Supply the exact Workspace domain without a scheme or wildcard")
+        if pin := self.config.get("expected_identity"):
+            recipient(pin)
+
+    def check_operation(self, operation, params):
+        spec = super().check_operation(operation, params)
+        for key in ("id", "calendar", "parent", "tab"):
+            if key in params:
+                component(params[key])
+        if operation in {"gmail.send", "gmail.draft"}:
+            recipient(params["to"])
+            if any(c in params["subject"] for c in "\r\n"):
+                raise AdapterError("Use a single-line subject")
+        if operation in {"calendar.create", "calendar.update"}:
+            interval(params)
+        if operation == "calendar.list":
+            start = moment(params["after"]) if "after" in params else None
+            end = moment(params["before"]) if "before" in params else None
+            if start and end and start >= end:
+                raise AdapterError("The start of the calendar window must precede the end")
+        if "range" in params and params["range"] in {".", ".."}:
+            raise AdapterError("Invalid sheet range")
+        if "values" in params and any(not row for row in params["values"]):
+            raise AdapterError("Each spreadsheet row needs at least one cell")
+        return spec
 
     def authorization(self):
         return {
             "access_type": "offline",
             "prompt": "consent select_account",
+            **(
+                {"login_hint": self.config["expected_identity"]}
+                if self.config.get("expected_identity")
+                else {}
+            ),
             **({"hd": self.config["domain"]} if "domain" in self.config else {}),
         }
 
+    def oauth_data(self, data):
+        new = super().oauth_data(data)
+        if not new.get("expires_in") or int(new["expires_in"]) <= 0:
+            raise AdapterError("Google did not return a valid token lifetime.", auth=True)
+        if "scope" in new:
+            self.check_scopes(new["scope"])
+        return new
+
+    def check_scopes(self, approved):
+        # Google returns the canonical userinfo scope for the short email alias.
+        granted = set((approved or "").split())
+        if GOOGLE + "userinfo.email" in granted:
+            granted.add("email")
+        if CAL in granted:
+            granted.add(CAL + ".readonly")
+        if GMAIL in granted:
+            granted.add(META)
+        if not set(self.scopes()) <= granted:
+            raise AdapterError(
+                "Google granted only part of the requested access. Review permissions and authorize again.",
+                auth=True,
+            )
+
     async def probe(self):
+        self.check_scopes(self.secrets.get("scope"))
         user = await self.api("GET", "https://openidconnect.googleapis.com/v1/userinfo")
         if user.get("email_verified") is not True or not user.get("email"):
             raise AdapterError("Expected a verified Google identity", auth=True)
@@ -80,7 +263,15 @@ class Google(Adapter):
                 raise AdapterError("Wrong Workspace domain", auth=True)
         elif user.get("hd"):
             raise AdapterError("Select a personal account. Hosted domains are isolated.", auth=True)
-        return user["email"]
+        subject = user.get("sub")
+        if not isinstance(subject, str) or not re.fullmatch(r"[\x21-\x7e]{1,255}", subject):
+            raise AdapterError("Google returned no stable account identifier", auth=True)
+        if self.secrets.get("google_subject", subject) != subject:
+            raise AdapterError(
+                "Google account identifier changed. Create a separate connection.", auth=True
+            )
+        self.secrets["google_subject"] = subject
+        return recipient(user["email"])
 
     async def perform(self, op, p):
         self.check_operation(op, p)
@@ -88,38 +279,119 @@ class Google(Adapter):
         page = {"pageToken": p["page"]} if p.get("page") else {}
         query = {"q": p["query"]} if p.get("query") else {}
         if op.startswith("gmail."):
+            if op == "gmail.profile":
+                account = await self.api("GET", "https://gmail.googleapis.com/gmail/v1/users/me/profile")
+                if account.get("emailAddress", "").casefold() != self.record["identity"].casefold():
+                    raise AdapterError("Mailbox differs from the connected Google account", auth=True)
+                return {
+                    key: account.get(key) for key in ("emailAddress", "messagesTotal", "threadsTotal")
+                }
             path = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+            if op == "gmail.inbox":
+                return await self.api(
+                    "GET",
+                    path,
+                    params={"labelIds": "INBOX", "maxResults": 25, **page},
+                )
             if op == "gmail.list":
                 return await self.api("GET", path, params={"maxResults": 25, **query, **page})
-            if op == "gmail.get":
-                return await self.api("GET", path + "/" + ident, params={"format": "full"})
+            if op in {"gmail.get", "gmail.text"}:
+                message = await self.api("GET", path + "/" + ident, params={"format": "full"})
+                return message_text(message) if op == "gmail.text" else message
+            if op == "gmail.metadata":
+                return await self.api(
+                    "GET",
+                    path + "/" + ident,
+                    params={
+                        "format": "metadata",
+                        "metadataHeaders": ["Subject", "From", "Date"],
+                        "fields": "id,threadId,payload(headers)",
+                    },
+                )
             mail = EmailMessage()
             mail["To"] = recipient(p["to"])
             mail["From"] = self.record["identity"]
             mail["Subject"] = p["subject"]
             mail.set_content(p["text"])
             raw = base64.urlsafe_b64encode(mail.as_bytes()).decode()
+            if op == "gmail.draft":
+                return await self.api(
+                    "POST",
+                    "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+                    json={"message": {"raw": raw}},
+                )
             return await self.api("POST", path + "/send", json={"raw": raw})
         if op.startswith("drive."):
             path = "https://www.googleapis.com/drive/v3/files"
-            fields = "id,name,mimeType,webViewLink,modifiedTime,parents"
+            fields = "id,name,mimeType,webViewLink,modifiedTime,parents,driveId,version"
             if op == "drive.list":
                 return await self.api(
                     "GET",
                     path,
-                    params={"pageSize": 25, "fields": f"nextPageToken,files({fields})", **page, **query},
+                    params={
+                        "pageSize": 25,
+                        "fields": f"nextPageToken,files({fields})",
+                        "includeItemsFromAllDrives": True,
+                        "supportsAllDrives": True,
+                        **page,
+                        **query,
+                    },
                 )
             if op == "drive.get":
-                return await self.api("GET", path + "/" + ident, params={"fields": fields})
+                return await self.api(
+                    "GET", path + "/" + ident, params={"fields": fields, "supportsAllDrives": True}
+                )
+            if op == "drive.revisions":
+                return await self.api(
+                    "GET",
+                    path + "/" + ident + "/revisions",
+                    params={
+                        "pageSize": 25,
+                        "fields": "nextPageToken,revisions(id,modifiedTime,mimeType,lastModifyingUser(displayName))",
+                        **page,
+                    },
+                )
+            if op == "drive.text":
+                return await self.api(
+                    "GET",
+                    path + "/" + ident,
+                    params={"alt": "media", "supportsAllDrives": True},
+                    plain_text=True,
+                )
             data = {"name": p["name"], "mimeType": p.get("mime", "text/plain")}
             if "parent" in p:
                 data["parents"] = [p["parent"]]
-            return await self.api("POST", path, params={"fields": fields}, json=data)
+            if op == "drive.upload":
+                boundary = "adc-" + secrets.token_hex(16)
+                content = (
+                    f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                    + json_text(data)
+                    + f"\r\n--{boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"
+                    + p["text"]
+                    + f"\r\n--{boundary}--\r\n"
+                )
+                return await request(
+                    "POST",
+                    "https://www.googleapis.com/upload/drive/v3/files",
+                    params={"uploadType": "multipart", "fields": fields, "supportsAllDrives": True},
+                    headers={
+                        **self.headers(),
+                        "Content-Type": "multipart/related; boundary=" + boundary,
+                    },
+                    content=content.encode(),
+                )
+            return await self.api(
+                "POST", path, params={"fields": fields, "supportsAllDrives": True}, json=data
+            )
         if op.startswith("calendar."):
             calendar = component(p.get("calendar", "primary"))
             path = f"https://www.googleapis.com/calendar/v3/calendars/{calendar}/events"
             if op == "calendar.list":
-                after = {"timeMin": p["after"]} if p.get("after") else {}
+                window = {
+                    name: moment(p[k]).isoformat()
+                    for k, name in (("after", "timeMin"), ("before", "timeMax"))
+                    if k in p
+                }
                 return await self.api(
                     "GET",
                     path,
@@ -128,7 +400,7 @@ class Google(Adapter):
                         "singleEvents": True,
                         "orderBy": "startTime",
                         **page,
-                        **after,
+                        **window,
                     },
                 )
             if op == "calendar.get":
@@ -144,16 +416,36 @@ class Google(Adapter):
             path = "https://docs.googleapis.com/v1/documents"
             if op == "docs.get":
                 return await self.api("GET", path + "/" + ident)
+            if op == "docs.text":
+                document = await self.api("GET", path + "/" + ident, params={"includeTabsContent": True})
+                return document_text(document, p.get("tab"))
             if op == "docs.create":
                 return await self.api("POST", path, json={"title": p["title"]})
             return await self.api(
                 "POST",
                 path + "/" + ident + ":batchUpdate",
-                json={"requests": [{"insertText": {"endOfSegmentLocation": {}, "text": p["text"]}}]},
+                json={
+                    "requests": [
+                        {
+                            "insertText": {
+                                "endOfSegmentLocation": {"tabId": p["tab"]} if p.get("tab") else {},
+                                "text": p["text"],
+                            }
+                        }
+                    ]
+                },
             )
         path = "https://sheets.googleapis.com/v4/spreadsheets"
         if op == "sheets.create":
             return await self.api("POST", path, json={"properties": {"title": p["title"]}})
+        if op == "sheets.info":
+            return await self.api(
+                "GET",
+                path + "/" + ident,
+                params={
+                    "fields": "spreadsheetId,properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))"
+                },
+            )
         cell_range = quote(p["range"], safe="")
         if cell_range in (".", ".."):
             raise AdapterError("Invalid sheet range")

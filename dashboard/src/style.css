@@ -2170,3 +2170,228 @@ footer.actions {
     flex-wrap: wrap;
   }
 }
+
+/* Account and operation detail for Google Workspace */
+.workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.workspace-layout > *,
+.ws-row > div,
+.ws-account {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-account,
+.ws-row,
+.ws-guide ol {
+  margin: 0;
+  padding: 18px 22px;
+}
+.ws-account,
+.ws-row,
+.ga-permissions details,
+.ga-grants {
+  border-top: 1px solid var(--line);
+}
+.ws-account {
+  display: grid;
+  gap: 12px;
+  border-top: 0;
+}
+.ws-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 15px;
+}
+.ws-status,
+.ga-presets,
+.google-import label span,
+.ga-pass,
+.ga-permissions summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.ws-status button,
+.ga-permissions summary small,
+.ga-write {
+  margin-left: auto;
+}
+.ws-row p,
+.ws-guide p,
+.ws-account p,
+.ga-permissions p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 3px 0;
+}
+.ws-row small,
+.ws-guide .see {
+  font-size: 12px;
+}
+.ws-row div > small,
+.ga-options label small,
+.google-import small,
+.ga-grants small,
+.ga-grants code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+}
+.ws-row div > .ga-pass {
+  display: flex;
+  gap: 6px;
+}
+.ws-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: #edf1ff;
+  color: #3658ca;
+  border-radius: 11px;
+}
+.service-gmail .ws-icon {
+  background: #fff0ee;
+  color: #b84434;
+}
+.service-sheets .ws-icon {
+  background: #e6f7f0;
+  color: #147557;
+}
+.service-calendar .ws-icon {
+  background: #eaf6ff;
+  color: #1265a4;
+}
+.service-drive .ws-icon {
+  background: #fff5db;
+  color: #966816;
+}
+.ws-guide ol {
+  counter-reset: step;
+  list-style: none;
+}
+.ws-guide li {
+  position: relative;
+  padding-left: 35px;
+}
+.ws-guide li + li {
+  margin-top: 18px;
+}
+.ws-guide li::before {
+  position: absolute;
+  counter-increment: step;
+  content: counter(step);
+  left: 0;
+  top: 0;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 650;
+  display: grid;
+  place-items: center;
+}
+.ws-guide > .see {
+  margin: 0 22px 20px;
+}
+.ws-guide li > div {
+  margin-top: 10px;
+}
+.ga-presets {
+  margin: 13px 0;
+}
+.ga-presets button {
+  padding: 6px 11px;
+  min-height: 32px;
+  font-size: 12px;
+}
+.ga-presets button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--accent-dark);
+  border-color: #abbaf8;
+}
+.ga-permissions summary {
+  padding: 12px 2px;
+  cursor: pointer;
+}
+.ga-permissions summary::before {
+  content: "+";
+  color: var(--muted);
+  width: 12px;
+}
+.ga-permissions details[open] > summary::before {
+  content: "−";
+}
+.ga-options {
+  display: grid;
+  gap: 13px;
+  margin: 4px 0 15px 23px;
+}
+.ga-options label small {
+  margin-top: 1px;
+}
+.ga-options label span {
+  min-width: 0;
+}
+.ga-write {
+  color: #995609;
+}
+.ga-grants {
+  padding-top: 15px;
+}
+.ga-grants details {
+  margin-top: 12px;
+}
+.ga-grants code {
+  font-size: 12px;
+}
+.google-import {
+  background: #f6f8fc;
+  padding: 14px;
+  border-radius: 9px;
+}
+.google-import input {
+  max-width: 100%;
+}
+.google-import small[role="status"],
+.ga-pass {
+  color: var(--green);
+}
+@media (max-width: 1150px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 620px) {
+  .ws-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ws-row > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .ws-row,
+  .ws-account,
+  .ws-guide ol {
+    padding: 15px;
+  }
+  .ws-status button {
+    margin-left: 0;
+  }
+  .ws-main > .panel-title {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .ga-options {
+    margin-left: 0;
+  }
+}

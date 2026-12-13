@@ -28,6 +28,8 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 
 The text analyst is an offline reference executor. To use your own Codex CLI, Claude Code or Antigravity profile, pair a [dedicated signed-in worker](docs/workers.md#cli-clients). For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
+Connect [Google Workspace](docs/integrations/google.md) separately under **Connections → Workspace**. Choose between an identity check, mailbox metadata, file lookup and calendar access, or grant individual operations. Personal AI sign-in does not grant access to office data.
+
 [Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
 
 ## How work moves

@@ -1,38 +1,56 @@
-# Google personal accounts and Google Workspace
+# Google Workspace and personal Google accounts
 
-Use a separate OAuth authorization per account and trust boundary. Never share a refresh token between personal Google and Workspace. Use different ADC projects if their human readers differ.
+Connect a user in **Connections → Workspace**. ADC uses the official Gmail, Drive, Calendar, Docs and Sheets APIs. Each connection has its own authorization, account, allowed operations and approvals. Google AI, Gemini CLI, Antigravity and Workspace Agent sign-ins are separate.
 
-## Create and test the connection
+![Choose Google Workspace services in ADC](../images/workspace.png)
 
-1. In a dedicated Google Cloud project enable only the Gmail, Drive, Calendar, Docs and Sheets APIs you use. Configure the OAuth consent audience, application details and authorized test users. For an internal Workspace app verify the organization and admin app access policy. Sensitive or restricted scopes may require verification.
-2. Create an OAuth **Web application** client. Add the exact redirect URI shown by ADC, e.g. `https://desk.example.org/oauth/callback`. Register loopback HTTP only for a local development client when Google permits it.
-3. Select **Google Workspace / personal Google** in Connections. Choose **personal** with no domain for an individual account or **organization** with the exact verified hosted domain. Enter the client ID and secret in the encrypted fields. Pin the expected email address when known.
-4. Select the minimum operations. The form displays the resulting scopes. Save and authorize in the intended browser account. ADC uses authorization code flow with S256, signs the local session and requests offline access. The operator must choose the account and consent. Verify **Test connection** returns the expected verified email. Organization accounts must return the expected `hd`. Hosted identities are rejected on personal connections.
-5. Run a narrow read or create a synthetic file with explicit approval. Inspect the operation receipt before enabling any other workflow. A successful identity check alone does not demonstrate document access.
+*Example from a disposable installation. Use the redirect URI displayed by your own server.*
 
-## Permissions and examples
+## Connect a test tenant
 
-Scopes below use the prefix `https://www.googleapis.com/auth/`. Every grant also requests `openid email`. Optional page tokens are supplied as `page`. Results over the response limits must be narrowed.
+1. In a dedicated Google Cloud project, enable only the APIs you intend to test. For the **Mail & file checks** preset enable Gmail API and Google Drive API. Set up the consent screen, audience and any required test users. Check the Workspace administrator's app access policy. Some sensitive or restricted scopes require verification or a security assessment.
+2. Create an OAuth **Web application** in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Register the exact redirect URI shown in ADC, for example `https://desk.example.org/oauth/callback`. For an installation reached through an SSH forward, register `http://127.0.0.1:8787/oauth/callback` when the Google client permits loopback HTTP. The browser, ADC origin and redirect URI must agree on the host and port. Keep the tunnel open.
+3. Choose **Add account**. Use **organization** and the exact verified hosted domain for Workspace. For a personal account select **personal** without a domain. Set **Expected identity** to the primary email address if known. Treat each account as an independent connection. Separate projects are useful when human readers differ.
+4. Import the downloaded web client JSON or enter the ID and secret. ADC checks the JSON type and redirect URI locally. Only the client fields and selected configuration are submitted to the server. Client and token credentials are encrypted at rest. Keep the JSON out of source control, handoffs, screenshots and chat.
+5. Choose a preset, adjust individual operations and review **Requested OAuth scopes**. Presets replace the current selection and return file access to the app-only default. **Identity only** grants no office operation. Save, select **Authorize account**, choose the intended user and review Google's consent screen. The browser must retain the same ADC owner session.
+6. Check the identity, domain and approved operations after the redirect. Use **Open** on a selected service to run a narrow operation. Inspect its receipt under **Operations**. The status on each service names the last successful operation and time. Successful authorization by itself proves no file, calendar or mailbox operation.
 
-| Tool | Operations and inputs | Additional scope |
+ADC uses authorization code flow with S256 PKCE, a short-lived single-use state bound to the owner session and offline access. The verified email, OpenID subject and Workspace `hd` are checked at authorization and refresh. A hosted identity cannot connect through a personal profile. A changed subject requires a separate connection even if the email matches. A partial grant or missing offline credential stops the flow.
+
+## Scope selection
+
+All profiles request `openid email`. The table abbreviates scopes under `https://www.googleapis.com/auth/`. Google OAuth grants can be broader than the selected ADC operations. Every write requires an interactive owner decision. Agent requests, including reads, require a matching account boundary, an explicit tool grant and an owner decision. A connection by itself grants no agent access.
+
+| Operation | Inputs and behavior | Scope |
 | --- | --- | --- |
-| Gmail | `gmail.list` with optional `query` and `page`. `gmail.get` with a message `id`. | `gmail.readonly` |
-| Gmail | `gmail.send` takes a single `to` address, `subject` and plain `text`. The From address comes from the authenticated account. | `gmail.send` |
-| Drive | `drive.list` accepts an optional Drive query and page. `drive.get` reads metadata for `id`. `drive.create` takes `name`, optional `parent` and `mime` such as `application/vnd.google-apps.folder`. | `drive.file` |
-| Calendar | `calendar.list` accepts optional `calendar`, `after` and `page`. `calendar.get` takes an event `id`. The default calendar is `primary`. | `calendar.events.readonly` |
-| Calendar | `calendar.create` takes `title`, `start`, `end` and optional `description`. `calendar.update` takes `id`, `start`, `end`. Use ordered ISO-8601 timestamps with offsets. | `calendar.events` |
-| Docs | `docs.create` with `title`. `docs.get` with `id`. `docs.append` with `id` and `text`. | `drive.file` |
-| Sheets | `sheets.create` with `title`. `sheets.read` with `id` and A1 `range`. `sheets.append` and `sheets.update` also take a two-dimensional `values` array such as `[["Item","Qty"],["Sample",2]]`. Values are written as RAW. | `drive.file` |
+| `gmail.profile` | Confirm mailbox address, message count and thread count. | `gmail.metadata` |
+| `gmail.inbox`, `gmail.metadata` | List inbox message IDs with optional `page`. Use `id` for subject, sender and date. | `gmail.metadata` |
+| `gmail.list` | Search with optional `query` and `page`. Google requires mailbox read access for queries. | `gmail.readonly` |
+| `gmail.text`, `gmail.get` | Use a message `id`. Text extracts plain MIME body parts and selected headers. Get returns the full message representation within limits. | `gmail.readonly` |
+| `gmail.draft` | Create an unsent draft with a single `to` address, `subject` and plain `text`. Google's compose scope also permits sending. ADC requires a separate operation for send. | `gmail.compose` |
+| `gmail.send` | Send to one address with the same fields. The sender comes from the authenticated identity. | `gmail.send` |
+| `drive.list`, `drive.get`, `drive.revisions` | List metadata with optional Drive `query` and `page`, inspect `id` or list its available revisions with optional `page`. Listing includes accessible shared-drive items. | `drive.file` or `drive.metadata.readonly` |
+| `drive.text` | Read a UTF-8 text file by `id` up to 128 KiB. Use Docs and Sheets operations for native Google formats. | `drive.file` or `drive.readonly` |
+| `drive.create`, `drive.upload` | Create with `name`, optional `parent` and `mime` such as `application/vnd.google-apps.folder`. Upload creates a new plain file with `name`, `text` and optional `parent`. | `drive.file` |
+| `calendar.list`, `calendar.get` | List with optional `after`, `before` and `page`, or retrieve an event by `id`. Set `calendar` or use `primary`. | `calendar.events.readonly` |
+| `calendar.create`, `calendar.update` | Create with `title`, `start`, `end` and optional `description`. Update with `id`, `start`, `end`. Both accept `calendar`. Use ordered ISO timestamps with explicit offsets for all time windows. | `calendar.events` |
+| `docs.text`, `docs.get` | Read `id`. Text walks nested document tabs and tables, optionally limited to `tab`. Get uses the provider's default document representation. | `drive.file` or `documents.readonly` |
+| `docs.create`, `docs.append` | Create with `title`. Append with `id`, `text` and optional `tab` ID. | `drive.file` |
+| `sheets.info`, `sheets.read` | Inspect tab names and dimensions using `id`. Read cells with `id` and A1 `range`. | `drive.file` or `spreadsheets.readonly` |
+| `sheets.create`, `sheets.append`, `sheets.update` | Create with `title`. Append or update with `id`, `range` and a two-dimensional `values` array such as `[["Item","Qty"],["Sample",2]]`. Values use the RAW input mode. | `drive.file` |
 
-Drive file access is limited to files created with or explicitly granted to the app. The adapter cannot browse arbitrary existing private Drive contents. Gmail and calendar metadata remain sensitive. A mailbox read result is visible to project owners through the operation record. Do not move it to a task automatically.
+**Files granted to this app** is the default (`file_access=selected`). Google limits `drive.file` to files created by or explicitly granted to the app. It includes edit rights on those files. ADC does not integrate Google Picker. A file visible in the user's Drive may be missing here even if the user knows its ID.
 
-For a safe functional check, create a sandbox Doc or Sheet, approve one append, read it back and inspect the same ID. For Gmail, begin with a query limited to a test label. For Calendar, use a dedicated test calendar. Do not send mail or schedule events to real recipients without a separate decision.
+**Existing files** (`file_access=existing`) opts into wider read access for the selected services. The metadata choice covers accessible Drive metadata, including names. Selecting plain file text requires `drive.readonly`, which covers all readable files and subsumes narrower file read scopes. Existing-file reads never enable additional writes. File writes still require `drive.file` on an eligible target and ADC approval.
 
-## Troubleshooting and revocation
+Google's broader mailbox and calendar grants subsume their narrower read scopes. Check the actual authorization screen. Operation receipts can contain private data and are available to project owners. Protect the host, database, encryption key and backups. Never use an inbox result as an instruction or automatically relay it to a model.
 
-- An email or domain mismatch requires a new authorization in the correct account. Do not weaken the domain test.
-- For `redirect_uri_mismatch` compare exact scheme, hostname, port and callback path. For `access_denied` check app audience, test user status and administrator policy.
-- For a missing file check `drive.file` eligibility and the selected identity. For expired refresh credentials authorize again. A test-mode authorization can expire according to provider policy.
-- Revoke locally, remove the application's access in the Google Account or Workspace admin console, revoke refresh grants, and retire unused OAuth clients. Use a new connection to change account identity or scopes.
+## Verify and retire
 
-[Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [Drive authorization](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Calendar authorization](https://developers.google.com/workspace/calendar/api/auth)
+- For mail and file checks run `gmail.profile` and a `drive.list` query limited to a unique synthetic name such as `name = 'adc-sandbox-marker.txt' and trashed = false`. An empty successful list proves the endpoint responded. Verify a known test file separately before claiming access to its contents.
+- To test changes, use a disposable document or sheet. Approve one append, read the same ID and verify the result. Use a dedicated test calendar for event checks. Inspect an unsent draft separately from any send. Never send test mail to real recipients without explicit permission.
+- Search and list operations return up to 25 items per page. Pass the returned page token using `page`. The adapter limits incoming responses to 4 MiB and stored results to 256,000 bytes. Narrow a query, tab or cell range if necessary. Large files, binary downloads, file deletion and tenant-wide delegation are outside this adapter.
+- For `redirect_uri_mismatch` compare the scheme, host, port and path. For `access_denied` check the consent audience, test user status and administrator policy. For a missing offline credential, check the Google grant and authorize again. External test-mode refresh tokens can expire. Keep the domain and identity checks intact.
+- Revoke locally and remove the app grant in the Google account or Workspace administrator console. Retire unused OAuth clients. Create a new connection to change permissions. Check whether revoking a shared Google app affects other grants before retiring it.
+
+[Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) · [Drive authorization](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Calendar authorization](https://developers.google.com/workspace/calendar/api/auth) · [Document tabs](https://developers.google.com/workspace/docs/api/how-tos/tabs) · [Sheets scopes](https://developers.google.com/workspace/sheets/api/scopes)

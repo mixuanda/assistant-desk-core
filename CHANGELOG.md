@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-beta.3 · 2026-12-13
+
+- Added a dedicated [Google Workspace](docs/integrations/google.md) page, web client import, scope previews, read presets and operation receipts.
+- Expanded Gmail, Drive, Calendar, Docs and Sheets to 27 operations. Existing-file reads require a separate choice. Writes and agent requests require approval.
+- Pinned verified Google accounts by subject, checked scopes and offline access, and enforced organization boundaries during authorization and refresh.
+- Added synthetic provider tests and exercised setup and scope selection on desktop and mobile-width Chromium.
+
 ## 0.1.0-beta.2 · 2026-12-13
 
 - Added an independent Antigravity CLI worker for eligible Google AI accounts. Existing external Antigravity identities remain external.

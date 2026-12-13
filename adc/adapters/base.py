@@ -76,7 +76,7 @@ def component(value):
     return quote(value, safe="")
 
 
-async def request(method, url, *, headers=None, **kwargs):
+async def request(method, url, *, headers=None, plain_text=False, **kwargs):
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             async with client.stream(method, url, headers=headers, **kwargs) as response:
@@ -93,11 +93,19 @@ async def request(method, url, *, headers=None, **kwargs):
                         auth=code == 401,
                         uncertain=code >= 500 or code in (408, 504),
                     )
+                if plain_text and not response.headers.get("content-type", "").lower().startswith(
+                    "text/"
+                ):
+                    raise AdapterError("This operation reads UTF-8 text files only.")
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
+                    if plain_text and len(data) > 128 * 1024:
+                        raise AdapterError("Text file exceeds 128 KiB. Choose a smaller file.")
                     if len(data) > 4 * 1024 * 1024:
                         raise AdapterError("Response exceeds 4 MiB. Narrow the request.", uncertain=True)
+                if plain_text:
+                    return {"text": data.decode("utf-8-sig")}
                 if not data:
                     return {}
                 return json.loads(data)

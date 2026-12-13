@@ -164,6 +164,11 @@ async def oauth_token(store, client, **values):
     )
     new = client.oauth_data(data)
     if values.get("grant_type") == "authorization_code":
+        if client.record["provider"] == "google" and not new.get("refresh_token"):
+            raise AdapterError(
+                "Offline access was not granted. Review the Google app grant and authorize again.",
+                auth=True,
+            )
         for key in ("access_token", "refresh_token", "expires_in", "scope"):
             client.secrets.pop(key, None)
     client.secrets.update(new)
@@ -173,8 +178,12 @@ async def oauth_token(store, client, **values):
 async def verify(store, client, actor):
     record = client.record
     ident = await client.probe()
+
+    def canonical(value):
+        return value.casefold() if record["provider"] == "google" else value
+
     if not ident or any(
-        expected and expected != ident
+        expected and canonical(expected) != canonical(ident)
         for expected in [record.get("identity"), record["config"].get("expected_identity")]
     ):
         raise AdapterError("Authenticated identity differs from the pinned account", auth=True)
@@ -211,6 +220,8 @@ async def connected(store, pid, key, *, test=False, actor="system", authorizatio
             raise AdapterError("Authorize and test this connection first", auth=True)
         client = adapter(store, record)
         try:
+            if record["provider"] == "google" and not client.secrets.get("google_subject"):
+                test = True
             if authorization:
                 code, verifier = authorization
                 await oauth_token(
@@ -246,6 +257,10 @@ async def connected(store, pid, key, *, test=False, actor="system", authorizatio
 
 def revoke(tx, actor, key):
     tx.get("connections", actor.project, key)
+    tx.sql(
+        "DELETE FROM oauth_states WHERE purpose='provider' AND json_extract(payload,'$.connection')=?",
+        key,
+    )
     revoke_grants(tx, actor, connection_id=key)
     tx.edit(
         "connections",

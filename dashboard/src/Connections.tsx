@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { McpSetup } from "./McpSetup";
+import { GoogleClient, GooglePermissions, Workspace } from "./Workspace";
 import {
   ArrowUpRight,
   ChevronRight,
@@ -48,9 +49,13 @@ import type {
   Subscription,
 } from "./types";
 
-export function ConnectionForm() {
+export function ConnectionForm({
+  initialProvider = "google",
+}: {
+  initialProvider?: string;
+}) {
   const { catalog, p, overview, refresh, show, notify } = useDesk();
-  const [provider, change] = useState("slack"),
+  const [provider, change] = useState(initialProvider),
     [auth, authenticate] = useState("oauth"),
     [boundary, setBoundary] = useState("organization");
   const [ops, update] = useState<string[]>([]);
@@ -148,26 +153,31 @@ export function ConnectionForm() {
         </div>
       )}
       <div className="fields" key={provider + auth}>
-        {spec.requirements[auth].map((k) => (
-          <label key={k} className={k === "private_key" ? "span" : ""}>
-            {titleCase(k)}
-            {k === "private_key" ? (
-              <textarea name={k} required rows={4} autoComplete="off" />
-            ) : (
-              <input
-                type={
-                  ["client_id", "app_id", "installation_id"].includes(k)
-                    ? "text"
-                    : "password"
-                }
-                name={k}
-                autoComplete="off"
-                required
-              />
-            )}
-          </label>
-        ))}
+        {provider === "google" ? (
+          <GoogleClient callback={catalog.oauth_callback} />
+        ) : (
+          spec.requirements[auth].map((k) => (
+            <label key={k} className={k === "private_key" ? "span" : ""}>
+              {titleCase(k)}
+              {k === "private_key" ? (
+                <textarea name={k} required rows={4} autoComplete="off" />
+              ) : (
+                <input
+                  type={
+                    ["client_id", "app_id", "installation_id"].includes(k)
+                      ? "text"
+                      : "password"
+                  }
+                  name={k}
+                  autoComplete="off"
+                  required
+                />
+              )}
+            </label>
+          ))
+        )}
         {spec.config_fields
+          .filter((k) => k !== "file_access")
           .filter(
             (k) =>
               !(k === "domain" || k === "tenant") ||
@@ -208,40 +218,53 @@ export function ConnectionForm() {
           ))}
         <label>
           Expected identity
-          <input name="expected_identity" placeholder="Optional identity pin" />
+          <input
+            key={provider}
+            type={provider === "google" ? "email" : "text"}
+            name="expected_identity"
+            placeholder={
+              provider === "google"
+                ? "Optional email address"
+                : "Optional identity pin"
+            }
+          />
         </label>
       </div>
-      {!!Object.keys(spec.operations).length && (
-        <fieldset>
-          <legend>Permitted operations</legend>
-          <div className="checks scroll">
-            {Object.entries(spec.operations).map(([k, v]) => (
-              <label key={k} title={v.description}>
-                <input
-                  type="checkbox"
-                  name="operations"
-                  value={k}
-                  checked={ops.includes(k)}
-                  onChange={(e) =>
-                    update(
-                      e.target.checked
-                        ? [...ops, k]
-                        : ops.filter((x) => x !== k),
-                    )
-                  }
-                />
-                {k}
-                {v.write && <small>Write</small>}
-              </label>
-            ))}
-          </div>
-          <small>
-            Writes require owner approval.{" "}
-            {scopes.length
-              ? "Requested scopes: " + scopes.join(", ")
-              : "No optional grants."}
-          </small>
-        </fieldset>
+      {provider === "google" ? (
+        <GooglePermissions spec={spec} ops={ops} update={update} />
+      ) : (
+        !!Object.keys(spec.operations).length && (
+          <fieldset>
+            <legend>Permitted operations</legend>
+            <div className="checks scroll">
+              {Object.entries(spec.operations).map(([k, v]) => (
+                <label key={k} title={v.description}>
+                  <input
+                    type="checkbox"
+                    name="operations"
+                    value={k}
+                    checked={ops.includes(k)}
+                    onChange={(e) =>
+                      update(
+                        e.target.checked
+                          ? [...ops, k]
+                          : ops.filter((x) => x !== k),
+                      )
+                    }
+                  />
+                  {k}
+                  {v.write && <small>Write</small>}
+                </label>
+              ))}
+            </div>
+            <small>
+              Writes require owner approval.{" "}
+              {scopes.length
+                ? "Requested scopes: " + scopes.join(", ")
+                : "No optional grants."}
+            </small>
+          </fieldset>
+        )
       )}
       {spec.inbound && (
         <fieldset>
@@ -485,9 +508,15 @@ function Connect({ initial }: { initial: Connection }) {
   );
 }
 
-function OperationForm({ connection: c }: { connection: Connection }) {
+function OperationForm({
+  connection: c,
+  initial,
+}: {
+  connection: Connection;
+  initial?: string;
+}) {
   const { p, refresh, catalog, show } = useDesk();
-  const [op, setOp] = useState(c.config.operations![0]),
+  const [op, setOp] = useState(initial || c.config.operations![0]),
     [key] = useState(requestId);
   const spec = catalog.connections[c.provider].operations[op];
   return (
@@ -536,9 +565,13 @@ function OperationForm({ connection: c }: { connection: Connection }) {
               <input
                 name={k}
                 placeholder={
-                  ["start", "end", "after"].includes(k)
+                  ["start", "end", "after", "before"].includes(k)
                     ? "ISO-8601 with timezone"
-                    : ""
+                    : k === "range"
+                      ? "Sheet1!A1:D10"
+                      : k === "tab"
+                        ? "Document tab ID"
+                        : ""
                 }
                 required={spec.required.includes(k)}
               />
@@ -957,12 +990,42 @@ export function Connections() {
       <Tabs
         items={
           manage
-            ? ["Providers", "Inbox", "Operations", "Subscriptions", "MCP"]
+            ? [
+                "Providers",
+                "Workspace",
+                "Inbox",
+                "Operations",
+                "Subscriptions",
+                "MCP",
+              ]
             : ["Providers", "Subscriptions", "MCP"]
         }
         active={tab}
         change={choose}
       />
+      {tab === "Workspace" &&
+        manage &&
+        (!items ? (
+          <Wait error={error} />
+        ) : (
+          <Workspace
+            items={items}
+            create={() =>
+              show(
+                "Connect Google Workspace",
+                <ConnectionForm initialProvider="google" />,
+                true,
+              )
+            }
+            inspect={(c) => show(c.name, <Connect initial={c} />)}
+            operate={(c, op) =>
+              show(
+                "Run an operation",
+                <OperationForm connection={c} initial={op} />,
+              )
+            }
+          />
+        ))}
       {tab === "Providers" &&
         (!items ? (
           <Wait error={error} />

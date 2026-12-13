@@ -178,10 +178,15 @@ def test_account_binding_and_private_checkpoints(client, monkeypatch):
     )
 
     async def userinfo(*args, **kwargs):
-        return {"email_verified": True, "email": "example@example.org", "hd": "example.org"}
+        return {
+            "sub": "fixture",
+            "email_verified": True,
+            "email": "example@example.org",
+            "hd": "example.org",
+        }
 
     monkeypatch.setattr(Google, "api", userinfo)
-    client = Google({"boundary": "personal", "config": {}}, {})
+    client = Google({"boundary": "personal", "config": {}}, {"scope": "openid email"})
     with pytest.raises(AdapterError):
         asyncio.run(client.probe())
     client.record["boundary"] = "organization"

@@ -190,6 +190,7 @@ export type Spec = {
   inbound: boolean;
   automatic_reply?: string;
   base_scopes: string[];
+  library_scopes?: Record<string, string>;
 };
 export type Catalog = {
   agents: Record<
@@ -211,7 +212,14 @@ export type Connection = Item & {
   status: string;
   boundary: string;
   auth: string;
-  config: { operations?: string[]; route_agent?: string; writeback?: boolean };
+  config: {
+    operations?: string[];
+    route_agent?: string;
+    writeback?: boolean;
+    domain?: string;
+    file_access?: "selected" | "existing";
+    expected_identity?: string;
+  };
   scopes: string[];
   diagnostic?: string;
   tested_at?: number;

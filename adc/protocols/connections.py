@@ -76,12 +76,20 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
             "AND task_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
             key,
         )
+        activity = tx.all(
+            "SELECT operation, MAX(updated_at) AS last_attempt, "
+            "MAX(CASE WHEN status='succeeded' THEN updated_at END) AS last_success "
+            "FROM actions WHERE project_id=? AND connection_id=? GROUP BY operation ORDER BY operation",
+            actor.project,
+            key,
+        )
         return {
             "as_of": now(),
             "status": record["status"],
             "last_signed_event": latest,
             "last_successful_operation": success,
             "last_writeback": reply,
+            "operation_activity": activity,
         }
 
 
@@ -109,6 +117,11 @@ async def callback(
     request: Request, state: str, code: str | None = None, actor: Actor = Depends(current_user)
 ):
     store = request.app.state.store
+    require(
+        len(request.query_params.multi_items()) == len(request.query_params),
+        "Ambiguous OAuth callback",
+        400,
+    )
     with store.tx() as tx:
         item = read_state(tx, "provider", state, True)
         require(
@@ -122,7 +135,7 @@ async def callback(
             "OAuth session mismatch",
             403,
         )
-    if code:
+    if code and "error" not in request.query_params:
         try:
             await service.connected(
                 store,
@@ -137,7 +150,10 @@ async def callback(
     else:
         with store.tx() as tx:
             tx.edit("connections", item["connection"], diagnostic="Authorization declined")
-    return RedirectResponse(store.settings.origin + "/#/connections", 303)
+    with store.tx(write=False) as tx:
+        record = tx.get("connections", item["project"], item["connection"])
+        tab = "?tab=Workspace&connection=" + record["id"] if record["provider"] == "google" else ""
+    return RedirectResponse(store.settings.origin + "/#/connections" + tab, 303)
 
 
 @router.delete(P + "/connections/{key}")
