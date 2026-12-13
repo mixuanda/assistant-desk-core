@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 · 2026-12-13
+
+- The tab bar keeps its selected tab in view when the dashboard changes width. This covers the MCP client setup and network settings on small displays. The authorization policy, routing, storage and runtime requirements stay unchanged.
+
 ## 0.5.0 · 2026-12-13
 
 - Added opt-in [personal MCP profiles](docs/personal-mcp.md) for ChatGPT chat and Claude Cowork. Each exact callback can authorize a matching personal external coordinator. Discovery and tool metadata cover at most `read`, `dispatch` and `inbox`. A public personal endpoint accepts ADC OAuth access tokens only.

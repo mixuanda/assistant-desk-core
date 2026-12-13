@@ -36,6 +36,10 @@ uv run --no-project --python 3.12 --with mcp==1.30.0 python scripts/check_coordi
 
 The script starts a temporary loopback server with its own state, four synthetic coordinators and a local worker. It uses the official MCP Python SDK over private HTTP and stdio, then exercises both [personal profiles](personal-mcp.md) through a simulated hostname routed to the same loopback server. The OAuth client checks discovery, registration, S256, private owner consent, issuer, rotation and revocation. The script intercepts the return URLs locally. Each identity receives its own probe, submits the same task request twice, gets one approved run and acknowledges the completion. The other identity must fail to acknowledge the probe or read the task. The simulated owner approves only the temporary worker's synthetic jobs. No provider or cloud account is used. Repeat the [client procedure](agents.md#add-a-coordinator) separately for live accounts.
 
+## Check narrow screens
+
+Open a personal coordinator's MCP setup on a wide screen. Resize to 430, 390 and 320 CSS pixels, then return to desktop width without changing the active tab. The selected MCP tab must remain fully visible in the tab bar, with no horizontal page overflow. Repeat on Settings → Network. Verify that the account label remains readable after selecting an eligible identity in the private consent dialog. Check that choosing another agent resets setup fields and that the selected callback accepts only the matching identity.
+
 ## Optional platform checks
 
 Run `uv run --locked pytest -q tests/test_reply_checks.py` for the offline collaboration contracts. For P1, P2 and P4, [verify the original reply](reply-verification.md) in a sandbox after the provider acknowledges it. Record the four comparison results separately from the provider's initial receipt. Inspect the source if a message has changed or the API cannot read it.

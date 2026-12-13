@@ -333,12 +333,20 @@ export function Tabs({
   useEffect(() => {
     const nav = bar.current;
     const selected = nav?.querySelector<HTMLButtonElement>(".selected");
-    if (!nav || !selected || nav.scrollWidth <= nav.clientWidth) return;
-    const outer = nav.getBoundingClientRect();
-    const inner = selected.getBoundingClientRect();
-    if (inner.left < outer.left || inner.right > outer.right)
-      nav.scrollLeft +=
-        inner.left - outer.left - (outer.width - inner.width) / 2;
+    if (!nav || !selected) return;
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const outer = nav.getBoundingClientRect();
+      const inner = selected.getBoundingClientRect();
+      if (inner.left < outer.left || inner.right > outer.right)
+        nav.scrollLeft +=
+          inner.left - outer.left - (outer.width - inner.width) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(selected);
+    return () => observer.disconnect();
   }, [active]);
   return (
     <div className="tabs" ref={bar}>
