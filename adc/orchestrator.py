@@ -249,6 +249,7 @@ def create_task(
     for dep in dict.fromkeys(body.depends_on):
         parent = tx.get("tasks", actor.project, dep)
         require(actor.can_read_task(parent), "No access to prerequisite", 403)
+        require(not parent["superseded_by"], "Choose the latest version of this prerequisite")
         require(parent["ownership"] == "local", "Prerequisite belongs to a different scheduler")
         require(
             tx.get("agents", actor.project, parent["agent_id"])["boundary"] == agent["boundary"],
@@ -420,6 +421,10 @@ def decide(tx: Tx, actor: Actor, approval_id, body: Decision):
     if gate["kind"] == "issue_draft":
         return drafts.decide(tx, actor, gate, body)
     require(not body.existing_issue and not body.distinct_from, "Unexpected issue comparison")
+    if gate["kind"] == "work_plan":
+        from .workplans import decide as decide_plan
+
+        return decide_plan(tx, actor, gate, body)
     if gate["kind"] in {"delivery", "signoff"}:
         return reviews.decide(tx, actor, gate, body)
     require(not body.revision, "Unexpected delivery revision")
@@ -538,6 +543,7 @@ def recover(tx, actor, task_id, body: Recover):
         task["status"] in {"interrupted", "timed_out", "failed", "cancelled", "changes_requested"},
         "Task is not recoverable",
     )
+    require(not task["superseded_by"], "This delivery has been superseded")
     from .followup import before_recovery
 
     require(

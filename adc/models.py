@@ -413,3 +413,53 @@ class DeliveryMessage(Model):
 
 
 ThreadMessage = Annotated[Understanding | Assignment | DeliveryMessage, Field(discriminator="phase")]
+
+
+class WorkUnit(Plan):
+    agent_id: Identifier
+    model: Name | None = None
+    priority: int = Field(0, ge=-10, le=10)
+    timeout: int = Field(900, ge=5, le=604800)
+    prompt: Note
+    criteria: Note
+    acceptance: Literal["small", "medium", "large"] = "small"
+    approval: Literal["none", "review", "founder"] = "none"
+
+
+class WorkPart(WorkUnit):
+    ref: Identifier
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    requires: list[Identifier] = Field(default=[], max_length=19)
+
+
+class WorkSpec(Model):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    goal: Note
+    scope: Note
+    lead_id: Identifier
+    parts: list[WorkPart] = Field(min_length=2, max_length=20)
+    integration: WorkUnit
+    distinct_tasks: list[Identifier] = Field(default=[], max_length=50)
+    overlap_note: Note | None = None
+
+
+class PlanProposal(WorkSpec):
+    request_id: Identifier
+
+
+class PlanReference(Model):
+    plan_id: Identifier
+
+
+class PlanLaunch(PlanReference):
+    revision: Identifier
+
+
+class Rebuild(PlanLaunch):
+    request_id: Identifier
+    ref: Identifier
+    note: Note
+
+
+class PlanWithdrawal(PlanReference):
+    note: Note

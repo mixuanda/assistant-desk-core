@@ -1,6 +1,6 @@
 """Read models for the dashboard, agents and monitoring clients."""
 
-from . import drafts, reviews
+from . import drafts, reviews, workplans
 from .events import feed
 from .orchestrator import read_task
 from .registry import list_agents, list_workers
@@ -26,7 +26,7 @@ def tasks(tx, actor, limit=50, before=0, status=None, search=None):
     return tx.all(
         "SELECT rowid AS cursor,id,title,status,agent_id,worker_id,session_id,requester,priority,"
         "workflow_id,stage,model,current_run,created_at,updated_at,reason,ownership,review_level,lead_id,revision,"
-        "due_at,eta_at,estimate,goal,scope,plan_version "
+        "due_at,eta_at,estimate,goal,scope,plan_version,superseded_by "
         "FROM tasks WHERE " + " AND ".join(conditions) + " ORDER BY rowid DESC LIMIT ?",
         *params,
         min(200, max(1, limit)),
@@ -62,13 +62,14 @@ def approvals(tx, actor, pending_only=True, before=0, limit=200, decided_only=Fa
         boundary = tx.get("agents", actor.project, actor.id)["boundary"]
         where.append(
             "((((ap.kind='review' AND ap.requested_by<>? AND t.agent_id<>?) OR ap.kind IN ('delivery','signoff')) "
-            "AND g.boundary=?) OR (ap.kind='issue_draft' AND d.lead_id=?))"
+            "AND g.boundary=?) OR (ap.kind='issue_draft' AND d.lead_id=?) OR (ap.kind='work_plan' AND p.lead_id=?))"
         )
-        params.extend([actor.id, actor.id, boundary, actor.id])
+        params.extend([actor.id, actor.id, boundary, actor.id, actor.id])
     fields = "a.params" if "manage" in actor.grants else "NULL AS params"
     query = (
         f"SELECT ap.rowid AS cursor,ap.*,t.title,a.operation,{fields},a.connection_id FROM approvals ap "
         "LEFT JOIN tasks t ON t.id=ap.task_id LEFT JOIN agents g ON g.id=t.agent_id "
+        "LEFT JOIN work_plans p ON p.approval_id=ap.id "
         "LEFT JOIN issue_drafts d ON d.approval_id=ap.id LEFT JOIN actions a ON a.id=ap.action_id WHERE "
         + " AND ".join(where)
     )
@@ -88,6 +89,8 @@ def approvals(tx, actor, pending_only=True, before=0, limit=200, decided_only=Fa
             item = (
                 drafts.present(tx, actor, gate)
                 if gate["kind"] == "issue_draft"
+                else workplans.present(tx, actor, gate)
+                if gate["kind"] == "work_plan"
                 else reviews.present(tx, actor, gate)
             )
             if item:
@@ -136,7 +139,7 @@ def summary(tx, pid, lease):
         r["status"]: r["n"]
         for r in tx.all(
             "SELECT status,COUNT(*) AS n FROM tasks WHERE "
-            "project_id=? AND ownership='local' GROUP BY status",
+            "project_id=? AND ownership='local' AND superseded_by IS NULL GROUP BY status",
             pid,
         )
     }

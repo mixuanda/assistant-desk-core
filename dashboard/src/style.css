@@ -2938,3 +2938,43 @@ footer.actions {
     align-items: flex-start;
   }
 }
+
+.plan-unit {
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  gap: 12px;
+}
+.plan-unit h3 {
+  color: var(--accent-dark);
+}
+@media (max-width: 520px) {
+  .desk-tabs .tabs {
+    gap: 5px;
+    justify-content: space-between;
+  }
+  .desk-tabs .tabs button {
+    font-size: 12px;
+  }
+  .plan-unit {
+    padding: 12px;
+  }
+}
+@media (max-width: 355px) {
+  .desk-tabs .tabs {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    column-gap: 14px;
+  }
+  .desk-tabs .tabs button {
+    padding-block: 5px;
+  }
+}
+
+.wrap,
+.dialog-body .stack {
+  overflow-wrap: anywhere;
+}
+.dialog-body .desk-changes .between {
+  flex-wrap: wrap;
+}

@@ -1,3 +1,4 @@
+import { Plans } from "./Plans";
 import { Daily, sections } from "./Daily";
 import { Followups } from "./Followups";
 import { useState } from "react";
@@ -209,6 +210,7 @@ function Actions({ item: t }: { item: Evidence }) {
           </button>
         )}
         {dispatch &&
+          !t.superseded_by &&
           !["cancelled", "rejected", "succeeded"].includes(t.status) && (
             <button
               onClick={() =>
@@ -219,7 +221,7 @@ function Actions({ item: t }: { item: Evidence }) {
               Edit plan
             </button>
           )}
-        {manage && !t.source && (
+        {manage && !t.superseded_by && !t.source && (
           <button
             onClick={() => show("Link a Linear issue", <Attach task={t} />)}
           >
@@ -558,6 +560,15 @@ function Queue({ daily = false }: { daily?: boolean }) {
                       <Badge value={t.status} />
                     </div>
                   </div>
+                  {t.superseded_by && (
+                    <p>
+                      This revision has been replaced.{" "}
+                      <a href={"#/tasks/" + t.superseded_by}>
+                        View the new task
+                      </a>{" "}
+                      to watch it separately.
+                    </p>
+                  )}
                   <Facts t={t} />
                   <details>
                     <summary>
@@ -619,12 +630,14 @@ export function Workboard() {
       />
       <div className="desk-tabs">
         <Tabs
-          items={["Work queue", "Follow-ups", "Daily", "Capacity"]}
+          items={["Work queue", "Plans", "Follow-ups", "Daily", "Capacity"]}
           active={tab}
           change={change}
         />
       </div>
-      {tab === "Follow-ups" ? (
+      {tab === "Plans" ? (
+        <Plans />
+      ) : tab === "Follow-ups" ? (
         <Followups />
       ) : tab === "Capacity" ? (
         <Capacity />

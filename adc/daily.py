@@ -104,6 +104,7 @@ def channel(tx, actor, connection_id, zone):
     }
     params = dict(
         pid=actor.project,
+        tid=None,
         viewer=actor.id,
         start=start,
         end=end,

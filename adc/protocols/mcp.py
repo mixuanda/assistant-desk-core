@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from .. import __version__, drafts, followup, planning, queries, tool_access
+from .. import __version__, drafts, followup, planning, queries, tool_access, workplans
 from ..adapters.base import AdapterError
 from ..config import LOOPBACK, valid_origin
 from ..events import acknowledge, feed, record_once, request_payload
@@ -32,7 +32,12 @@ from ..models import (
     Model,
     Name,
     Note,
+    PlanLaunch,
+    PlanProposal,
+    PlanReference,
+    PlanWithdrawal,
     Progress,
+    Rebuild,
     Task,
     Workflow,
 )
@@ -153,6 +158,30 @@ TOOLS = {
         MatchGoal,
         "dispatch",
     ),
+    "propose_plan": Tool(
+        "Propose independent parts and a separate integrated delivery. The nominated coordinator must review before launch.",
+        PlanProposal,
+        "dispatch",
+        False,
+    ),
+    "get_plan": Tool(
+        "Inspect an authored or assigned work plan, revision, dependencies and delivery states.",
+        PlanReference,
+        "read",
+    ),
+    "launch_plan": Tool(
+        "As the proposer, launch the exact reviewed plan once. Execution gates still apply.",
+        PlanLaunch,
+        "dispatch",
+        False,
+    ),
+    "rebuild_plan": Tool(
+        "After integration fails, propose replacing an affected part, its dependents and integration. Requires a new review.",
+        Rebuild,
+        "dispatch",
+        False,
+    ),
+    "withdraw_plan": Tool("Withdraw an unlaunched proposal.", PlanWithdrawal, "dispatch", False),
     "list_blockers": Tool(
         "Review the blockers assigned to you on your requests. Inspect the current observation before verification.",
         Reviews,
@@ -222,7 +251,7 @@ TOOLS = {
     ),
     "pending_approvals": Tool("Read review gates available to this identity.", Reviews, "approve"),
     "decide_approval": Tool(
-        "Decide an eligible review with a reason. Check the exact revision for delivery, signoff and issue_draft. For a new issue acknowledge candidate IDs in distinct_from, or reject with existing_issue.",
+        "Decide an eligible review with a reason. Check the exact revision for work_plan, delivery, signoff and issue_draft. For a new issue acknowledge candidate IDs in distinct_from, or reject with existing_issue.",
         Review,
         "approve",
         False,
@@ -230,7 +259,16 @@ TOOLS = {
 }
 
 
-BLOCKER_TOOLS = {"list_blockers", "report_blocker", "update_blocker"}
+COORDINATOR_TOOLS = {
+    "list_blockers",
+    "report_blocker",
+    "update_blocker",
+    "propose_plan",
+    "get_plan",
+    "launch_plan",
+    "rebuild_plan",
+    "withdraw_plan",
+}
 
 
 def available(tx, actor, personal):
@@ -248,7 +286,7 @@ def available(tx, actor, personal):
         or "read" not in grants
         or tx.get("agents", actor.project, actor.id)["role"] != "coordinator"
     ):
-        for name in BLOCKER_TOOLS:
+        for name in COORDINATOR_TOOLS:
             tools.pop(name, None)
     return tools
 
@@ -281,6 +319,16 @@ def invoke(tx, actor, name, body, lease):
         )
     if name == "match_goal":
         return planning.matches(tx, actor, body.goal, body.boundary, body.session_id, body.title)
+    if name == "propose_plan":
+        return workplans.propose(tx, actor, body)
+    if name == "get_plan":
+        return workplans.read(tx, actor, body.plan_id)
+    if name == "launch_plan":
+        return workplans.launch(tx, actor, body)
+    if name == "rebuild_plan":
+        return workplans.rebuild(tx, actor, body)
+    if name == "withdraw_plan":
+        return workplans.withdraw(tx, actor, body)
     if name == "list_blockers":
         return followup.listing(tx, actor, "internal", before=body.before, limit=body.limit)
     if name == "report_blocker":
@@ -460,7 +508,12 @@ async def rpc(store, raw, message, streams: Streams, headers, pending, *, privat
         elif method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or name not in available(tx, actor, personal):
-                if personal and isinstance(name, str) and name in TOOLS and name not in BLOCKER_TOOLS:
+                if (
+                    personal
+                    and isinstance(name, str)
+                    and name in TOOLS
+                    and name not in COORDINATOR_TOOLS
+                ):
                     missing = TOOLS[name].permission
                     if (
                         missing in PERSONAL_SCOPES

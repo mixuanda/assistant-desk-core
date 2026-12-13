@@ -62,7 +62,13 @@ export function forecast(u?: Budget) {
   ];
   return pieces.filter(Boolean).join(" · ") || "Unknown";
 }
-function Schedule({ prefix = "", task: t }: { prefix?: string; task?: Task }) {
+export function Schedule({
+  prefix = "",
+  task: t,
+}: {
+  prefix?: string;
+  task?: Task;
+}) {
   return (
     <>
       <div className="fields">
@@ -163,12 +169,14 @@ export function planRequest(f: FormData, prefix: string) {
 }
 
 export function Planning({
+  requiredGoal = false,
   title,
   prefix,
   boundary,
   agent,
   session,
 }: {
+  requiredGoal?: boolean;
   title: string;
   prefix: string;
   boundary?: string;
@@ -222,12 +230,17 @@ export function Planning({
           queued · Allowance {remaining(slot)} · Reported {forecast(slot.usage)}
         </small>
       )}
-      <details className="plan-disclosure">
-        <summary>Goal, schedule & estimates</summary>
+      <details className="plan-disclosure" open={requiredGoal || undefined}>
+        <summary>
+          {requiredGoal
+            ? "Goal, scope & integration schedule"
+            : "Goal, schedule & estimates"}
+        </summary>
         <div className="stack">
           <label>
             Goal
             <input
+              required={requiredGoal}
               name={prefix + "goal"}
               value={goal}
               onChange={(e) => change(e.target.value)}
@@ -238,6 +251,7 @@ export function Planning({
           <label>
             Scope
             <input
+              required={requiredGoal}
               name={prefix + "scope"}
               maxLength={2000}
               placeholder="Which work and objects are included?"

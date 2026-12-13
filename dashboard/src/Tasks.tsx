@@ -287,6 +287,7 @@ function Stage({
               .filter(
                 (t) =>
                   t.ownership === "local" &&
+                  !t.superseded_by &&
                   (!agent ||
                     overview.agents.find((a) => a.id === t.agent_id)
                       ?.boundary === agent.boundary),
@@ -707,7 +708,7 @@ export function TaskDetail({ id }: { id: string }) {
     p + "/events?descending=true&task_id=" + encodeURIComponent(id),
   );
   if (!t) return <Wait error={error} />;
-  const canAct = dispatch && t.ownership === "local";
+  const canAct = dispatch && t.ownership === "local" && !t.superseded_by;
   const done = [
     "succeeded",
     "changes_requested",
@@ -723,6 +724,12 @@ export function TaskDetail({ id }: { id: string }) {
         <ArrowLeft />
         All tasks
       </a>
+      {t.superseded_by && (
+        <p className="notice warn">
+          This is a historical delivery.{" "}
+          <a href={"#/tasks/" + t.superseded_by}>Open the replacement</a>
+        </p>
+      )}
       <Heading
         title={t.title}
         detail={
@@ -834,9 +841,13 @@ export function TaskDetail({ id }: { id: string }) {
           {t.ownership === "local" && !!t.writeback && t.source_json && (
             <ProgressThread task={t} />
           )}
-          <DeskTask task={t} />
-          {t.ownership === "local" && <Followups task={t} />}
-          {t.ownership === "local" && <ReleaseDecisions task={t} />}
+          {!t.superseded_by && <DeskTask task={t} />}
+          {!t.superseded_by && t.ownership === "local" && (
+            <Followups task={t} />
+          )}
+          {!t.superseded_by && t.ownership === "local" && (
+            <ReleaseDecisions task={t} />
+          )}
 
           {t.review_level && t.review_level !== "none" && (
             <Panel

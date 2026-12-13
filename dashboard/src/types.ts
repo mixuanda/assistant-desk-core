@@ -125,6 +125,7 @@ export type Task = {
   scope?: string;
   estimate?: Budget;
   plan_version?: number;
+  superseded_by?: string;
   review_level?: string;
   criteria?: string;
   revision?: string;

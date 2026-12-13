@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from .. import daily, desk, followup, planning, threads
+from .. import daily, desk, followup, planning, threads, workplans
 from ..identity import Actor, manager, member, reader
 from ..models import (
     ChannelReport,
@@ -10,7 +10,11 @@ from ..models import (
     FollowupStep,
     MatchGoal,
     PlanChange,
+    PlanLaunch,
+    PlanProposal,
+    PlanWithdrawal,
     QuotaSample,
+    Rebuild,
     ReleaseDecision,
     SourceLink,
     ThreadMessage,
@@ -144,3 +148,44 @@ def progress(request: Request, task_id: str, actor: Actor = Depends(reader)):
 def prepare(request: Request, task_id: str, body: ThreadMessage, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
         return threads.queue(tx, actor, task_id, body)
+
+
+@router.get("/plans")
+def plans(
+    request: Request,
+    actor: Actor = Depends(reader),
+    before: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return workplans.page(tx, actor, before, limit)
+
+
+@router.get("/plans/{plan_id}")
+def breakdown(request: Request, plan_id: str, actor: Actor = Depends(member)):
+    with request.app.state.store.tx(write=False) as tx:
+        return workplans.read(tx, actor, plan_id)
+
+
+@router.post("/plans", status_code=201)
+def propose(request: Request, body: PlanProposal, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return workplans.propose(tx, actor, body)
+
+
+@router.post("/plans/launch", status_code=202)
+def launch(request: Request, body: PlanLaunch, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return workplans.launch(tx, actor, body)
+
+
+@router.post("/plans/rebuild", status_code=201)
+def rebuild(request: Request, body: Rebuild, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return workplans.rebuild(tx, actor, body)
+
+
+@router.post("/plans/withdraw")
+def withdraw(request: Request, body: PlanWithdrawal, actor: Actor = Depends(member)):
+    with request.app.state.store.tx() as tx:
+        return workplans.withdraw(tx, actor, body)

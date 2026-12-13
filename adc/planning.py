@@ -5,7 +5,6 @@ import unicodedata
 from .agent_evidence import client_access
 from .events import emit
 from .orchestrator import read_task
-from .queries import usage
 from .registry import list_agents, list_workers
 from .security import now, redact, require, uid
 
@@ -21,7 +20,7 @@ def matches(tx, actor, goal, boundary=None, session=None, title=None):
     rows = tx.all(
         "SELECT t.id,t.title,t.status,t.agent_id,t.requester,t.goal,t.scope,t.created_at,t.session_id,t.project_id "
         "FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.project_id=? AND (t.goal_key=? OR t.title=? COLLATE NOCASE) "
-        "AND (? IS NULL OR a.boundary=?) AND t.session_id IS NOT ? "
+        "AND t.superseded_by IS NULL AND (? IS NULL OR a.boundary=?) AND t.session_id IS NOT ? "
         "AND (?='user' OR t.agent_id=? OR t.requester=?) ORDER BY t.rowid DESC LIMIT 51",
         actor.project,
         goal_key(goal),
@@ -62,7 +61,9 @@ def amend(tx, actor, task_id, body):
     actor.need("dispatch")
     task = read_task(tx, actor, task_id)
     require(
-        task["ownership"] == "local" and task["status"] not in {"succeeded", "rejected", "cancelled"},
+        task["ownership"] == "local"
+        and not task["superseded_by"]
+        and task["status"] not in {"succeeded", "rejected", "cancelled"},
         "Only open local work can be rescheduled",
     )
     require(task["plan_version"] == body.plan_version, "The work plan changed. Review the latest dates.")
@@ -155,6 +156,8 @@ def save_quota(tx, actor, agent_id, body):
 
 
 def capacity(tx, actor):
+    from .queries import usage
+
     at = now()
     workers = {w["id"]: w for w in list_workers(tx, actor.project, tx.lease_seconds)}
     totals = {u["agent_id"]: u for u in usage(tx, actor.project)}

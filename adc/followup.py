@@ -176,7 +176,10 @@ def step(tx, actor, item, task, kind, status, note, snapshot=None):
 def create(tx, actor, task_id, body):
     actor.need("dispatch")
     task = read_task(tx, actor, task_id)
-    require(task["ownership"] == "local", "Source-owned task")
+    require(
+        task["ownership"] == "local" and not task["superseded_by"],
+        "Check the current task owner and version",
+    )
     require(
         actor.interactive or actor.kind == "agent",
         "Use an interactive session or a designated coordinator",
@@ -394,6 +397,7 @@ def record_decision(tx, actor, task_id, body):
         and task["revision"] == body.revision,
         "An accepted delivery revision is required",
     )
+    require(not task["superseded_by"], "This revision has been replaced")
     record = tx.get("submissions", actor.project, body.revision)
     material = reviews.snapshot(tx, task, record["material"]["artifact"])
     require(

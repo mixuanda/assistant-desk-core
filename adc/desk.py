@@ -55,7 +55,7 @@ def source_ref(tx, task):
 def bind_source(tx, actor, task_id, action_id):
     require(actor.interactive, "Use an interactive owner session", 403)
     task = read_task(tx, actor, task_id)
-    require(task["ownership"] == "local", "Source-owned task")
+    require(task["ownership"] == "local" and not task["superseded_by"], "Choose current local work")
     action = tx.get("actions", actor.project, action_id)
     conn = tx.get("connections", actor.project, action["connection_id"])
     agent = tx.get("agents", actor.project, task["agent_id"])
@@ -186,9 +186,12 @@ def signals(row, at):
         running=running,
         execution_state=state,
         bound_session=bound,
-        late=row["status"] not in {"succeeded", "cancelled", "rejected"}
+        late=not row.get("superseded_by")
+        and row["status"] not in {"succeeded", "cancelled", "rejected"}
         and bool(row["due_at"] and row["due_at"] < at),
-        urgent=row["priority"] == 10 and row["status"] not in {"succeeded", "cancelled", "rejected"},
+        urgent=not row.get("superseded_by")
+        and row["priority"] == 10
+        and row["status"] not in {"succeeded", "cancelled", "rejected"},
     )
 
 
@@ -222,11 +225,13 @@ def decorate(tx, row, at):
     return row
 
 
-BASE = f"""FROM tasks t
+HISTORY = f"""FROM tasks t
     LEFT JOIN runs r ON r.id=t.current_run AND r.task_id=t.id
     JOIN sessions s ON s.id=t.session_id
     {WATCH_JOIN}
     WHERE t.project_id=:pid AND t.ownership='local'"""
+CURRENT = "t.superseded_by IS NULL"
+BASE = HISTORY + " AND " + CURRENT
 ACTIVE = "(t.status='running' AND r.status='running' AND r.started_at IS NOT NULL AND r.ended_at IS NULL AND r.lease_until>:at AND r.deadline>:at)"
 TRACKED = "(w.last_seq IS NOT NULL AND EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.seq>w.last_seq))"
 CHECK = f"({OPEN} AND ({OVERDUE} OR {URGENT}))"
@@ -260,16 +265,22 @@ def board(tx, actor, view, zone, before, limit, task_id=None, *, views=None):
         tomorrow_end=tomorrow_end,
         tid=task_id,
     )
-    counts = {**views, "urgent": URGENT, "overdue": OVERDUE}
+    # A watch remains attached to the old ID until its user has seen the replacement.
+    # Never silently follow another ID or count a returned revision as current work.
+    counts = {
+        name: cond if name in ("watching", "changes") else f"({CURRENT} AND ({cond}))"
+        for name, cond in {**views, "urgent": URGENT, "overdue": OVERDUE}.items()
+    }
+    selected = views[view] if task_id else counts[view]
     summary = tx.db.execute(
         "SELECT "
         + ",".join(f'COUNT(*) FILTER (WHERE {cond}) AS "{name}"' for name, cond in counts.items())
         + " "
-        + BASE,
+        + HISTORY,
         params,
     ).fetchone()
     rows = tx.db.execute(
-        f"""SELECT t.rowid AS cursor,t.id,t.project_id,t.title,t.status,t.priority,
+        f"""SELECT t.rowid AS cursor,t.id,t.project_id,t.title,t.status,t.priority,t.superseded_by,
           t.created_at,t.updated_at,t.due_at,t.eta_at,t.estimate,t.goal,t.scope,t.plan_version,
           t.current_run,t.agent_id,t.worker_id,t.model,t.session_id,t.source_json,t.reason,t.requester,t.writeback,
           t.review_level,r.status AS run_state,r.attempt,r.dispatched_at,r.accepted_at,
@@ -280,7 +291,7 @@ def board(tx, actor, view, zone, before, limit, task_id=None, *, views=None):
           w.last_seq,w.watched_at,w.seen_at,
           COALESCE((SELECT MAX(seq) FROM events e WHERE e.task_id=t.id),0) AS latest_seq,
           (SELECT COUNT(*) FROM events e WHERE e.task_id=t.id AND e.seq>w.last_seq) AS unread
-          {BASE} AND ({views[view]}) AND (:before=0 OR t.rowid<:before)
+          {HISTORY} AND ({selected}) AND (:before=0 OR t.rowid<:before)
           AND (:tid IS NULL OR t.id=:tid) ORDER BY t.rowid DESC LIMIT :limit""",
         params,
     ).fetchall()

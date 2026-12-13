@@ -109,7 +109,11 @@ def children(tx, task):
 
 
 def snapshot(tx, task, artifact):
+    from .workplans import binding
+
+    plan = binding(tx, task)
     return dict(
+        **({"work_plan": plan} if plan else {}),
         task_id=task["id"],
         run_id=task["current_run"],
         artifact=artifact,
@@ -255,6 +259,10 @@ def decide(tx, actor, gate, body):
     require(len(prior) == count if final else len(prior) < count, "Check the order of the reviews")
     if body.approve:
         require(actual["evidence"], "Return the delivery for missing evidence")
+        require(
+            actual.get("work_plan", {}).get("complete", True),
+            "A planned input is missing or linked to the wrong delivery",
+        )
         if task["composite"]:
             require(
                 actual["artifact"]
