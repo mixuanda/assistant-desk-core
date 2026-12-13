@@ -44,7 +44,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 
 | Client | Forward path | Live result / continuation | Reverse path to verify |
 | --- | --- | --- | --- |
-| ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Unknown | Native MCP Events, delivery, idle wake-up and renewal separately |
+| ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Personal web chat confirmed on 0.5.1 for a targeted probe, one owner-approved local text job, result readback and receipt | Native MCP Events, delivery, idle wake-up and renewal separately |
 | Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
 | Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Paired worker, approvals, readback and thread resume verified |
@@ -53,7 +53,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
 | Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
 | Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | Paired worker, approvals, readback and session resume verified |
-| Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Unknown | Client-side tool confirmation and return path |
+| Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Personal mobile session confirmed on 0.5.1 for a targeted probe, one owner-approved local text job, result readback and receipt | Client-native wake-up and renewal still require a separate check |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
 | Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
 | Antigravity CLI | Experimental `agy` worker or separate external identity | Signed-in CLI 1.5.30 on Linux ARM64. Structured stdin, two approved turns, matching conversation ID, correct recall and reported token counts. | Worker poll verified. Client-native wake-up untested. |
@@ -62,6 +62,8 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Workspace Agent | Organization-approved connector | Unknown | Agent permissions and events separate from office access |
 | OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |
 | Custom client | REST v1 or MCP | Verified locally for sample client | Explicit targeted receipt verified locally |
+
+Two independent personal clients passed a scoped user acceptance check on 0.5.1. Both used the same project, different coordinator identities and the read, inbox and dispatch permissions. Each observed the owner gate before any execution and one run after approval. The original client acknowledged its own completion. These operator-reported observations apply only to the tested version and path. They do not qualify a later release, other clients, delegated continuation, idle or closed-client wake-up, renewal or revocation. Repeat the [independent checks](acceptance.md) after changes.
 
 ADC supports opt-in MCP event delivery. Idle wake-up depends on the connected client. ADC does not provide automatic consumer login, a hosted IDE or a generic launch API for cloud agents. Check official client documentation and your account before using a private vendor tunnel or event subscription. A signed webhook is proof of transport only. Keep unavailable subscriptions off and use [authorized polling](events.md).
 

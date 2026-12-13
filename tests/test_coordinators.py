@@ -181,7 +181,9 @@ def test_probe_dispatch_completion_and_correct_recipient(client, provider, other
         "personal",
     )
     assert who["grants"] == sorted(COORDINATOR) and "account" not in who
-    assert [a["id"] for a in tool(c, key, "list_agents")] == [worker]
+    eligible = tool(c, key, "list_agents")
+    assert [(a["id"], a["project_id"]) for a in eligible] == [(worker, who["project_id"])]
+    assert not any("account" in x or "credentials" in x for x in eligible)
     probe = post(c, "/agents/" + caller + "/ping")
     assert tool(c, outsider, "list_inbox") == []
     assert c.post(c.p + "/events/" + probe["id"] + "/ack", headers=auth(outsider)).status_code == 403
@@ -260,3 +262,70 @@ def test_check_targets_one_probe_even_after_new_events_and_acknowledgment(client
         assert bool(events[0]["received_at"]) == received
         tool(c, key, "ack_event", event_id=target)
     assert [e["id"] for e in tool(c, key, "list_inbox")] == [first, last]
+
+
+def test_delegated_followup_retains_approval_and_restricts_memory(client):
+    c = client
+    requester = coordinator(c, "chatgpt")
+    key = credential(c, requester["id"], COORDINATOR)["token"]
+    other = credential(c, coordinator(c, "cowork")["id"], COORDINATOR)["token"]
+    worker, runner = external(c)
+    args = {"agent_id": worker, "title": "Original", "prompt": "One"}
+    first = tool(c, key, "submit_task", **args, request_id="original", approval="founder")
+    decision = {"approve": True, "note": "Confirm private sample"}
+    post(c, "/approvals/" + c.get(c.p + "/approvals").json()[0]["id"], decision)
+    job = post(c, "/claim", token=runner)["job"]
+    path = "/runs/" + job["run"]["id"] + "/events"
+    for kind in ("accept", "start", "complete"):
+        body = {"kind": kind, "event_id": "first." + kind}
+        if kind == "complete":
+            body.update(
+                message="Original answer",
+                checkpoint={"private": "worker-only"},
+                external_session="private-ref",
+            )
+        post(c, path, body, runner)
+    sid = first["session_id"]
+    assert c.get(c.p + "/sessions/" + sid, headers=auth(key)).status_code == 403
+    shown = tool(c, key, "get_task", task_id=first["id"])
+    assert "worker-only" not in json.dumps(shown) and "private-ref" not in json.dumps(shown)
+    turn = {**args, "session_id": sid, "prompt": "Two"}
+
+    def ask(who, **kw):
+        return c.post(c.p + "/tasks", headers=auth(who), json={**turn, **kw})
+
+    assert ask(other).status_code == 403
+    assert ask(key, agent_id=external(c, "Other")[0]).status_code == 403
+    follow = tool(c, key, "continue_session", **turn, request_id="follow")
+    assert follow == tool(c, key, "continue_session", **turn, request_id="follow")
+    assert follow["status"] == "awaiting_approval" and follow["session_id"] == sid
+    assert post(c, "/claim", token=runner)["job"] is None
+    assert not ask(key).is_success
+    assert len(c.get(c.p + "/tasks").json()) == 2
+    gate = c.get(c.p + "/approvals").json()[0]
+    assert gate["kind"] == "founder"
+    post(c, "/approvals/" + gate["id"], decision)
+    second = post(c, "/claim", token=runner)["job"]
+    assert second["session"]["checkpoint"] == {"private": "worker-only"}
+    assert second["session"]["external_id"] == "private-ref"
+    assert second["task"]["requester"] == requester["id"]
+    assert second["task"]["id"] == follow["id"]
+    for kind in ("accept", "start", "complete"):
+        post(
+            c,
+            "/runs/" + second["run"]["id"] + "/events",
+            {"kind": kind, "event_id": "second." + kind, "message": "Two"},
+            runner,
+        )
+    # A subsequent human instruction makes the conversation mixed and thus private again.
+    third = post(c, "/tasks", turn)
+    run = post(c, "/claim", token=runner)["job"]["run"]
+    assert run["task_id"] == third["id"]
+    for kind in ("accept", "start", "complete"):
+        post(
+            c,
+            "/runs/" + run["id"] + "/events",
+            {"kind": kind, "event_id": "third." + kind, "message": "Private answer"},
+            runner,
+        )
+    assert ask(key).status_code == 403

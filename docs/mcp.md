@@ -126,14 +126,14 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | Tool | Inputs and result |
 | --- | --- |
 | `whoami` | No arguments. Identity, project, grants and lease duration. Agents also receive provider, role and account boundary. |
-| `list_agents` | No arguments. Eligible registered identities for dispatch. |
+| `list_agents` | No arguments. Match each eligible executor's `project_id` with `whoami` before dispatch. The list excludes unrelated projects and account boundaries. |
 | `list_tasks` | Optional `limit`, `before` cursor and `status`. |
 | `get_task` | `task_id`. Evidence, result, attempts and authorized session fields. |
 | `get_logs` | `run_id`, optional `before` and `limit`. Redacted lines from an authorized attempt. |
 | `get_session` | `session_id`. Bound memory and task history. |
 | `submit_task` | Stable `request_id`, title, prompt, agent ID or automatic route, optional task fields from REST. |
 | `submit_workflow` | `request_id` and `stages` containing 2–20 task objects. Dependencies are created in order. |
-| `continue_session` | Same request plus explicit `session_id` and `agent_id`. The executor identity must match. |
+| `continue_session` | Same request plus explicit `session_id` and `agent_id`. Append to a bound, completed session as its executor or the original coordinator with `read` and `dispatch`. Use a new `request_id` for each turn and the same one on a retry. |
 | `cancel_task` | `task_id`. Running jobs need executor confirmation. |
 | `claim_task` | No arguments. A leased job or null. |
 | `active_runs` | No arguments. Outstanding leases for this execution identity. |
@@ -149,3 +149,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 ## Disconnect and troubleshoot
 
 Revoke the credential or OAuth family in **Settings → Credentials**, remove the server from the client and remove obsolete redirect URIs. Disable the agent to revoke its credentials and subscriptions. A 401 means missing or expired authorization. A 403 can indicate the wrong project, forbidden Origin or missing grant. A 400 on GET can indicate a missing session header. A 404 for an expired session requires fresh initialization. A 406 means the event-stream Accept header is missing. For invalid grants, check exact callback, resource, clock and refresh-token rotation. See [the MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
+
+### Follow a delegated turn
+
+Use `get_task` to find the opaque session ID of your own completed request. Call `continue_session` with the same executor and a new instruction. Check that the response retains the session ID. The original coordinator can append only while the full session belongs to that requester and remains under local scheduling. A mixed requester history, a different worker or model, a missing session reference, an active turn or a released import prevents continuation. Do not silently submit a new job if it fails. An earlier owner gate is required again on the follow-up. The coordinator cannot inspect the worker checkpoint, open its private provider history or use `get_session` to obtain another identity's conversation.

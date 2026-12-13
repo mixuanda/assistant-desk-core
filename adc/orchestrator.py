@@ -156,6 +156,54 @@ def ensure_free(tx, session_id):
     )
 
 
+def delegated_turn(tx, actor, agent, session, body):
+    """Allow the single original coordinator to append without granting session reads."""
+    actor.need("read", "dispatch")
+    caller = tx.get("agents", actor.project, actor.id)
+    require(
+        caller["enabled"] and caller["role"] == "coordinator" and body.agent_id == session["agent_id"],
+        "A delegated turn requires the original coordinator and an explicit executor",
+        403,
+    )
+    last = tx.one(
+        "SELECT * FROM tasks WHERE project_id=? AND session_id=? ORDER BY rowid DESC LIMIT 1",
+        actor.project,
+        session["id"],
+    )
+    require(
+        last
+        and last["requester"] == actor.id
+        and last["status"] == "succeeded"
+        and not tx.one(
+            "SELECT 1 FROM tasks WHERE session_id=? AND (requester<>? OR external_key IS NOT NULL OR "
+            "source_json IS NOT NULL OR ownership<>'local' OR agent_id<>? OR worker_id IS NOT ?)",
+            session["id"],
+            actor.id,
+            session["agent_id"],
+            session["worker_id"],
+        ),
+        "Only the original coordinator may append to an exclusively delegated session",
+        403,
+    )
+    require(
+        body.model is None or body.model == last["model"], "The original model must be retained", 409
+    )
+    require(
+        (not last["model"] and not agent["models"]) or last["model"] in agent["models"],
+        "The original model is no longer available",
+    )
+    # A new turn must never lower the approvals that protected the previous one.
+    mode = body.approval
+    prior = tx.one(
+        "SELECT kind FROM approvals WHERE task_id=? AND action_id IS NULL "
+        "AND kind IN ('founder','review') AND status='approved' ORDER BY kind LIMIT 1",
+        last["id"],
+    )
+    if prior and (mode == "none" or prior["kind"] == "founder"):
+        mode = prior["kind"]
+    return body.model_copy(update={"model": last["model"], "approval": mode})
+
+
 def create_task(
     tx: Tx, actor: Actor, body: Task, *, workflow=None, stage=None, source=None, writeback=False
 ):
@@ -182,10 +230,8 @@ def create_task(
             "Session identity or worker mismatch",
             403,
         )
-        if actor.kind == "agent":
-            require(
-                session["agent_id"] == actor.id, "Only the session agent can continue this session", 403
-            )
+        if actor.kind == "agent" and session["agent_id"] != actor.id:
+            body = delegated_turn(tx, actor, agent, session, body)
         require(
             not tx.one("SELECT 1 FROM tasks WHERE session_id=? AND ownership!='local'", session["id"]),
             "The original owner has resumed control of this session",

@@ -114,7 +114,9 @@ TOOLS = {
         "Return this identity, project, client role, boundary and effective grants.", Empty, ""
     ),
     "list_agents": Tool(
-        "List eligible agent IDs, capabilities and models in this boundary.", Empty, "dispatch"
+        "List eligible executors with project_id, capabilities and models. Match project_id to whoami.",
+        Empty,
+        "dispatch",
     ),
     "list_tasks": Tool("Page through assigned or requested tasks, newest first.", Page, "read"),
     "get_task": Tool("Read task state, result, run and evidence.", TaskRef, "read"),
@@ -128,7 +130,10 @@ TOOLS = {
         False,
     ),
     "continue_session": Tool(
-        "Request another turn on an existing session.", Continue, "dispatch", False
+        "Continue a completed session as its executor or original coordinator. Pin the same agent and session.",
+        Continue,
+        "dispatch",
+        False,
     ),
     "cancel_task": Tool("Ask the executor to stop a task.", TaskRef, "dispatch", False),
     "claim_task": Tool(
@@ -185,7 +190,7 @@ def invoke(tx, actor, name, body, lease):
             tx.get("agents", actor.project, actor.id)["boundary"] if actor.kind == "agent" else None
         )
         return tx.all(
-            "SELECT id,name,role,provider,models,capabilities,boundary FROM agents WHERE "
+            "SELECT id,project_id,name,role,provider,models,capabilities,boundary FROM agents WHERE "
             "project_id=? AND enabled=1 AND (? IS NULL OR boundary=?) "
             "AND EXISTS(SELECT 1 FROM json_each(agents.permissions) WHERE value='execute')",
             actor.project,
