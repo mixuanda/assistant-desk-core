@@ -16,6 +16,12 @@ __pycache__/
 *.pfx
 *.p12
 node.json
+enrollment.json
+client_secret*.json
+client-secret*.json
+credentials.json
+oauth*.json
+*.whl
 created.json
 setup-code
 private/

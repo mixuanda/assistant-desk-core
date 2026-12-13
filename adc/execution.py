@@ -1,5 +1,6 @@
 """Durable pull leases. An old executor can never finish a newer attempt."""
 
+from .adapters import interrupt_actions
 from .db import Tx
 from .events import emit, prune_mcp_events, record_once
 from .identity import Actor
@@ -274,9 +275,4 @@ def reconcile(tx: Tx):
             recipients=[sub["agent_id"]],
             subscription_id=sub["id"],
         )
-    tx.sql(
-        "UPDATE actions SET status='uncertain',error='Lost confirmation. Reconcile with the provider before retrying.',"
-        "updated_at=? WHERE status='sending' AND updated_at<?",
-        now(),
-        now() - 300,
-    )
+    interrupt_actions(tx)

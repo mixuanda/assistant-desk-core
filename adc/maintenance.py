@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from fastapi import APIRouter, Depends, Request
 
 from .accounts import current_user
+from .adapters import interrupt_actions
 from .config import Settings, private_write
 from .db import Store, control_lock, verify
 from .events import emit
@@ -96,10 +97,7 @@ def restore_staged(source, keyfile, target):
         tx.sql("DELETE FROM oauth_states")
         tx.sql("UPDATE workers SET heartbeat=NULL")
         tx.sql("UPDATE agents SET last_seen=NULL")
-        tx.sql(
-            "UPDATE actions SET status='uncertain',error='Restored snapshot. Verify upstream before replay.' "
-            "WHERE status IN ('sending','queued')"
-        )
+        interrupt_actions(tx, restore=True)
         tx.sql("UPDATE subscriptions SET status='expired' WHERE status='active'")
         tx.sql("UPDATE projects SET automation=0,policy=json_set(policy,'$.automation',json('false'))")
         for task in tx.all(

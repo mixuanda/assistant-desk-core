@@ -18,8 +18,8 @@ The dashboard is served from the same origin as the API. Rebuild it after an edi
 ## Focused checks
 
 ```sh
-uv run ruff format adc tests examples
-uv run ruff check adc tests examples
+uv run ruff format adc tests examples scripts
+uv run ruff check adc tests examples scripts
 npm --prefix dashboard run format
 npm --prefix dashboard run build
 uv run pytest -q
@@ -45,7 +45,24 @@ gitleaks dir /path/to/reviewed-source --redact
 uv export --frozen --no-dev --no-emit-project --no-hashes --no-annotate --no-header -o /tmp/adc-deps.txt
 uvx pip-audit --disable-pip --no-deps -r /tmp/adc-deps.txt
 npm --prefix dashboard audit
-uv build --wheel
 ```
+
+## Build and test a release
+
+Run these commands in a trusted checkout with Git, Python 3.12, uv 0.13.9, Node 24, npm 11 and Gitleaks 8.30. Use a new output directory and a new virtual environment.
+
+```sh
+python3 scripts/release.py --repeat --out dist/release
+(cd dist/release && sha256sum -c SHA256SUMS)
+uv venv --python 3.12 dist/check
+uv pip sync --python dist/check/bin/python --require-hashes dist/release/runtime-*.txt
+uv pip install --python dist/check/bin/python --no-index --no-deps dist/release/*.whl
+uv pip check --python dist/check/bin/python
+dist/check/bin/python scripts/smoke.py
+```
+
+The builder exports only the Git tree at HEAD. Pass `--staged` to test the proposed index before committing. Verify that the displayed tree ID matches `git rev-parse 'HEAD^{tree}'` before publication. The builder scans the exported tree and unpacked wheel, checks the wheel manifest, migrations, local assets and third-party notices, and emits a source archive, wheel, hashed requirements, runtime inventory and SHA-256 manifest. With `--repeat` the two builds use separate working directories and must produce identical bytes. Record tool versions because a different compiler, platform or archive library can change the bytes. A checksum alone does not authenticate the publisher.
+
+The smoke test starts the installed binary on a temporary loopback port with a new private home. It claims the prepared project, approves synthetic work, verifies session continuation and restores a checked snapshot in a fenced directory. It uses no external account.
 
 Report security concerns through the [private reporting procedure](SECURITY.md). Keep changes scoped to one outcome and include the commands used to verify it.

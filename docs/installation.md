@@ -29,15 +29,15 @@ The build stages read the secret from a temporary mount. Do not copy a private c
 
 ## Install a prebuilt wheel
 
-For a trusted build that includes the dashboard, use a dedicated Python 3.12 environment. Node and Docker are optional for this path. Verify the artifact against the checksum received through a trusted channel. When the source archive, wheel, hashed runtime requirements and `SHA256SUMS` are in the same directory, run `sha256sum -c SHA256SUMS`.
+For a trusted build that includes the dashboard, use a dedicated Python 3.12 environment. Node and Docker are optional for this path. Verify the artifact against the checksum received through a trusted channel. When the source archive, wheel, hashed runtime requirements, CycloneDX inventory and `SHA256SUMS` are in the same directory, run `sha256sum -c SHA256SUMS`.
 
 ```sh
 umask 077
 export ADC_HOME="$HOME/.local/share/adc"
 uv venv --python 3.12 "$HOME/.local/share/adc-venv"
 export PATH="$HOME/.local/share/adc-venv/bin:$PATH"
-uv pip sync --require-hashes --python "$HOME/.local/share/adc-venv/bin/python" runtime-0.1.0rc1.txt
-uv pip install --python "$HOME/.local/share/adc-venv/bin/python" --no-index --no-deps ./assistant_desk_core-0.1.0rc1-py3-none-any.whl
+uv pip sync --require-hashes --python "$HOME/.local/share/adc-venv/bin/python" runtime-0.1.0rc2.txt
+uv pip install --python "$HOME/.local/share/adc-venv/bin/python" --no-index --no-deps ./assistant_desk_core-0.1.0rc2-py3-none-any.whl
 uv pip check --python "$HOME/.local/share/adc-venv/bin/python"
 adc doctor
 adc serve

@@ -22,4 +22,16 @@ dashboard/**
 **/*.key
 **/*.pem
 **/*.sqlite*
+**/*.p12
+**/*.pfx
+**/*.token
+**/*.db
+**/client_secret*.json
+**/client-secret*.json
+**/oauth*.json
+**/credentials.json
+**/created.json
+**/enrollment.json
+**/node.json
+**/setup-code
 **/*.log

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-rc.2 · 2026-12-13
+
+- Separated read failures from unresolved external writes during execution, restart and restore. A read cannot be reconciled as a completed write. Owners can review a failed read before making a new request.
+- Refreshed pending operation receipts until a result arrives and expanded credential redaction.
+- Added clean Git tree builds, wheel and license checks, a runtime CycloneDX inventory and a byte comparison across independent builds. Added an installed-wheel test for a prepared project, approval, continuation, backup and fenced recovery.
+
 ## 0.1.0-rc.1 · 2026-12-13
 
 - Added optional host-side preparation of first-project workers without an administrator password. The owner claims the prepared project with the one-time setup code.

@@ -5,7 +5,7 @@ import secrets
 from collections import defaultdict
 from urllib.parse import urlencode
 
-from .adapters import ADAPTERS
+from .adapters import ADAPTERS, read_action
 from .adapters.base import AdapterError, request
 from .events import emit
 from .orchestrator import request_approval
@@ -408,6 +408,7 @@ async def execute_one(store):
         action = tx.one("SELECT * FROM actions WHERE status='queued' ORDER BY rowid LIMIT 1")
         if not action:
             return False
+        read_only = read_action(tx, action)
         tx.edit("actions", action["id"], status="sending", updated_at=now())
     pid = action["project_id"]
     result, error, client = None, None, None
@@ -422,13 +423,15 @@ async def execute_one(store):
             status = "succeeded"
     except AdapterError as exc:
         error = str(exc)
-        status = "uncertain" if exc.uncertain else "failed"
+        status = "uncertain" if exc.uncertain and not read_only else "failed"
         if client and exc.auth:
             failure(store, client.record, error, "expired")
     except Exception as exc:
-        status, error = (
-            "uncertain",
-            f"Outcome unknown ({type(exc).__name__}). Reconcile with the provider.",
+        status = "failed" if read_only else "uncertain"
+        error = (
+            f"Read failed ({type(exc).__name__}). Check access and parameters."
+            if read_only
+            else f"Outcome unknown ({type(exc).__name__}). Reconcile with the provider."
         )
     with store.tx() as tx:
         tx.edit("actions", action["id"], status=status, result=result, error=error, updated_at=now())

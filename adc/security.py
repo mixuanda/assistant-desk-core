@@ -72,6 +72,7 @@ _SECRET_KEYS = re.compile(
     r"private[_-]?key|client[_-]?secret|signing[_-]?secret|downloadurl|^token$|^secret$|^signature$)"
 )
 _SECRETS = [
+    re.compile(r"\b(?:whsec_[a-zA-Z0-9+/=_-]{12,}|GOCSPX-[\w-]{8,}|1//[\w-]{16,})"),
     re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)", re.S),
     re.compile(r"(?i)\b(?:bearer|basic)\s+[a-z\d._+~/=-]{6,}"),
     re.compile(

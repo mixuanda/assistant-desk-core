@@ -26,6 +26,10 @@ Python dependencies are installed separately. Preserve their distribution notice
 
 The [build](../dashboard/vite.config.ts) reads the license files of the bundled packages and includes `/assets/third-party-licenses.txt` with the dashboard. Check this file inside each wheel and image. Keep font attribution and reserved-name restrictions intact. Update the list when adding a runtime dependency.
 
+## Runtime inventory
+
+The [release builder](../scripts/release.py) exports a CycloneDX 1.5 JSON inventory for the locked Python runtime and the dependencies distributed in the browser. npm hashes refer to the original registry tarballs. The checksum manifest covers the wheel, including the compiled assets. The inventory excludes development tools, image layers, the interpreter, optional provider clients and native libraries bundled inside upstream binaries. Review their notices separately.
+
 ## Build and release tools
 
 The Python installer, wheel builder, development tools, npm packages used during compilation and base operating system images have their own licenses. The lockfiles include platform-specific and development packages that do not execute in the final browser bundle. Preserve notices for anything redistributed. Review new lockfile entries and inspect build results before release. Docker uses separate Node and Python build stages and only copies the production Python environment into the final Python image. No vendor CLI, proprietary login profile, model weights or tunnel software is embedded.

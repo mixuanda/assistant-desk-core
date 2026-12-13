@@ -54,13 +54,14 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `GET /connections`, `POST /connections`, `DELETE /connections/{id}` | Inspect redacted records, create a connector or revoke local credentials |
 | `GET /connections/{id}/diagnostics`, `PUT /connections/{id}/routing` | Inspect real directional activity or replace `route_agent` and `writeback` as an interactive owner |
 | `POST /connections/{id}/authorize`, `POST /connections/{id}/test` | Get the provider OAuth URL for the current browser session or verify the account |
+| `POST /connections/{id}/workspace-check` | Interactive owner checks permitted Google Workspace read endpoints. Send `{}` or include `document_id` and `spreadsheet_id` for test objects. The response and diagnostics contain service status without file or message content. |
 | `POST /connections/{id}/actions` | Queue an approved operation name and `params` object. `Idempotency-Key` required. |
 | `GET /agents/{agent_id}/tools`, `PUT /agents/{agent_id}/tools/{connection_id}` | Inspect grants or, as a signed-in owner, replace the grant with an `operations` array. An empty array revokes it. |
 | `GET /tools` | Agent-only list of explicitly granted connectors and operation parameters |
 | `POST /tools/{connection_id}/actions` | Agent with `tools` permission requests an operation with `operation` and `params`. Requires `Idempotency-Key` and an interactive owner decision for reads and writes. |
 | `GET /tools/actions/{action_id}` | Agent reads the result of its own request with its original active grant |
-| `GET /actions`, `GET /actions/{id}` | Owner-only recent list and detailed read result or write receipt |
-| `POST /actions/{id}/reconcile` | After upstream verification, an interactive owner records `confirmed` or `not_applied` and evidence. This never sends the request again. |
+| `GET /actions`, `GET /actions/{id}` | Owner-only recent list and detailed read result or write receipt. Details include `read_only`. A failed read needs a fresh request. |
+| `POST /actions/{id}/reconcile` | For an unresolved write only, an interactive owner verifies the upstream object and records `confirmed` or `not_applied` and evidence. This never sends the request again. |
 | `GET /incoming`, `POST /incoming/{id}/route` | Owner-only signed inbox and one-time routing with `agent_id` and optional `writeback` |
 | `GET /incoming/{id}`, `PUT /incoming/{id}/reviewed` | Inspect the full signed entry or set `reviewed` to true or false on a pending or reviewed event. No dispatch or reply follows. |
 | `PUT /policy` | An interactive owner can replace the dispatch policy. Include every value to avoid reverting omitted ones to defaults. |

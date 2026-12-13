@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling>=1.27,<2"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
 name = "assistant-desk-core"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Self-hosted control plane for independently authorized agents"
 readme = "README.md"
 license = "MIT"

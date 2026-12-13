@@ -109,27 +109,36 @@ type Context = {
 };
 export const Desk = createContext<Context>(null!);
 export const useDesk = () => useContext(Desk);
-export function useResource<T>(path: string | null) {
+export function useResource<T>(
+  path: string | null,
+  refreshWhen?: (value: T) => boolean,
+) {
   const { revision } = useDesk();
   const [data, setData] = useState<{ key: string; value: T }>();
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
-    if (path)
+    let timer: number | undefined;
+    function load() {
+      if (!path) return;
       api<T>(path)
         .then((value) => {
           if (alive) {
             setData({ key: path, value });
             setError("");
+            if (refreshWhen?.(value)) timer = window.setTimeout(load, 900);
           }
         })
         .catch((e) => {
           if (alive) setError(message(e));
         });
+    }
+    load();
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, [revision, path]);
+  }, [revision, path, refreshWhen]);
   return { data: data && data.key === path ? data.value : undefined, error };
 }
 export function usePaged<T>(path: string | null, size = 25) {

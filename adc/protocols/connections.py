@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse
 from .. import integrations as service
 from .. import tool_access
 from ..accounts import current_user
-from ..adapters import ADAPTERS
+from ..adapters import ADAPTERS, read_action
 from ..adapters.base import AdapterError
 from ..adapters.catalog import AGENTS
 from ..events import emit, record_once
@@ -278,7 +278,8 @@ def list_actions(
 @router.get(P + "/actions/{key}")
 def action_detail(key: str, request: Request, actor: Actor = Depends(manager)):
     with request.app.state.store.tx(write=False) as tx:
-        return tx.get("actions", actor.project, key)
+        item = tx.get("actions", actor.project, key)
+        return {**item, "read_only": read_action(tx, item)}
 
 
 @router.post(P + "/actions/{key}/reconcile")
@@ -286,6 +287,7 @@ def reconcile_action(key: str, body: Reconciliation, request: Request, actor: Ac
     require(actor.interactive, "Reconciliation needs an interactive owner", 403)
     with request.app.state.store.tx() as tx:
         item = tx.get("actions", actor.project, key)
+        require(not read_action(tx, item), "Reads cannot be marked as applied. Request a fresh read.")
         require(
             item["status"] in {"uncertain", "failed"}, "Only unresolved outcomes need reconciliation"
         )

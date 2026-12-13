@@ -520,3 +520,32 @@ def test_service_check_uses_only_granted_reads_and_records_partial_failure(
     assert record(c, key)["status"] == "connected"
     assert c.delete(c.p + "/connections/" + key).is_success
     assert c.post(path, json={}).status_code == 409
+
+
+def test_failed_read_cannot_be_recorded_as_an_external_write(client, provider, monkeypatch):
+    c = client
+    key = post(c, "/connections", config(["gmail.profile"]))["id"]
+    finish(c, authorize(c, key))
+    path = "/connections/" + key + "/actions"
+    action = post(
+        c, path, {"operation": "gmail.profile", "params": {}}, **{"Idempotency-Key": "read-profile"}
+    )
+
+    async def timeout(*args, **kwargs):
+        raise AdapterError("Connection timed out", uncertain=True)
+
+    monkeypatch.setattr(base, "request", timeout)
+    assert asyncio.run(integrations.execute_one(c.store))
+    route = "/actions/" + action["id"]
+    receipt = c.get(c.p + route).json()
+    assert receipt["read_only"] and receipt["status"] == "failed"
+    refusal = c.post(
+        c.p + route + "/reconcile", json={"outcome": "confirmed", "evidence": "unknown result"}
+    )
+    assert refusal.status_code == 409 and "Reads" in refusal.json()["detail"]
+    from adc.execution import reconcile
+
+    with c.store.tx() as tx:
+        tx.edit("actions", action["id"], status="sending", updated_at=now() - 350)
+        reconcile(tx)
+    assert c.get(c.p + route).json()["status"] == "failed"

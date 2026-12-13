@@ -607,6 +607,9 @@ function OperationForm({
     </Form>
   );
 }
+function waitingForResult(action: Action) {
+  return ["queued", "sending"].includes(action.status);
+}
 function ActionData({
   id,
   connection,
@@ -615,7 +618,10 @@ function ActionData({
   connection?: Connection;
 }) {
   const { p, close, refresh, notify, show } = useDesk();
-  const { data: a, error } = useResource<Action>(p + "/actions/" + id);
+  const { data: a, error } = useResource<Action>(
+    p + "/actions/" + id,
+    waitingForResult,
+  );
   if (!a) return <Wait error={error} />;
   return (
     <div className="stack">
@@ -624,7 +630,14 @@ function ActionData({
         <Badge value={a.status} />
       </div>
       <CopyText text={id} />
-      <Json value={a.params} />
+      {a.status === "succeeded" && a.read_only ? (
+        <details>
+          <summary>Request parameters</summary>
+          <Json value={a.params} />
+        </details>
+      ) : (
+        <Json value={a.params} />
+      )}
       {a.result &&
         (connection?.provider === "google" &&
         connection.id === a.connection_id &&
@@ -647,7 +660,32 @@ function ActionData({
           <Json value={a.result} />
         ))}
       <ErrorLine text={a.error} />
-      {["uncertain", "failed"].includes(a.status) && (
+      {a.read_only &&
+        !a.grant_id &&
+        ["uncertain", "failed"].includes(a.status) &&
+        connection?.status === "connected" &&
+        connection.id === a.connection_id &&
+        connection.config.operations?.includes(a.operation) && (
+          <button
+            onClick={() =>
+              show(
+                "Review read request",
+                <OperationForm
+                  connection={connection}
+                  initial={a.operation}
+                  defaults={Object.fromEntries(
+                    Object.entries(a.params || {}).filter(
+                      ([, v]) => typeof v === "string",
+                    ),
+                  )}
+                />,
+              )
+            }
+          >
+            Review and request again
+          </button>
+        )}
+      {!a.read_only && ["uncertain", "failed"].includes(a.status) && (
         <Form
           label="Record reconciliation"
           submit={async (form) => {

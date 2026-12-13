@@ -202,3 +202,8 @@ def test_account_binding_and_private_checkpoints(client, monkeypatch):
         "Authorization: Bearer private",
     ]:
         assert "private" not in redact(item)
+
+
+def test_secret_markers_in_external_text_are_suppressed():
+    for marker in ("whsec_", "GOCSPX-", "1//"):
+        assert redact("note " + marker + "private" * 5) == "note [redacted]"

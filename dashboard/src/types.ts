@@ -229,6 +229,8 @@ export type Connection = Item & {
 };
 export type Action = {
   id: string;
+  read_only?: boolean;
+  grant_id?: string;
   task_id?: string;
   connection_id: string;
   status: string;
