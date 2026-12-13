@@ -24,9 +24,26 @@ export type Account = Item & {
     upgrade_channel: string;
   };
 };
+export type ClientAccess = {
+  state:
+    | "registered"
+    | "awaiting_contact"
+    | "needs_refresh"
+    | "seen"
+    | "idle"
+    | "disconnected"
+    | "disabled";
+  last_contact_at: number | null;
+  can_dispatch: boolean;
+  can_coordinate: boolean;
+  can_acknowledge: boolean;
+  can_execute: boolean;
+  can_review: boolean;
+};
+export type AgentRole = "coordinator" | "executor" | "reviewer";
 export type Agent = Item & {
   provider: string;
-  role: string;
+  role: AgentRole;
   boundary: string;
   adapter: string;
   account: string;
@@ -36,6 +53,7 @@ export type Agent = Item & {
   worker_id?: string;
   connection_id?: string;
   availability: string;
+  client_access?: ClientAccess;
   enabled: boolean;
   last_seen?: number;
 };
@@ -202,6 +220,7 @@ export type Catalog = {
       status: string;
       note: string;
       external_client: boolean;
+      suggested_role?: AgentRole;
     }
   >;
   connections: Record<string, Spec>;

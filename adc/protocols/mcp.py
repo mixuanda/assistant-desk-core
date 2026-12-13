@@ -108,7 +108,9 @@ class Tool:
 
 
 TOOLS = {
-    "whoami": Tool("Return the bound identity, project and least-privilege grants.", Empty, ""),
+    "whoami": Tool(
+        "Return this identity, project, client role, boundary and effective grants.", Empty, ""
+    ),
     "list_agents": Tool(
         "List eligible agent IDs, capabilities and models in this boundary.", Empty, "dispatch"
     ),
@@ -164,12 +166,17 @@ def available(tx, actor):
 
 def invoke(tx, actor, name, body, lease):
     if name == "whoami":
+        identity = {}
+        if actor.kind == "agent":
+            agent = tx.get("agents", actor.project, actor.id)
+            identity = {k: agent[k] for k in ("provider", "role", "boundary")}
         return {
             "id": actor.id,
             "kind": actor.kind,
             "project_id": actor.project,
             "grants": sorted(actor.grants),
             "lease_seconds": lease,
+            **identity,
         }
     if name == "list_agents":
         boundary = (

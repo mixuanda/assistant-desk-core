@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.3.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.4.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -26,6 +26,7 @@ This matrix describes ADC 0.3.0. A provider may document an interface while an i
 | Managed text analysis | Verified locally | Real deterministic word analysis and digest, persisted multi-turn state and handoff. No hosted model needed. |
 | Local model server on a paired worker | Verified locally | Two real CPU generations with a temporary Chat Completions endpoint and a small 15M-parameter language model. Matched model ID, owner approval, actual prior context, result digest and token counts. Specific Ollama and llama.cpp releases are unverified. |
 | REST v1, poll, events and explicit receipts | Verified locally | Scoped reads, task transitions, limits, cancellation, identity and replay checks. |
+| [Coordinator registration and delegation](agents.md#add-a-coordinator) | Verified locally | Separate HTTP and stdio SDK clients with synthetic identities. Scoped dispatch, owner review, local execution, receipt attribution and denial of cross-client reads and acknowledgments. Vendor clients still require the individual checks below. |
 | MCP Streamable HTTP and stdio | Verified locally | Official MCP Python SDK 1.30.0 using protocol `2025-11-25`. Initialization, tools, identity and targeted inbox. Generated JSON and TOML configurations exercised with the stdio bridge. Other advertised protocol versions require separate client checks. |
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
 | MCP public-client OAuth | Local protocol checks | Allowlisted redirect, owner consent, S256, code exchange, refresh rotation and reuse rejection. Vendor clients must be checked independently. |

@@ -26,6 +26,16 @@ The [installed-wheel check](../scripts/smoke.py) exercises project preparation, 
 
 With `age` and `age-keygen` on PATH, run the same wheel check with `--age` to encrypt, decrypt and verify a disposable snapshot. For a two-host check, use an isolated server, a private connection and an outbound-only worker. Restart the worker between approved turns. Compare the session, result digests and receipts before and after a [fenced restore](backup.md) on the other host using the separate recovery key. Verify the old machine credential is invalid on the copy and the original remains authoritative. Avoid production data.
 
+## Independent coordinator check
+
+Use the [SDK exercise](../scripts/check_coordinators.py) with a reviewed ADC executable. From a built checkout run the following.
+
+```sh
+uv run --no-project --python 3.12 --with mcp==1.30.0 python scripts/check_coordinators.py --adc .venv/bin/adc
+```
+
+The script starts a temporary loopback server with its own state, two synthetic accounts and a local worker. It uses the official MCP Python SDK over Streamable HTTP and stdio. Each identity receives its own probe, submits the same task request twice, gets one approved run and acknowledges the completion. The other identity must fail to acknowledge the probe or read the task. The simulated owner approves only the temporary worker's synthetic jobs. No provider or cloud account is used. Repeat the [client procedure](agents.md#add-a-coordinator) separately for live accounts.
+
 ## Optional platform checks
 
 Run `uv run --locked pytest -q tests/test_reply_checks.py` for the offline collaboration contracts. For P1, P2 and P4, [verify the original reply](reply-verification.md) in a sandbox after the provider acknowledges it. Record the four comparison results separately from the provider's initial receipt. Inspect the source if a message has changed or the API cannot read it.

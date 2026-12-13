@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 · 2026-12-13
+
+- **Agents** groups coordinators, executors and reviewers. [Add a coordinator](docs/agents.md#add-a-coordinator) from the dashboard or register Dot and Duet with an optional post-setup manifest. The dashboard suggests coordinator permissions for Dot, Duet, Work and Gemini. An owner still chooses every grant.
+- External clients distinguish registration, an unused credential, recorded contact, required renewal and lost access. A single current credential must cover all three coordinator scopes for the full check. Old requests remain historical after revocation.
+- MCP setup opens on the selected identity and resets configuration fields on a switch. Agent `whoami` includes provider, boundary and role. Generated instructions target one inbox probe, even with older unread messages.
+- Diagnostics follow the latest delegated task and its current attempt. A success acknowledgment belongs to the requester and exact completion event. Task details identify the requester and executor.
+- Added [independent SDK checks](docs/acceptance.md#independent-coordinator-check) for two disposable clients. Real account entitlements and native wake-up remain separate [acceptance items](docs/compatibility.md). Existing permissions, schema 6, REST v1 defaults and runtime dependencies are unchanged.
+
 ## 0.3.0 · 2026-12-13
 
 - Project owners can [verify a reply](docs/reply-verification.md) from a task or operation receipt. ADC reads the original GitHub comment, Slack message or Linear activity or comment. It compares the object, destination, author and exact text, and records a separate audit event. Checks require the matching read permission and never replay a write.

@@ -21,7 +21,7 @@ The client needs only the intersection of its credential and current agent grant
 
 In **Connections → MCP**, select **MCP JSON**, **Codex CLI** or **Streamable HTTP**. The generator uses the running instance's canonical origin. For a local bridge, enter a unique server name, the absolute ADC executable path on the client and a private file path. The browser generates the configuration locally. Never enter a token into the path field. Copy only the new entry into the intended client, preserving existing servers. A path on the control plane may differ from the path on the client.
 
-Use **Verify a client** to select the expected agent. An owner can issue a credential here. The selection does not bind a token or change any grants. After installing the entry, compare `whoami` with the displayed identity, then send a probe and verify the exact event ID as described below. An HTTP client needs the full endpoint URL and its own authentication setup.
+Use **Verify a client** to select the expected agent or start from **Agents → Set up**. The default server name and example token file use separate identifiers for each client. Switching identities resets the configuration fields. An unavailable identity stops setup. An owner can issue a credential here. Selection alone never binds a token or changes grants. Compare `whoami` with the displayed identity before sending a probe. An HTTP client needs the full endpoint URL and its own authentication setup.
 
 ![Client configuration and verification on a disposable loopback instance](images/mcp.png)
 
@@ -79,6 +79,8 @@ Send these three JSON messages in order over the configured transport. The middl
 
 Verify the returned project, subject and scopes. In **Agents**, send an inbox probe. Call `list_inbox`, locate `connection.probe` and call `ack_event` with that event's ID. Confirm the corresponding receipt. Only a separate claim, accept, start and completion exercise real execution. Use the [task sequence](api.md) on a disposable job. Treat webhook delivery, native wake-up and a successful client poll as different observations.
 
+For a pending probe, expand **Copy MCP check instructions**. The text contains the expected identity fields and the event reference. It carries no credential. Check the target before sharing it with the authorized client. The read starts one sequence before the probe with `limit: 1` and `pending: false`, so an earlier acknowledgment still returns the same event. Stop on an ID or recipient mismatch. For a delegating client, verify the [return path from an executor](agents.md#add-a-coordinator) separately.
+
 To run both examples locally from the checkout, use a private scoped key and replace the project ID. The second command needs a normal REST credential with `inbox` permission. A token issued only for MCP OAuth cannot be used for REST.
 
 ```sh
@@ -121,7 +123,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 
 | Tool | Inputs and result |
 | --- | --- |
-| `whoami` | No arguments. Identity, project, grants and lease duration. |
+| `whoami` | No arguments. Identity, project, grants and lease duration. Agents also receive provider, role and account boundary. |
 | `list_agents` | No arguments. Eligible registered identities for dispatch. |
 | `list_tasks` | Optional `limit`, `before` cursor and `status`. |
 | `get_task` | `task_id`. Evidence, result, attempts and authorized session fields. |

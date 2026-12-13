@@ -73,6 +73,14 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 
 The interactive catalog describes each client's primary `adapter`. A provider with `external_client: true` also accepts `adapter: "external"` without a worker. Keep a calling coordinator separate from a runner. For `local-model`, provide a non-managed `worker_id` and exactly one model ID. The paired worker reports `resources.local_model` and lists the adapter only when its server advertises that ID.
 
+## Agent access and evidence
+
+`GET /api/v1/catalog` includes a `suggested_role` for the dashboard. Existing v1 clients that omit `role` on registration still get `executor`. Set `role: "coordinator"` explicitly for a delegating client. With permissions omitted, this role starts with `read`, `dispatch` and `inbox`. Changing profile roles leaves permissions unchanged.
+
+Human project readers receive an optional `client_access` object for external agents in `GET /agents` and `GET /overview`. It contains the [connection state](agents.md#read-an-external-clients-status), `last_contact_at` for current access and the flags `can_dispatch`, `can_acknowledge`, `can_execute`, `can_review` and `can_coordinate`. Each flag requires a single usable credential with the corresponding effective scopes. The last flag requires all three coordinator scopes together. Refresh grants alone cannot authorize a call. No raw credential data is returned. The legacy `availability` field uses `unknown` until contact and `disconnected` when access ends or requires renewal.
+
+`GET /agents/{id}/diagnostics` includes the event sequence in `probe.seq`. A `probe_id` selects the matching inbox check. The independent `last_delegation` object tracks the newest locally owned task requested from a different executor, its current attempt and the requester's receipt for that exact success event. It is null when no matching task exists. A delivery or executor acknowledgment cannot populate `last_delegation.received_at`.
+
 ## Dispatch example
 
 Use a project user key with `read dispatch`. Pass only the key file path through the environment. Use the project and agent IDs from your own sandbox.

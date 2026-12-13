@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "agents": [
+    {
+      "name": "Dot",
+      "provider": "dot",
+      "role": "coordinator",
+      "adapter": "external",
+      "boundary": "personal",
+      "account": "Dot personal",
+      "capabilities": ["task coordination", "inbox"],
+      "permissions": ["read", "dispatch", "inbox"]
+    },
+    {
+      "name": "Duet",
+      "provider": "duet",
+      "role": "coordinator",
+      "adapter": "external",
+      "boundary": "personal",
+      "account": "Duet personal",
+      "capabilities": ["task coordination", "inbox"],
+      "permissions": ["read", "dispatch", "inbox"]
+    }
+  ]
+}

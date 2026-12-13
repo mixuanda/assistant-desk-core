@@ -1199,6 +1199,7 @@ td a {
 .badge.state-sending,
 .badge.state-dispatched,
 .badge.state-seen,
+.badge.state-registered,
 .badge.state-routed {
   background: #e9efff;
   color: #364dbf;
@@ -1230,6 +1231,8 @@ td a {
 .badge.state-pending,
 .badge.state-blocked,
 .badge.state-awaiting_approval,
+.badge.state-awaiting_contact,
+.badge.state-needs_refresh,
 .badge.state-retry,
 .badge.state-cancelling {
   background: #fff2d9;
@@ -1379,6 +1382,79 @@ td a {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
   gap: 18px;
+}
+.agent-groups,
+.agent-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+.agent-group {
+  gap: 14px;
+  container-type: inline-size;
+}
+@container (min-width: 1060px) {
+  .agent-group .cards:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .agent-group .cards:has(> :nth-child(4):last-child) .identity-card {
+    padding-inline: 16px;
+  }
+}
+@container (690px <= width < 1060px) {
+  .agent-group .cards:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.role-head,
+.agent-card-links {
+  flex-wrap: wrap;
+}
+.role-head h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 18px;
+}
+.role-head h2 span {
+  border-radius: 20px;
+  background: #e7ecfa;
+  color: #435498;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.role-head p,
+.client-access p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.agent-card-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+}
+.agent-card-links .card-link {
+  width: auto;
+  border: none;
+  gap: 8px;
+}
+.agent-card-links .see {
+  min-height: 42px;
+  gap: 4px;
+}
+.agent-card-links svg {
+  width: 16px;
+}
+.client-access {
+  background: #f6f8fc;
+  padding: 13px 15px;
+  border-radius: 9px;
+  gap: 12px;
 }
 .identity-card,
 .decision,

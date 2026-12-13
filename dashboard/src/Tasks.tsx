@@ -670,7 +670,7 @@ function Attempt({ run }: { run: Run }) {
   );
 }
 export function TaskDetail({ id }: { id: string }) {
-  const { p, overview, show, dispatch, approve, manage } = useDesk();
+  const { p, me, overview, show, dispatch, approve, manage } = useDesk();
   const { data: t, error } = useResource<Task>(
     p + "/tasks/" + encodeURIComponent(id),
   );
@@ -846,7 +846,8 @@ export function TaskDetail({ id }: { id: string }) {
             <div className="padded stack">
               <KeyValues
                 items={{
-                  Agent: nameOf(overview.agents, t.agent_id),
+                  "Requested by": nameOf([me, ...overview.agents], t.requester),
+                  Executor: nameOf(overview.agents, t.agent_id),
                   Environment: t.worker_id
                     ? nameOf(overview.workers, t.worker_id)
                     : "External client",

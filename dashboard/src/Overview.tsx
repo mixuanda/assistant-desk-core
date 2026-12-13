@@ -38,7 +38,9 @@ import {
 import { AgentForm, WorkerForm, WorkerList } from "./Registry";
 import { AddTask, TaskForm, TaskTable } from "./Tasks";
 import { ConnectionForm } from "./Connections";
-import type { AuditEvent, Task } from "./types";
+import type { Agent, AuditEvent, Task } from "./types";
+
+const executable = (a: Agent) => a.enabled && a.permissions.includes("execute");
 
 export function Timeline({ events }: { events: AuditEvent[] }) {
   const { overview, me } = useDesk();
@@ -199,20 +201,23 @@ function OverviewMetrics() {
 }
 function SetupBanner() {
   const { overview: o, show } = useDesk();
-  const next = !o.workers.length
-    ? {
-        label: "Add a worker",
-        action: () => show("Add a worker", <WorkerForm managed />),
-      }
-    : !o.agents.length
+  const hasExecutor = o.agents.some(executable);
+  const hasWorker = o.workers.some((w) => w.enabled);
+  const next =
+    !hasWorker && !hasExecutor
       ? {
-          label: "Register an agent",
-          action: () => show("Register agent", <AgentForm local />, true),
+          label: "Add a worker",
+          action: () => show("Add a worker", <WorkerForm managed />),
         }
-      : {
-          label: "Dispatch a task",
-          action: () => show("New task", <TaskForm />, true),
-        };
+      : !hasExecutor
+        ? {
+            label: "Register an agent",
+            action: () => show("Register agent", <AgentForm local />, true),
+          }
+        : {
+            label: "Dispatch a task",
+            action: () => show("New task", <TaskForm />, true),
+          };
   return (
     <div className="setup-banner">
       <div>
@@ -235,13 +240,21 @@ function SetupBanner() {
           <div
             key={i}
             className={
-              [o.workers.length, o.agents.length, o.checks.completed][i]
+              [hasWorker || hasExecutor, hasExecutor, o.checks.completed][i]
                 ? "ready"
                 : ""
             }
           >
             <Icon />
-            <b>{["Worker", "Agent", "Task"][i]}</b>
+            <b>
+              {
+                [
+                  hasExecutor && !hasWorker ? "Client" : "Worker",
+                  "Executor",
+                  "Task",
+                ][i]
+              }
+            </b>
             {i < 2 && <ChevronRight />}
           </div>
         ))}
@@ -378,7 +391,7 @@ function Probe() {
   const agents = overview.agents.filter(
     (a) =>
       a.enabled &&
-      (a.adapter === "text" ||
+      ((a.adapter === "text" && executable(a)) ||
         (a.permissions.includes("inbox") && a.adapter === "external")),
   );
   const [result, setResult] = useState(""),
@@ -488,13 +501,22 @@ export function Guide() {
       action: () => show("Register worker", <WorkerForm managed />),
     },
     {
-      title: "Pair an agent",
+      title: "Register an executor",
       icon: Bot,
       description:
-        "Select a worker and an independent identity. Use the text analyst for an offline first run.",
-      done: o.agents.some((a) => a.enabled),
+        "Choose an agent with execute permission. Use the text analyst for an offline first run.",
+      done: o.agents.some(executable),
       button: "Register agent",
       action: () => show("Register agent", <AgentForm local />, true),
+    },
+    {
+      title: "Register a coordinator",
+      icon: Layers3,
+      description:
+        "Optional. Give Dot, Duet or another client a separate identity. Verify each client from Agents before delegation.",
+      done: o.agents.some((a) => a.enabled && a.role === "coordinator"),
+      button: "Open agents",
+      action: () => go("agents"),
     },
     {
       title: "Connect your tools",

@@ -2,7 +2,12 @@
 
 
 def entry(
-    title, adapter="external", status="unverified", note="Confirm MCP and event rights on this client."
+    title,
+    adapter="external",
+    status="unverified",
+    note="Confirm MCP and event rights on this client.",
+    *,
+    suggested_role="executor",
 ):
     return {
         "name": title,
@@ -10,6 +15,7 @@ def entry(
         "status": status,
         "note": note,
         "external_client": adapter in {"external", "codex", "claude-code", "gemini-cli", "agy"},
+        "suggested_role": suggested_role,
     }
 
 
@@ -27,20 +33,20 @@ AGENTS = {
         "Text-only Chat Completions on a paired worker. Choose its pinned model ID.",
     ),
     "chatgpt": entry("ChatGPT / Pro"),
-    "dot": entry("Dot"),
-    "work": entry("Work"),
+    "dot": entry("Dot", suggested_role="coordinator"),
+    "work": entry("Work", suggested_role="coordinator"),
     "codex": entry(
         "Codex CLI", "codex", "experimental", "Needs a separately signed-in, isolated CLI node."
     ),
     "codex-cloud": entry("Codex Cloud"),
     "business": entry("Business Workspace Agent"),
     "claude": entry("Claude"),
-    "duet": entry("Duet"),
+    "duet": entry("Duet", suggested_role="coordinator"),
     "claude-code": entry(
         "Claude Code", "claude-code", "experimental", "Use an isolated Claude Code node."
     ),
     "cowork": entry("Cowork"),
-    "gemini": entry("Gemini"),
+    "gemini": entry("Gemini", suggested_role="coordinator"),
     "agy": entry(
         "Antigravity CLI",
         "agy",

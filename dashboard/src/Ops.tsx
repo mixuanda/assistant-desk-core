@@ -485,8 +485,15 @@ export function CredentialForm({ agent }: { agent?: Agent }) {
         />
       </label>
       <small>
-        Issue only the scopes this client needs. A monitor-only key reads
-        aggregate status without access to task content.
+        {agent
+          ? "Issue only the scopes " +
+            agent.name +
+            " needs." +
+            (agent.role === "coordinator" &&
+            agent.permissions.includes("dispatch")
+              ? " Read and inbox support a probe. Select dispatch as well to allow delegation."
+              : "")
+          : "A monitor-only key reads aggregate status without access to task content."}
       </small>
     </Form>
   );

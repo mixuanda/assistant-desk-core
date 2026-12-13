@@ -2,6 +2,41 @@
 
 A name in the catalog identifies a client and a target interface. Registration does not grant vendor access. Start with a fresh project, select the specific client and an account label, and verify authorization **on that account**. Keep coordinator and executor credentials separate. A client must support the indicated interface, or a human must use a supported manual handoff.
 
+## Add a coordinator
+
+Open **Agents**. Coordinators send work and receive updates. Executors run assigned tasks. Reviewers can judge independent requests. These sections group identities by role. The current permissions and the credential used for a request determine what the client can do.
+
+![Two registered coordinators above four online executors](images/agents.png)
+
+*Synthetic project. The four worker heartbeats say nothing about access from Dot or Duet.*
+
+1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work and Gemini. Keep the matching worker under its own identity.
+2. Review the proposed `read`, `dispatch` and `inbox` permissions. Registering an identity neither issues a credential nor connects a vendor account. Keep `execute`, `approve` and `tools` off for a coordinator that only delegates.
+3. Select **Set up** on the right card. Verify the project and agent IDs. Connect an authorized [MCP client](mcp.md) or use [REST](api.md). Each client needs its own credential. Start with inbox access for a probe. Use a single grant with all three permissions for the full delegation check.
+4. Call `whoami` in the client. Compare its provider, role, boundary, IDs and grants. Select **Send inbox probe**. The optional **Copy MCP check instructions** targets only that probe. Confirm the exact ID and receipt. Record whether a client needed to be opened manually.
+5. In a disposable project call `list_agents`, select the local text analyst and use `submit_task` with a unique request ID and synthetic text. Follow any required approval, read the result with `get_task` and acknowledge the corresponding `task.succeeded` event. Check **View identity → Evidence & diagnostics → Latest delegated task** for this coordinator. Compare the task ID, executor, attempt and acknowledgment. A delegated task is distinct from work the same client executed itself.
+
+For a claimed project with neither name registered, an operator can use the [additive manifest](../examples/coordinators.json) instead of steps 1 and 2. Review the sample labels and personal boundaries first. Run the command under the service account with the correct `ADC_HOME`. Use a new private output path.
+
+```sh
+adc configure PROJECT_ID examples/coordinators.json --output /private/coordinators.json
+```
+
+This adds two client identities. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
+
+### Read an external client's status
+
+| State | Meaning | Next check |
+| --- | --- | --- |
+| Registered | No usable access or recorded contact | Set up a supported client and grant the required scopes. |
+| Awaiting contact | At least one usable credential, with no recorded use of a current credential | Check `whoami` from this client. |
+| Seen or Idle | A current credential authenticated recently or earlier | Review the actual grants, then send a fresh probe. Neither state confirms background wake-up. |
+| Needs refresh | Only an unexpired refresh grant remains for this MCP endpoint | Let the client refresh. Reauthorize if its policy or callback changed. |
+| Disconnected | Previous contact exists but no usable access remains | Check expiry, revocation and the MCP resource URL. |
+| Disabled | Access was withdrawn | Review the reason before enabling and authorizing again. |
+
+**Last contact** is historical and can predate revocation. Access details describe current credentials. **Dispatch** indicates whether a current grant includes delegation. Two incomplete credentials do not establish that any one client can read results, dispatch and acknowledge events. A receipt attests to the named ADC identity. Verify the actual application on its own account.
+
 ## External MCP or REST clients
 
 Use this procedure separately for each row below. For Codex CLI, Claude Code, Antigravity CLI and Gemini CLI, the registration form has a **Connection method** field. Select **External client · MCP / REST** when the existing client will call ADC. Select **Paired worker · CLI execution** when ADC will assign work to the executable on a node. Give the two roles different ADC identities even if their provider account label matches.

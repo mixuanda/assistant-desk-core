@@ -14,6 +14,10 @@ Check worker readiness, rehearse a fenced restore and encrypt a verified snapsho
 
 An owner can check an acknowledged reply against its original object in GitHub, Linear or Slack. The audit history preserves both the write receipt and subsequent checks. Synthetic coverage includes each supported operation, changed authors and destinations, unavailable reads, approval boundaries and continuation.
 
+## 0.4.0 · Independent coordinators
+
+Register coordinating clients separately from workers. Check the permissions of current credentials, verify an individual inbox and follow a delegated task back to its requester. The [SDK check](docs/acceptance.md#independent-coordinator-check) uses disposable identities. Each live client still needs a supported connection path and account-specific validation.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

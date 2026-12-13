@@ -23,7 +23,7 @@ Start with a disposable project. This path requires no external account, domain,
 
 - For self-hosted inference, [connect a local model server](local-model.md) to a paired node.
 - For a local vendor CLI, [pair a dedicated worker](workers.md). Start with a disposable, read-only workspace.
-- For an existing client, [register its own identity](agents.md), then use [MCP](mcp.md) or [REST](api.md).
+- For an existing client that will delegate work, [add a coordinator](agents.md#add-a-coordinator), then use [MCP](mcp.md) or [REST](api.md). An external executor can register separately with execute permission.
 - For an office integration, start with one read operation. Verify the **actual account** before adding any write permission. Use [compatibility](compatibility.md) to select a guide.
 
 ## Stop and return

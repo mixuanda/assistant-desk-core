@@ -1,0 +1,198 @@
+"""Exercise two isolated coordinator identities with the optional MCP Python SDK."""
+
+import argparse
+import asyncio
+import json
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from smoke import check, wait_for
+
+
+async def call(session, name, **arguments):
+    result = await session.call_tool(name, arguments)
+    check(not result.isError, f"Unexpected tool error in {name}")
+    return json.loads(result.content[0].text)
+
+
+@asynccontextmanager
+async def connect(transport, origin, exe, key):
+    @asynccontextmanager
+    async def http():
+        headers = {"Authorization": "Bearer " + key.read_text().strip()}
+        async with httpx.AsyncClient(headers=headers, trust_env=False) as client:
+            async with streamable_http_client(origin + "/mcp", http_client=client) as streams:
+                yield streams
+
+    params = StdioServerParameters(
+        command=str(exe), args=["mcp", "--origin", origin], env={"ADC_TOKEN_FILE": str(key)}
+    )
+    async with http() if transport == "HTTP" else stdio_client(params) as streams:
+        async with ClientSession(*streams[:2]) as session:
+            info = await session.initialize()
+            check(info.serverInfo.name == "assistant-desk-core", "Unexpected server")
+            yield session
+
+
+async def round_trip(owner, pid, ident, provider, analyst, session, peer):
+    prefix = "/api/v1/projects/" + pid
+
+    def read(path):
+        return owner.get(prefix + path).raise_for_status().json()
+
+    def post(path, **body):
+        return owner.post(prefix + path, json=body).raise_for_status().json()
+
+    who = await call(session, "whoami")
+    check(
+        (who["id"], who["project_id"], who["provider"], who["role"], who["boundary"])
+        == (ident, pid, provider, "coordinator", "personal")
+        and who["grants"] == ["dispatch", "inbox", "read"],
+        "Unexpected coordinator or scope",
+    )
+    tools = {item.name for item in (await session.list_tools()).tools}
+    check(not tools.intersection({"claim_task", "decide_approval", "request_operation"}), "Extra tools")
+    check([a["id"] for a in await call(session, "list_agents")] == [analyst], "Unexpected executor")
+    path = "/agents/" + ident
+    probe = post(path + "/ping")["id"]
+    info = read(path + "/diagnostics?probe_id=" + probe)["probe"]
+    events = await call(session, "list_inbox", after=info["seq"] - 1, limit=1, pending=False)
+    check(
+        len(events) == 1
+        and events[0]["type"] == "connection.probe"
+        and events[0]["id"] == probe
+        and events[0]["recipients"] == [ident],
+        "Unexpected probe",
+    )
+    denied = await peer.call_tool("ack_event", {"event_id": probe})
+    check(denied.isError, "Other identity acknowledged the probe")
+    await call(session, "ack_event", event_id=probe)
+    check(read(path + "/diagnostics")["probe"]["received_at"], "Missing probe receipt")
+
+    request = dict(
+        request_id="synthetic-" + provider,
+        title="Count words",
+        prompt="blue blue sky",
+        agent_id=analyst,
+        approval="founder",
+    )
+    task = await call(session, "submit_task", **request)
+    check(task["status"] == "awaiting_approval", "Missing approval gate")
+    check((await call(session, "submit_task", **request))["id"] == task["id"], "Duplicate task")
+    denied = await peer.call_tool("get_task", {"task_id": task["id"]})
+    check(denied.isError, "Other identity read the task")
+    gate = next(x for x in read("/approvals") if x["task_id"] == task["id"])
+    post("/approvals/" + gate["id"], approve=True, note="Synthetic text on the disposable worker")
+    async with asyncio.timeout(30):
+        while True:
+            result = await call(session, "get_task", task_id=task["id"])
+            if result["status"] == "succeeded":
+                break
+            await asyncio.sleep(0.2)
+    check("3 words" in result["result"]["text"], "Incorrect local result")
+    evidence = read(path + "/diagnostics")["last_delegation"]
+    check(
+        evidence["task_id"] == task["id"]
+        and evidence["executor_id"] == analyst
+        and evidence["run_id"] == result["result"]["run_id"]
+        and not evidence["received_at"],
+        "Unrelated handoff or premature receipt",
+    )
+    done = next(e for e in await call(session, "list_inbox") if e["type"] == "task.succeeded")
+    check(done["id"] == evidence["completion_event_id"], "Unexpected completion event")
+    await call(session, "ack_event", event_id=done["id"])
+    check(read(path + "/diagnostics")["last_delegation"]["received_at"], "Missing completion receipt")
+
+
+async def exercise(work, exe):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    origin = "http://127.0.0.1:" + port
+    env = {
+        "ADC_HOME": str(work / "state"),
+        "ADC_ORIGIN": origin,
+        "HOME": str(work),
+        "PATH": os.environ["PATH"],
+    }
+    examples = Path(__file__).resolve().parents[1] / "examples"
+
+    def run(*args):
+        return json.loads(subprocess.check_output([exe, *args], cwd=work, env=env, timeout=25))
+
+    password = work / "password"
+    password.write_text(secrets.token_urlsafe(32))
+    password.chmod(0o600)
+    pid = run("init", "--name", "Operator", "--project", "Test", "--password-file", password)[
+        "project_id"
+    ]
+
+    def configure(name):
+        mapping = work / (name + ".json")
+        run("configure", pid, examples / (name + ".json"), "--output", mapping)
+        return json.loads(mapping.read_text())["agents"]
+
+    analyst = configure("local")["Text analyst"]
+    agents = configure("coordinators")
+    for name, ident in agents.items():
+        run(
+            "token",
+            pid,
+            "--subject",
+            ident,
+            "--scopes",
+            "read",
+            "inbox",
+            "dispatch",
+            "--days",
+            "1",
+            "--output",
+            work / name,
+        )
+    server = subprocess.Popen([exe, "serve", "--port", port], cwd=work, env=env)
+    try:
+        with httpx.Client(
+            base_url=origin, headers={"X-ADC-Client": "release"}, trust_env=False
+        ) as owner:
+
+            def ready():
+                check(server.poll() is None, "Disposable server stopped")
+                return owner.get("/readyz").is_success
+
+            wait_for(ready, "Disposable server startup")
+            owner.post(
+                "/api/v1/login", json={"name": "Operator", "password": password.read_text()}
+            ).raise_for_status()
+            async with (
+                connect("HTTP", origin, exe, work / "Dot") as first,
+                connect("stdio", origin, exe, work / "Duet") as second,
+            ):
+                await round_trip(owner, pid, agents["Dot"], "dot", analyst, first, second)
+                await round_trip(owner, pid, agents["Duet"], "duet", analyst, second, first)
+            print("HTTP and stdio passed for two synthetic identities, independent tasks and receipts.")
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+            raise
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--adc", type=Path, required=True, help="Absolute or relative installed ADC executable"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(exercise(Path(tmp), parser.parse_args().adc.absolute()))

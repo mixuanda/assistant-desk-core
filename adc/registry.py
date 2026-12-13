@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Request
 
 from .adapters.catalog import AGENTS, MANAGED
+from .agent_evidence import client_access, last_delegation
 from .events import emit
 from .execution import pulse
 from .identity import NODE_GRANTS, Actor, issue, manager, member, reader
@@ -154,9 +155,17 @@ def list_workers(tx, pid, lease):
 def list_agents(tx, pid, lease):
     workers = {r["id"]: r for r in list_workers(tx, pid, lease)}
     rows = tx.all("SELECT * FROM agents WHERE project_id=? ORDER BY created_at DESC", pid)
+    access = client_access(tx, pid, rows, lease)
     for a in rows:
         worker = workers.get(a["worker_id"])
-        if not a["enabled"]:
+        if a["id"] in access:
+            client = a["client_access"] = access[a["id"]]
+            state = client["state"]
+            if state in {"registered", "awaiting_contact"}:
+                state = "unknown"
+            elif state == "needs_refresh":
+                state = "disconnected"
+        elif not a["enabled"]:
             state = "disabled"
         elif worker:
             state = worker["availability"]
@@ -180,11 +189,7 @@ def list_agents(tx, pid, lease):
             ):
                 state = "disconnected"
         else:
-            state = (
-                "unknown"
-                if not a["last_seen"]
-                else ("seen" if a["last_seen"] > now() - lease else "idle")
-            )
+            state = "disconnected"
         a["availability"] = state
     return rows
 
@@ -414,11 +419,12 @@ def diagnostics(
     with request.app.state.store.tx(write=False) as tx:
         agent = tx.get("agents", actor.project, agent_id)
         probe = tx.one(
-            "SELECT e.id,e.at,r.at AS received_at FROM events e LEFT JOIN receipts r ON "
-            "r.event_id=e.id AND r.recipient=? WHERE e.project_id=? AND e.type='connection.probe' "
-            "AND json_extract(e.data,'$.agent_id')=? AND (? IS NULL OR e.id=?) "
-            "ORDER BY e.seq DESC LIMIT 1",
-            agent_id,
+            "SELECT e.id,e.seq,e.at,r.at AS received_at FROM event_targets i "
+            "JOIN events e ON e.seq=i.seq AND e.project_id=i.project_id "
+            "LEFT JOIN receipts r ON r.event_id=e.id AND r.recipient=i.recipient "
+            "WHERE i.project_id=? AND i.recipient=? AND e.type='connection.probe' "
+            "AND json_extract(e.data,'$.agent_id')=i.recipient AND (? IS NULL OR e.id=?) "
+            "ORDER BY i.seq DESC LIMIT 1",
             actor.project,
             agent_id,
             probe_id,
@@ -459,6 +465,7 @@ def diagnostics(
             "agent_id": agent_id,
             "as_of": now(),
             "last_client_access": agent["last_seen"],
+            "last_delegation": last_delegation(tx, actor.project, agent_id),
             "probe": probe,
             "delivery": delivery,
             "last_run": run,

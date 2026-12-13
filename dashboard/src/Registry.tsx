@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ArrowRight,
   Bot,
   ChevronRight,
   Cpu,
@@ -36,12 +37,14 @@ import {
   sizes,
   split,
   Tabs,
+  titleCase,
   useDesk,
   useResource,
   val,
   Wait,
 } from "./ui";
-import type { Agent, Connection, Session, Worker } from "./types";
+import type { Agent, AgentRole, Connection, Session, Worker } from "./types";
+import { AccessSummary, dispatchLabel } from "./ClientAccess";
 import { TaskForm } from "./Tasks";
 import { CredentialForm } from "./Ops";
 import { InboxProbe } from "./McpSetup";
@@ -78,15 +81,44 @@ function Permissions({
     </fieldset>
   );
 }
-export function AgentForm({ local = false }: { local?: boolean }) {
+export function AgentForm({
+  local = false,
+  coordinator = false,
+}: {
+  local?: boolean;
+  coordinator?: boolean;
+}) {
   const { catalog, p, overview, refresh, close, notify } = useDesk();
-  const [provider, change] = useState("text"),
+  const choices = Object.entries(catalog.agents).filter(
+    ([, client]) => !coordinator || client.external_client,
+  );
+  const [provider, change] = useState(() =>
+      coordinator
+        ? ["dot", "duet", "work", "gemini"].find(
+            (k) =>
+              catalog.agents[k] &&
+              !overview.agents.some(
+                (a) => a.provider === k && a.role === "coordinator",
+              ),
+          ) || "custom"
+        : "text",
+    ),
     [boundary, setBoundary] = useState("personal");
+  const [alias, setAlias] = useState<string>();
   const [custom, choose] = useState("external");
   const [node, setNode] = useState("");
-  const [clientMode, setClientMode] = useState("worker");
-  const [role, setRole] = useState("executor");
+  const [clientMode, setClientMode] = useState(
+    coordinator ? "external" : "worker",
+  );
   const spec = catalog.agents[provider];
+  const [role, setRole] = useState(coordinator ? "coordinator" : "executor");
+  const suggestedName =
+    (coordinator || spec.suggested_role === "coordinator") &&
+    provider !== "custom"
+      ? spec.name
+      : local && provider === "text"
+        ? "Text analyst"
+        : "";
   const cliClient = spec.external_client && spec.adapter !== "external";
   const adapter =
     cliClient && clientMode === "external"
@@ -116,7 +148,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
     ) || [];
   return (
     <Form
-      label="Register agent"
+      label={coordinator ? "Register coordinator" : "Register agent"}
       submit={async (f) => {
         const agent = await api<Agent>(p + "/agents", "POST", {
           name: val(f, "name"),
@@ -124,7 +156,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
           adapter: adapter === "custom-node" ? val(f, "custom") : adapter,
           boundary,
           account: val(f, "account"),
-          role: val(f, "role"),
+          role,
           models: split(val(f, "models")),
           capabilities: split(val(f, "capabilities")),
           permissions: list(f, "permissions"),
@@ -136,25 +168,44 @@ export function AgentForm({ local = false }: { local?: boolean }) {
         notify(agent.name + " registered");
       }}
     >
+      {coordinator && (
+        <p>
+          Coordinators delegate tasks and receive updates through MCP or REST.
+          Registration creates an identity only. Connect each client separately.
+        </p>
+      )}
       <div className="fields">
+        <label>
+          Provider or client
+          <select
+            value={provider}
+            onChange={(e) => {
+              const next = e.target.value;
+              change(next);
+              setNode("");
+              if (!coordinator) {
+                setRole(catalog.agents[next].suggested_role || "executor");
+                setClientMode("worker");
+                choose("external");
+              }
+            }}
+          >
+            {choices.map(([k, a]) => (
+              <option key={k} value={k}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Agent name
           <input
             name="name"
             required
             placeholder="e.g. Researcher"
-            defaultValue={local ? "Text analyst" : ""}
+            value={alias ?? suggestedName}
+            onChange={(e) => setAlias(e.target.value)}
           />
-        </label>
-        <label>
-          Provider or client
-          <select value={provider} onChange={(e) => change(e.target.value)}>
-            {Object.entries(catalog.agents).map(([k, a]) => (
-              <option key={k} value={k}>
-                {a.name}
-              </option>
-            ))}
-          </select>
         </label>
       </div>
       <div className="notice">
@@ -168,7 +219,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
             : spec.note}
         </span>
       </div>
-      {cliClient && (
+      {!coordinator && cliClient && (
         <label>
           Connection method
           <select
@@ -180,7 +231,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
           </select>
         </label>
       )}
-      {provider === "custom" && (
+      {!coordinator && provider === "custom" && (
         <label>
           Execution method
           <select value={custom} onChange={(e) => choose(e.target.value)}>
@@ -215,26 +266,32 @@ export function AgentForm({ local = false }: { local?: boolean }) {
           Account label
           <input
             name="account"
-            key={provider}
+            key={provider + boundary}
             defaultValue={
-              ["text", "local-model"].includes(provider) ? "local" : ""
+              ["text", "local-model"].includes(provider)
+                ? "local"
+                : role === "coordinator" && suggestedName
+                  ? suggestedName + " " + boundary
+                  : ""
             }
             placeholder="Local alias, no credentials"
             required
           />
         </label>
-        <label>
-          Role
-          <select
-            name="role"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-          >
-            <option>executor</option>
-            <option>coordinator</option>
-            <option>reviewer</option>
-          </select>
-        </label>
+        {!coordinator && (
+          <label>
+            Role
+            <select
+              name="role"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <option>executor</option>
+              <option>coordinator</option>
+              <option>reviewer</option>
+            </select>
+          </label>
+        )}
         {adapter !== "external" && (
           <label>
             Execution environment
@@ -291,9 +348,15 @@ export function AgentForm({ local = false }: { local?: boolean }) {
         Capabilities
         <input
           name="capabilities"
-          key={adapter}
+          key={provider + adapter + role}
           placeholder="research, review, summarize"
-          defaultValue={provider === "text" ? "text-analysis" : ""}
+          defaultValue={
+            role === "coordinator"
+              ? "task coordination, inbox"
+              : provider === "text"
+                ? "text-analysis"
+                : ""
+          }
         />
       </label>
       {adapter === "local-model" ? (
@@ -314,6 +377,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
           </small>
         </label>
       ) : (
+        !coordinator &&
         adapter !== "text" && (
           <label>
             Allowed model IDs
@@ -326,7 +390,7 @@ export function AgentForm({ local = false }: { local?: boolean }) {
         )
       )}
       <Permissions
-        key={role}
+        key={provider + adapter + role + boundary}
         current={
           role === "coordinator"
             ? ["read", "inbox", "dispatch"]
@@ -440,6 +504,18 @@ function ToolAccess({ agent }: { agent: Agent }) {
 }
 
 type Diagnostics = {
+  last_delegation?: {
+    task_id: string;
+    executor_id: string;
+    status: string;
+    created_at: number;
+    dispatched_at?: number;
+    accepted_at?: number;
+    started_at?: number;
+    ended_at?: number;
+    completion_event_id?: string;
+    received_at?: number;
+  };
   probe?: { id: string; at: number; received_at?: number };
   delivery?: { status: string; delivered_at?: number };
   last_run?: { id: string; task_id: string; status: string };
@@ -457,35 +533,99 @@ type Diagnostics = {
   }[];
 };
 function Observations({ agent }: { agent: Agent }) {
-  const { p, manage, refresh, notify, close } = useDesk();
+  const { p, manage, refresh, notify, close, overview } = useDesk();
   const path = p + "/agents/" + agent.id;
   const { data, error } = useResource<Diagnostics>(path + "/diagnostics");
   if (!data) return <Wait error={error} />;
   const run = data.last_run;
+  const handoff = data.last_delegation;
+  const current = overview.agents.find((a) => a.id === agent.id) || agent;
   return (
     <div className="stack">
-      <h3>{agent.name} · Runtime evidence</h3>
+      <h3>{current.name} · Inbox history</h3>
       <KeyValues
         items={{
-          "Last inbox probe": fullTime(data.probe?.at),
-          "Probe received": fullTime(data.probe?.received_at),
-          "Latest webhook": data.delivery?.status,
-          "Last completion": fullTime(data.last_completion?.ended_at),
-          "Completed turns in last continued session":
-            data.continued_session?.completed_turns,
+          "Last inbox probe": data.probe
+            ? fullTime(data.probe.at)
+            : "No probe sent",
+          "Probe acknowledged": data.probe?.received_at
+            ? fullTime(data.probe.received_at)
+            : data.probe
+              ? "Waiting for receipt"
+              : "No receipt",
+          "Latest webhook": data.delivery?.status || "No delivery recorded",
         }}
       />
-      {run && (
-        <a className="see" onClick={close} href={"#/tasks/" + run.task_id}>
-          Latest attempt · {run.status}
-          <ChevronRight />
-        </a>
+      {handoff ? (
+        <>
+          <div className="between">
+            <h3>Latest delegated task</h3>
+            <Badge value={handoff.status} />
+          </div>
+          <KeyValues
+            items={{
+              Executor: nameOf(overview.agents, handoff.executor_id),
+              Requested: fullTime(handoff.created_at),
+              Offered: handoff.dispatched_at
+                ? fullTime(handoff.dispatched_at)
+                : "No offer recorded",
+              Accepted: handoff.accepted_at
+                ? fullTime(handoff.accepted_at)
+                : "No acceptance recorded",
+              Started: handoff.started_at
+                ? fullTime(handoff.started_at)
+                : "No start recorded",
+              "Attempt ended": handoff.ended_at
+                ? fullTime(handoff.ended_at)
+                : "No end recorded",
+              "Completion acknowledged": handoff.received_at
+                ? current.name + " · " + fullTime(handoff.received_at)
+                : handoff.completion_event_id
+                  ? "Waiting for " + current.name
+                  : "No success event",
+            }}
+          />
+          <a
+            className="see"
+            onClick={close}
+            href={"#/tasks/" + handoff.task_id}
+          >
+            Open delegated task <ChevronRight />
+          </a>
+        </>
+      ) : (
+        (current.role === "coordinator" ||
+          current.permissions.includes("dispatch")) && (
+          <p>
+            No delegated task recorded. Submit a test task to a different
+            executor from this client.
+          </p>
+        )
+      )}
+      {(run || current.permissions.includes("execute")) && (
+        <>
+          <h3>Work executed by {current.name}</h3>
+          <KeyValues
+            items={{
+              "Last completion": fullTime(data.last_completion?.ended_at),
+              "Completed turns in last continued session":
+                data.continued_session?.completed_turns,
+            }}
+          />
+          {run && (
+            <a className="see" onClick={close} href={"#/tasks/" + run.task_id}>
+              Latest attempt · {run.status}
+              <ChevronRight />
+            </a>
+          )}
+        </>
       )}
       <details>
         <summary>Evidence references</summary>
         <Json
           value={{
             probe: data.probe,
+            delegation: handoff,
             delivery: data.delivery,
             latest: run,
             completed: data.last_completion,
@@ -584,7 +724,7 @@ function Observations({ agent }: { agent: Agent }) {
   );
 }
 
-function AgentActions({ agent }: { agent: Agent }) {
+function AgentActions({ agent: initial }: { agent: Agent }) {
   const {
     p,
     show,
@@ -596,7 +736,9 @@ function AgentActions({ agent }: { agent: Agent }) {
     catalog,
     overview,
   } = useDesk();
-  const current = overview.agents.find((a) => a.id === agent.id) || agent;
+  const current = overview.agents.find((a) => a.id === initial.id);
+  if (!current) return <Empty title="Identity no longer available" />;
+  const agent = current;
   return (
     <div className="stack">
       <div className="between">
@@ -604,12 +746,13 @@ function AgentActions({ agent }: { agent: Agent }) {
           <Avatar name={agent.name} />
           <b>{agent.name}</b>
         </div>
-        <Badge value={current.availability} />
+        <Badge value={current.client_access?.state ?? current.availability} />
       </div>
       <CopyText text={agent.id} />
       <KeyValues
         items={{
           Client: catalog.agents[agent.provider]?.name,
+          Role: titleCase(agent.role),
           Adapter: agent.adapter,
           Account: agent.account,
           Boundary: agent.boundary,
@@ -617,10 +760,18 @@ function AgentActions({ agent }: { agent: Agent }) {
             ? nameOf(overview.workers, agent.worker_id)
             : "External",
           Models: agent.models.join(", ") || "Client default",
-          Permissions: agent.permissions.join(", "),
-          "Last client access": fullTime(current.last_seen),
+          Permissions: agent.permissions.join(", ") || "None",
+          ...(current.last_seen
+            ? { "Last recorded client access": fullTime(current.last_seen) }
+            : {}),
         }}
       />
+      <AccessSummary agent={current} />
+      {current.enabled && current.adapter === "external" && (
+        <a className="see" href={setupLink(current)}>
+          Set up and verify {current.name} <ArrowRight />
+        </a>
+      )}
       <div className="notice">{catalog.agents[agent.provider]?.note}</div>
       <button
         onClick={() =>
@@ -710,8 +861,8 @@ function AgentActions({ agent }: { agent: Agent }) {
                 </label>
               )}
               <small>
-                Use a new identity to change provider, account, boundary or
-                worker.
+                A role change preserves permissions. Review them separately. Use
+                a new identity to change provider, account, boundary or worker.
               </small>
             </Form>
           </details>
@@ -743,83 +894,175 @@ function AgentActions({ agent }: { agent: Agent }) {
     </div>
   );
 }
+const setupLink = (agent: Agent) =>
+  "#/connections?tab=MCP&agent=" + encodeURIComponent(agent.id);
+
+function AgentCard({ agent: a }: { agent: Agent }) {
+  const { catalog, overview, show } = useDesk();
+  const client = catalog.agents[a.provider]?.name || a.provider;
+  const inspect = () => show("Agent details", <AgentActions agent={a} />);
+  const access = a.client_access;
+  const external = a.adapter === "external";
+  return (
+    <Panel className="identity-card">
+      <div className="between">
+        <div className="ident">
+          <Avatar name={a.name} />
+          <div>
+            <h3>{a.name}</h3>
+            <small>
+              {external && a.name === client
+                ? "External client · MCP / REST"
+                : client}
+            </small>
+          </div>
+        </div>
+        <button
+          aria-label={"Inspect " + a.name}
+          className="icon"
+          onClick={inspect}
+        >
+          <MoreHorizontal />
+        </button>
+      </div>
+      <div className="tags">
+        <Badge value={access?.state ?? a.availability} />
+        <span>{a.boundary}</span>
+      </div>
+      <KeyValues
+        items={{
+          Account: a.account,
+          ...(external
+            ? {
+                ...(a.role === "coordinator"
+                  ? { Dispatch: dispatchLabel(a) }
+                  : a.role === "reviewer"
+                    ? {
+                        Review: access?.can_review
+                          ? "Granted"
+                          : "No active grant",
+                      }
+                    : {
+                        Execution: access?.can_execute
+                          ? "Granted"
+                          : "No active grant",
+                      }),
+                "Last contact": a.last_seen ? age(a.last_seen) : "None yet",
+              }
+            : {
+                Worker: nameOf(overview.workers, a.worker_id),
+                Capabilities: a.capabilities.join(", ") || "Unspecified",
+              }),
+        }}
+      />
+      <div className="agent-card-links">
+        <button className="card-link" onClick={inspect}>
+          <Bot /> View identity
+        </button>
+        {external && !!a.enabled && (
+          <a
+            aria-label={"Set up and verify " + a.name}
+            className="see"
+            href={setupLink(a)}
+          >
+            {access?.last_contact_at ? "Verify" : "Set up"} <ChevronRight />
+          </a>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+const groups: { role: AgentRole; title: string; description: string }[] = [
+  {
+    role: "coordinator",
+    title: "Coordinators",
+    description: "Delegate work and receive task updates.",
+  },
+  {
+    role: "executor",
+    title: "Executors",
+    description: "Run assigned tasks on workers or in external clients.",
+  },
+  {
+    role: "reviewer",
+    title: "Reviewers",
+    description: "Review independent requests within their account boundary.",
+  },
+];
+
 export function Agents() {
-  const { overview, show, manage, catalog } = useDesk();
+  const { overview, show, manage } = useDesk();
   const add = manage && (
     <button
       className="primary"
       onClick={() => show("Register agent", <AgentForm />, true)}
     >
-      <Plus />
-      Register agent
+      <Plus /> Register agent
     </button>
   );
   return (
     <>
       <Heading
         title="Agents"
-        detail="Each identity has its own execution method, account boundary and grants."
+        detail="See who can delegate, execute or review work in this project."
       >
         {add}
       </Heading>
-      {overview.agents.length ? (
-        <div className="cards">
-          {overview.agents.map((a) => (
-            <Panel key={a.id} className="identity-card">
-              <div className="between">
-                <div className="ident">
-                  <Avatar name={a.name} />
-                  <div>
-                    <h3>{a.name}</h3>
-                    <small>{catalog.agents[a.provider]?.name}</small>
-                  </div>
+      <div className="agent-groups">
+        {groups.map(({ role, title, description }) => {
+          const agents = overview.agents
+            .filter((a) => a.role === role)
+            .sort((a, b) => a.name.localeCompare(b.name));
+          const coordinator = role === "coordinator";
+          if (
+            !agents.length &&
+            (role === "reviewer" || (coordinator && !manage))
+          )
+            return null;
+          return (
+            <section aria-label={title} key={role} className="agent-group">
+              <div className="between role-head">
+                <div>
+                  <h2>
+                    {title} <span>{agents.length}</span>
+                  </h2>
+                  <p>
+                    {!agents.length && coordinator
+                      ? "Optional. Add Dot, Duet, Work or Gemini to delegate tasks and receive updates."
+                      : description}
+                  </p>
                 </div>
-                <button
-                  aria-label={"Inspect " + a.name}
-                  className="icon"
-                  onClick={() =>
-                    show("Agent details", <AgentActions agent={a} />)
-                  }
-                >
-                  <MoreHorizontal />
-                </button>
+                {coordinator && manage && (
+                  <button
+                    onClick={() =>
+                      show("Add coordinator", <AgentForm coordinator />, true)
+                    }
+                  >
+                    <Plus /> Add coordinator
+                  </button>
+                )}
               </div>
-              <div className="tags">
-                <Badge value={a.availability} />
-                <span>{a.role}</span>
-                <span>{a.boundary}</span>
-              </div>
-              <KeyValues
-                items={{
-                  Account: a.account,
-                  Execution: a.worker_id
-                    ? nameOf(overview.workers, a.worker_id)
-                    : "External",
-                  Capabilities: a.capabilities.join(", ") || "Unspecified",
-                }}
-              />
-              <button
-                className="card-link"
-                onClick={() =>
-                  show("Agent details", <AgentActions agent={a} />)
-                }
-              >
-                <Bot />
-                View identity
-                <ChevronRight />
-              </button>
-            </Panel>
-          ))}
-        </div>
-      ) : (
-        <Panel>
-          <Empty
-            title="Register your first agent"
-            body="Connect a client, bind a CLI or run local text analysis."
-            action={add}
-          />
-        </Panel>
-      )}
+              {!!agents.length && (
+                <div className="cards">
+                  {agents.map((a) => (
+                    <AgentCard key={a.id} agent={a} />
+                  ))}
+                </div>
+              )}
+              {!agents.length && !coordinator && (
+                <Panel>
+                  <Empty
+                    title="No executors registered"
+                    body="Connect an external executor, bind a CLI or run local text analysis."
+                    action={add}
+                  />
+                </Panel>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </>
   );
 }
