@@ -468,7 +468,7 @@ class Linear(Adapter):
         return self.authored(result, "agentActivity")
 
     def reply_permission(self, operation, params):
-        if operation == "issue.comment":
+        if operation in {"issue.create", "issue.comment"}:
             return "issue.read"
         if operation in self.activities:
             return "session.read"
@@ -476,6 +476,30 @@ class Linear(Adapter):
     async def check_reply(self, action):
         op, params, receipt = action["operation"], action["params"], action["result"]
         org, user = self.record["identity"].split(":", 1)
+        if op == "issue.create":
+            self.check_operation("issue.read", {"issue": params["issue_id"]})
+            saved = receipt["issue"]
+            if (
+                params["team"] != self.config.get("team")
+                or receipt["author"] != self.record["identity"]
+                or await self.probe() != self.record["identity"]
+            ):
+                raise AdapterError("Check the original Linear app and team before reading this issue.")
+            item = await self.gql(
+                "query($id:String!){issue(id:$id){id identifier title description parent{id} "
+                "team{id} creator{id}}}",
+                {"id": params["issue_id"]},
+            )
+            return {
+                "object": item["id"] == saved["id"] == params["issue_id"]
+                and item["identifier"] == saved["identifier"],
+                "target": item["team"]["id"] == params["team"]
+                and (item["parent"]["id"] if item["parent"] is not None else None)
+                == params.get("parent"),
+                "author": item["creator"]["id"] == saved["creator"]["id"] == user,
+                "text": item["title"] == params["title"]
+                and item["description"] == params["description"],
+            }
         if op == "issue.comment":
             self.check_operation("issue.read", {"issue": params["issue"]})
             saved = receipt["comment"]

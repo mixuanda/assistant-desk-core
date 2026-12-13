@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import drafts, replies
 from .events import emit
 from .orchestrator import read_task
 from .security import now, require
@@ -38,7 +39,7 @@ def issue_url(value):
 
 def source_ref(tx, task):
     row = tx.one(
-        "SELECT connection_id,issue FROM source_links WHERE task_id=? AND project_id=?",
+        "SELECT connection_id,issue,creation_action FROM source_links WHERE task_id=? AND project_id=?",
         task["id"],
         task["project_id"],
     )
@@ -59,36 +60,54 @@ def bind_source(tx, actor, task_id, action_id):
     action = tx.get("actions", actor.project, action_id)
     conn = tx.get("connections", actor.project, action["connection_id"])
     agent = tx.get("agents", actor.project, task["agent_id"])
+    created = action["operation"] == "issue.create"
+    result = action["result"] or {}
     require(
-        action["operation"] == "issue.read"
+        (created or action["operation"] == "issue.read")
         and action["status"] == "succeeded"
         and conn["provider"] == "linear"
         and conn["status"] == "connected"
         and agent["boundary"] == conn["boundary"]
-        and action["result"]
-        and action["result"].get("id"),
-        "Choose a successful Linear issue read in the same account boundary",
+        and result,
+        "Choose a successful Linear read or verified creation in the same account boundary",
         403,
     )
-    issue = action["result"]["id"]
+    if created:
+        report = replies.latest(tx, actor.project, action=action_id)
+        require(
+            report and report["state"] == "matched" and drafts.can_verify(tx, action),
+            "Verify the issue from its original author grant before linking",
+            403,
+        )
+        draft = tx.get("issue_drafts", actor.project, action["params"]["draft_id"])
+        require(
+            draft["material"].get("source_task") in (None, task_id),
+            "This creation was reviewed for a different task",
+            403,
+        )
+        result = result.get("issue") or {}
+    require(result.get("id"), "No original issue in the receipt", 403)
+    issue = result["id"]
     link = source_ref(tx, task)
     require(
         not link
         or (
             link["connection_id"] == conn["id"]
-            and link["issue"] in (issue, action["result"].get("identifier"))
+            and link["issue"] in (issue, result.get("identifier"))
+            and (not created or "creation_action" not in link or link["creation_action"] == action_id)
         ),
         "Preserve the original linked issue",
     )
     inserted = tx.sql(
-        "INSERT OR IGNORE INTO source_links(project_id,task_id,connection_id,issue,linked_by,created_at)"
-        " VALUES(?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO source_links(project_id,task_id,connection_id,issue,linked_by,created_at,creation_action)"
+        " VALUES(?,?,?,?,?,?,?)",
         actor.project,
         task_id,
         conn["id"],
         issue,
         actor.id,
         now(),
+        action_id if created else None,
     )
     if not inserted.rowcount:
         return source_sample(tx, task, now())
@@ -144,7 +163,17 @@ def source_sample(tx, task, at):
         if obs["at"] + SAMPLE_SECONDS <= at
         else "recent"
     )
-    return {**link, **obs, "coverage": coverage, "url": issue_url(obs.get("url"))}
+    url = issue_url(obs.get("url"))
+    if created := link.get("creation_action"):
+        item = tx.get("actions", pid, created)
+        report = replies.latest(tx, pid, action=created) or {}
+        # A creation check proves content at a point in time. It never supplies a current status.
+        link["creation"] = {
+            "state": report.get("state") if drafts.can_verify(tx, item) else "unavailable",
+            "at": report.get("at"),
+        }
+        url = url or issue_url(item["result"]["issue"].get("url"))
+    return {**link, **obs, "coverage": coverage, "url": url}
 
 
 def timing(day, zone):

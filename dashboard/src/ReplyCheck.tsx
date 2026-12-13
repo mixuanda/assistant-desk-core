@@ -3,6 +3,13 @@ import { CircleCheck, CircleX, LoaderCircle, ScanSearch } from "lucide-react";
 import { api, Badge, ErrorLine, fullTime, message, useDesk } from "./ui";
 import type { Action, ReplyReport } from "./types";
 
+const issueLabels = {
+  object: "Issue ID & key",
+  target: "Team & parent",
+  author: "Creator",
+  text: "Title & description",
+} as const;
+
 const labels = {
   object: "Message ID",
   target: "Destination",
@@ -23,6 +30,7 @@ export function ReplyCheck({
   const [receipt, setReceipt] = useState<ReplyReport>();
   const result =
     !receipt || (info.last && info.last.at >= receipt.at) ? info.last : receipt;
+  const issue = action.operation === "issue.create";
   const target =
     action.operation === "message.post"
       ? info.permission === "thread.read"
@@ -51,14 +59,22 @@ export function ReplyCheck({
   }
 
   return (
-    <section className="reply-check" aria-label="Reply verification">
+    <section
+      className="reply-check"
+      aria-label={issue ? "Issue verification" : "Reply verification"}
+    >
       <div className="between">
-        <h3>Verify the original reply</h3>
+        <h3>
+          {issue ? "Verify the created issue" : "Verify the original reply"}
+        </h3>
         <Badge value={result?.state || "unchecked"} />
       </div>
       <p>
-        Compare the saved receipt with the message at its original destination.
-        This uses <code>{info.permission}</code> and sends no reply.
+        {issue
+          ? "Read the original issue and compare it with the approved draft, including acceptance criteria."
+          : "Compare the saved receipt with the message at its original destination."}{" "}
+        This uses <code>{info.permission}</code> and{" "}
+        {issue ? "cannot create or edit an issue." : "sends no reply."}
       </p>
       <div role="status" aria-live="polite">
         {result && (
@@ -69,7 +85,13 @@ export function ReplyCheck({
                   const match = result.checks[key];
                   return (
                     <div key={key}>
-                      <dt>{key === "target" ? target : labels[key]}</dt>
+                      <dt>
+                        {issue
+                          ? issueLabels[key]
+                          : key === "target"
+                            ? target
+                            : labels[key]}
+                      </dt>
                       <dd className={match ? "match" : "different"}>
                         {match ? <CircleCheck /> : <CircleX />}
                         {match ? "Match" : "Different"}
@@ -81,13 +103,16 @@ export function ReplyCheck({
             )}
             {result.state === "different" && (
               <div className="notice warn">
-                Review the original message before acting. Edits and provider
-                formatting can change the text.
+                Review the original {issue ? "issue" : "message"} before acting.
+                Edits and provider formatting can change the text.
               </div>
             )}
             {result.state === "unavailable" && (
               <div className="notice warn">
-                {result.detail || "The provider could not confirm this reply."}
+                {result.detail ||
+                  (issue
+                    ? "The provider could not confirm this issue."
+                    : "The provider could not confirm this reply.")}
               </div>
             )}
             <small>Last checked {fullTime(result.at)}</small>
@@ -98,7 +123,13 @@ export function ReplyCheck({
       {info.available ? (
         <button className="primary" disabled={busy} onClick={check}>
           {busy ? <LoaderCircle className="spin" /> : <ScanSearch />}
-          {busy ? "Checking…" : result ? "Check again" : "Verify reply"}
+          {busy
+            ? "Checking…"
+            : result
+              ? "Check again"
+              : issue
+                ? "Verify created issue"
+                : "Verify reply"}
         </button>
       ) : (
         <div className="notice warn">{info.reason}</div>

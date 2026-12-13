@@ -72,6 +72,8 @@ def setup(client, monkeypatch):
         outsider=outsider,
         other=other,
         writes=[],
+        edits={},
+        checks=0,
         author=author,
         lead=lead,
         viewer="app-1",
@@ -98,6 +100,22 @@ def setup(client, monkeypatch):
         if "searchIssues(" in query:
             assert variables == {"term": "Same title", "team": "team-a"}
             return {"nodes": state.matches, "pageInfo": {"hasNextPage": state.more}}
+        if "issue(id:" in query and variables["id"] != "parent":
+            data = state.writes[0]
+            assert variables["id"] == data["id"] and "creator{id}" in query
+            state.checks += 1
+            if callback := getattr(state, "during_read", None):
+                callback()
+            return {
+                "id": data["id"],
+                "identifier": "ABC-2",
+                "title": data["title"],
+                "description": data["description"],
+                "team": {"id": state.team},
+                "creator": {"id": state.reported},
+                "parent": {"id": data["parentId"]} if data.get("parentId") else None,
+                **state.edits,
+            }
         if "issue(id:" in query:
             assert variables["id"] == "parent"
             return {"id": "parent", "team": {"id": "team-a"}, "title": state.parent_title}
@@ -300,3 +318,127 @@ def test_revoking_originating_grant_withdraws_pending_proposal(client, setup):
     request(c, s, "issue.create", ref(d), error=True)
     rpc(c, s.key, "get_linear_draft", draft_id=d["draft_id"], error=True)
     assert not s.writes
+
+
+def create_and_check(c, s, parent=True):
+    draft = propose(c, s, parent=parent)
+    sign(c, s, draft)
+    item = request(c, s, "issue.create", ref(draft))
+    authorize(c, item)
+    assert asyncio.run(integrations.execute_one(c.store))
+    assert len(s.writes) == 1 and not s.checks
+    return item["id"], "/actions/" + item["id"] + "/verify-reply"
+
+
+def test_creation_readback_compares_exact_approved_contents_and_records_only_checks(client, setup):
+    c, s = client, setup
+    aid, path = create_and_check(c, s)
+    original = rpc(c, s.key, "get_operation", action_id=aid)
+    assert original["readback"] is None
+    rpc(c, s.outsider, "get_operation", action_id=aid, error=True)
+    assert c.post(c.p + path, headers={"Authorization": "Bearer " + s.key}).status_code == 403
+    report = post(c, path)
+    assert report["state"] == "matched" and all(report["checks"].values())
+    assert s.checks == 1
+    for field, replacement, check in [
+        ("title", "Edited", "text"),
+        ("description", "Changed criteria", "text"),
+        ("identifier", "Other", "object"),
+        ("id", "Other", "object"),
+        ("team", {"id": "different"}, "target"),
+        ("parent", None, "target"),
+        ("creator", {"id": "other"}, "author"),
+    ]:
+        s.edits = {field: replacement}
+        report = post(c, path)
+        assert report["state"] == "different" and report["checks"][check] is False
+        assert sum(report["checks"].values()) == 3
+        updated = rpc(c, s.key, "get_operation", action_id=aid)
+        assert updated["result"] == original["result"]
+        assert updated["readback"] == {k: report[k] for k in ("state", "checks", "at")}
+        assert "Changed criteria" not in str(updated)
+    s.edits = {"creator": None}
+    assert post(c, path)["state"] == "unavailable"
+    s.edits = {}
+    s.viewer = "other-app"
+    assert post(c, path)["state"] == "unavailable"
+    assert len(s.writes) == 1 and s.checks == 9
+    assert not asyncio.run(integrations.execute_one(c.store))
+
+
+@pytest.mark.parametrize("when", ["before", "during", "missing"])
+def test_issue_verification_stays_with_the_original_read_grant(client, setup, when):
+    c, s = client, setup
+    if when == "missing":
+        c.put(s.grants, json={"operations": ["issue.search", "issue.create"]}).raise_for_status()
+    aid, path = create_and_check(c, s, parent=False)
+
+    def revoke():
+        with c.store.tx() as tx:
+            tx.sql("UPDATE tool_grants SET revoked_at=1 WHERE connection_id=?", s.cid)
+
+    if when == "before":
+        revoke()
+    if when == "during":
+        s.during_read = revoke
+    assert c.post(c.p + path).status_code == 403
+    assert s.checks == int(when == "during") and len(s.writes) == 1
+    option = c.get(c.p + "/actions/" + aid).json()["reply_check"]
+    assert option["last"] is None and not option["available"]
+    result = rpc(c, s.key, "get_operation", action_id=aid, error=when != "missing")
+    if result:
+        assert "readback" not in result
+
+
+def test_signed_thread_to_approved_issue_reviewed_work_and_original_delivery(client, setup, monkeypatch):
+    from test_thread_plans import accept_gates, confirm, finish, launch
+    from test_thread_plans import setup as open_thread
+    from test_workbench import put
+
+    c, s = client, setup
+    aid, check = create_and_check(c, s, parent=False)
+    t, path, spec, worker, _, messages = open_thread(c, monkeypatch)
+    spec["lead_id"] = s.lead
+    link = {"action_id": aid}
+    put(c, path + "/source", link, 403)
+    s.edits = {"parent": {"id": "unexpected"}}
+    assert post(c, check)["state"] == "different"
+    put(c, path + "/source", link, 403)
+    s.edits = {}
+    assert post(c, check)["state"] == "matched"
+    source = put(c, path + "/source", link)
+    assert source["issue"] == s.writes[0]["id"] and source["creation_action"] == aid
+    assert source["coverage"] == "missing" and source["creation"]["state"] == "matched"
+    assert source["url"] is None
+    assert put(c, path + "/source", link) == source
+    opened = launch(c, path, spec, s.review)
+    assert opened["thread_task"] == t["id"]
+    accept_gates(c, path, worker)
+    task = finish(c, worker, s.review, opened)
+    confirm(c, task)
+    assert len(messages) == 3 and len(s.writes) == 1
+    evidence = c.get(c.p + "/desk?view=all&task_id=" + t["id"]).json()["items"][0]["source"]
+    assert evidence == source
+
+
+def test_changed_creation_blocks_launch_of_a_signed_plan(client, setup, monkeypatch):
+    from test_plans import proposal_gate
+    from test_plans import ref as plan_ref
+    from test_thread_plans import setup as open_thread
+    from test_thread_plans import vote
+    from test_workbench import put
+
+    c, s = client, setup
+    aid, check = create_and_check(c, s)
+    assert post(c, check)["state"] == "matched"
+    t, path, spec, _, key, _ = open_thread(c, monkeypatch)
+    put(c, path + "/source", {"action_id": aid})
+    plan = post(c, path + "/plans", spec)
+    vote(c, proposal_gate(c, key, plan), key)
+    s.edits = {"description": "Another delivery"}
+    assert post(c, check)["state"] == "different"
+    assert c.post(c.p + "/plans/launch", json=plan_ref(plan)).status_code == 409
+    assert len(c.get(c.p + "/tasks").json()) == 1
+    assert len(s.writes) == 1
+    evidence = c.get(c.p + "/desk?view=all&task_id=" + t["id"]).json()["items"][0]["source"]
+    assert evidence["creation"]["state"] == "different"

@@ -113,7 +113,14 @@ def propose(tx, actor, body):
     def create():
         if body.source_task:
             task = read_task(tx, actor, body.source_task)
-            require(task["requester"] == actor.id, "Only the original requester may link this task", 403)
+            require(
+                task["requester"] == actor.id
+                and task["ownership"] == "local"
+                and not task["superseded_by"]
+                and tx.get("agents", actor.project, task["agent_id"])["boundary"] == conn["boundary"],
+                "Only the original requester may link current local work in this boundary",
+                403,
+            )
         search = receipt(tx, actor, grant, body.search_id, "issue.search")
         result = search["result"]
         require(
@@ -372,6 +379,17 @@ def may_send(tx, action):
             action["id"],
         )
     )
+
+
+def allowed_read(tx, action):
+    if action["operation"] != "issue.create" or not action["grant_id"]:
+        return False
+    grant = tx.get("tool_grants", action["project_id"], action["grant_id"])
+    return grant["revoked_at"] is None and "issue.read" in grant["operations"]
+
+
+def can_verify(tx, action):
+    return action["status"] == "succeeded" and allowed_read(tx, action) and bool(may_send(tx, action))
 
 
 def withdraw(tx, grant_id):

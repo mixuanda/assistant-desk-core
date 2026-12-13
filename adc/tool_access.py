@@ -206,7 +206,7 @@ def result(tx, actor, action_id):
     )
     grant, _, _ = resolve(tx, actor, item["connection_id"], item["operation"])
     require(grant["id"] == item["grant_id"], "The original tool grant is no longer active", 403)
-    return {
+    data = {
         k: item[k]
         for k in (
             "id",
@@ -219,3 +219,9 @@ def result(tx, actor, action_id):
             "error",
         )
     }
+    if item["operation"] == "issue.create" and "issue.read" in grant["operations"]:
+        from .replies import latest
+
+        report = latest(tx, actor.project, action=action_id)
+        data["readback"] = {k: report[k] for k in ("state", "checks", "at")} if report else None
+    return data

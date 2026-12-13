@@ -83,6 +83,7 @@ type Evidence = Task & {
     coverage: string;
     at?: number;
     method?: string;
+    creation?: { state: string; at?: number };
   };
   last_seq: number | null;
   latest_seq: number;
@@ -126,14 +127,14 @@ function Attach({ task: t }: { task: Task }) {
         });
         close();
         refresh();
-        notify("Linked to the original read");
+        notify("Linked to the original issue");
       }}
     >
       <h3>{t.title}</h3>
       <p>
-        Choose a successful Linear issue.read receipt in the same project and
-        account boundary. The receipt fixes the issue and connection for this
-        task.
+        Choose a successful Linear issue.read receipt or a verified issue.create
+        action in this project and account boundary. A creation check confirms
+        the issue contents. Use a separate read for current status.
       </p>
       <label>
         Action ID
@@ -304,6 +305,13 @@ function Details({ item: t }: { item: Evidence }) {
           </span>
           <small>
             {t.source.coverage} · {fullTime(t.source.at)}
+            {t.source.creation && (
+              <span>
+                {" "}
+                · Creation {t.source.creation.state} ·{" "}
+                {fullTime(t.source.creation.at)}
+              </span>
+            )}
           </small>
         </div>
       )}

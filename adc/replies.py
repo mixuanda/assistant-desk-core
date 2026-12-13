@@ -3,7 +3,7 @@
 import asyncio
 import time
 
-from . import integrations
+from . import drafts, integrations
 from .adapters import ADAPTERS, AdapterError
 from .events import emit
 from .security import now, require
@@ -25,6 +25,20 @@ def option(connection, item):
     return {"permission": read, "available": reason is None, "reason": reason}
 
 
+def checkable(tx, connection, item):
+    info = option(connection, item)
+    if (
+        info
+        and info["available"]
+        and item["operation"] == "issue.create"
+        and not drafts.can_verify(tx, item)
+    ):
+        info.update(
+            available=False, reason="The original author needs the same active grant with issue.read."
+        )
+    return info
+
+
 def latest(tx, project, *, action=None, connection=None):
     # One append-only history. A later read never changes the saved write receipt.
     match, value = ("action_id", action) if action else ("connection_id", connection)
@@ -39,7 +53,7 @@ def latest(tx, project, *, action=None, connection=None):
 
 def describe(tx, item):
     connection = tx.get("connections", item["project_id"], item["connection_id"])
-    if info := option(connection, item):
+    if info := checkable(tx, connection, item):
         return {**info, "last": latest(tx, item["project_id"], action=item["id"])}
 
 
@@ -51,7 +65,7 @@ async def verify(store, actor, key):
         require(not tx.meta("fenced"), "Restored installation is fenced", 423)
         item = tx.get("actions", pid, key)
         connection = tx.get("connections", pid, item["connection_id"])
-        info = option(connection, item)
+        info = checkable(tx, connection, item)
         require(info, "Select a successful, supported reply")
         require(info["available"], info["reason"], 403)
     # The owner supplies only the ADC action ID. Derive the remote object, read
@@ -79,6 +93,17 @@ async def verify(store, actor, key):
     record = client.record if client else connection
     with store.tx() as tx:
         current = tx.get("connections", pid, connection["id"])
+        require(not tx.meta("fenced"), "Restored installation is fenced", 423)
+        if item["operation"] == "issue.create":
+            require(
+                current["identity"] == connection["identity"]
+                and current["boundary"] == connection["boundary"]
+                and current["config"] == connection["config"]
+                and drafts.allowed_read(tx, item)
+                and (state == "unavailable" or drafts.can_verify(tx, item)),
+                "Issue authorization changed during the check",
+                403,
+            )
         require(
             current["encrypted"] == record["encrypted"]
             and current["status"] != "revoked"

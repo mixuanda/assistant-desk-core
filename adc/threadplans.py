@@ -1,6 +1,6 @@
 """Bind a reviewed breakdown to an existing, confirmed source request."""
 
-from . import planning, reviews, threads
+from . import drafts, planning, replies, reviews, threads
 from .events import emit
 from .models import Assignment
 from .security import digest, json_text, now, require
@@ -91,6 +91,22 @@ def capture(tx, actor, task, spec, agents, reply, *, replacing=False):
     require(reply is not None, "Review the exact plan reply before proposing work", 422)
     threads.routing(conn, source, "plan", threads.content(task, reply))
     threads.routing(conn, source, "delivery", "Check delivery permissions")
+    issue = tx.one(
+        "SELECT connection_id, issue, creation_action FROM source_links WHERE task_id=? AND project_id=?",
+        tid,
+        actor.project,
+    )
+    if issue and issue["creation_action"]:
+        action = tx.get("actions", actor.project, issue["creation_action"])
+        report = replies.latest(tx, actor.project, action=action["id"])
+        require(
+            report
+            and report["state"] == "matched"
+            and action["connection_id"] == issue["connection_id"]
+            and drafts.can_verify(tx, action)
+            and action["params"]["issue_id"] == issue["issue"],
+            "Verify the original issue creation before using this plan",
+        )
     evidence = {
         "source": source,
         "identity": info["identity"],
@@ -104,7 +120,7 @@ def capture(tx, actor, task, spec, agents, reply, *, replacing=False):
         "level": task["review_level"],
         "lead": task["lead_id"],
         "priority": task["priority"],
-        "issue": tx.one("SELECT connection_id, issue FROM source_links WHERE task_id=?", tid),
+        "issue": issue,
     }
     return {
         "task_id": tid,
@@ -229,8 +245,8 @@ def attach(tx, actor, row, root):
         )
         tx.edit("incoming", old["source_json"]["incoming"], task_id=root)
         tx.sql(
-            "INSERT INTO source_links(project_id,task_id,connection_id,issue,linked_by,created_at) "
-            "SELECT project_id,?,connection_id,issue,linked_by,created_at FROM source_links WHERE task_id=?",
+            "INSERT INTO source_links(project_id,task_id,connection_id,issue,linked_by,created_at,creation_action) "
+            "SELECT project_id,?,connection_id,issue,linked_by,created_at,creation_action FROM source_links WHERE task_id=?",
             root,
             old["id"],
         )
