@@ -1,3 +1,4 @@
+import { ProgressThread } from "./Thread";
 import { Followups, ReleaseDecisions } from "./Followups";
 import { DeskTask } from "./Workboard";
 import { Planning, planRequest } from "./Planning";
@@ -829,6 +830,9 @@ export function TaskDetail({ id }: { id: string }) {
                 ))}
               </div>
             </Panel>
+          )}
+          {t.ownership === "local" && !!t.writeback && t.source_json && (
+            <ProgressThread task={t} />
           )}
           <DeskTask task={t} />
           {t.ownership === "local" && <Followups task={t} />}

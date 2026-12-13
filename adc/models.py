@@ -312,6 +312,7 @@ class Routing(Model):
 
 
 class Route(DeliveryPolicy):
+    understanding: Note | None = None
     agent_id: Identifier
     writeback: bool = False
     approval: Literal["review", "founder", "none"] = "review"
@@ -389,3 +390,26 @@ class ChannelReport(Model):
     zone: str = Field(max_length=120)
     fingerprint: Identifier
     previous: Identifier | None = None
+
+
+class Understanding(Model):
+    phase: Literal["understanding"]
+    understanding: Note
+
+
+class Assignment(Model):
+    phase: Literal["plan"]
+    responsibilities: Note
+    dependencies: Note
+    next_step: Note
+
+
+class DeliveryMessage(Model):
+    phase: Literal["delivery"]
+    run_id: Identifier
+    revision: Identifier | None = None
+    review: Note
+    remaining: Note
+
+
+ThreadMessage = Annotated[Understanding | Assignment | DeliveryMessage, Field(discriminator="phase")]

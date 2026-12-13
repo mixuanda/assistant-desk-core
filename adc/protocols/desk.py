@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from .. import daily, desk, followup, planning
+from .. import daily, desk, followup, planning, threads
 from ..identity import Actor, manager, member, reader
 from ..models import (
     ChannelReport,
@@ -13,6 +13,7 @@ from ..models import (
     QuotaSample,
     ReleaseDecision,
     SourceLink,
+    ThreadMessage,
     Watch,
 )
 
@@ -131,3 +132,15 @@ def review_channel(
 def request_channel(request: Request, body: ChannelReport, actor: Actor = Depends(manager)):
     with request.app.state.store.tx() as tx:
         return daily.request_channel(tx, actor, body)
+
+
+@router.get("/tasks/{task_id}/thread")
+def progress(request: Request, task_id: str, actor: Actor = Depends(reader)):
+    with request.app.state.store.tx(write=False) as tx:
+        return threads.describe(tx, actor, task_id)
+
+
+@router.post("/tasks/{task_id}/thread", status_code=202)
+def prepare(request: Request, task_id: str, body: ThreadMessage, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return threads.queue(tx, actor, task_id, body)

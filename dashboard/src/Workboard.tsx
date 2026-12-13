@@ -68,6 +68,7 @@ type Evidence = Task & {
     at?: number;
   };
   held: boolean;
+  thread_wait: boolean;
   running: boolean;
   late: boolean;
   urgent: boolean;
@@ -379,6 +380,13 @@ function Facts({ t }: { t: Evidence }) {
           <b>{t.eta_at ? fullTime(t.eta_at) : "Not set"}</b>
         </div>
       </div>
+      {t.thread_wait &&
+        ["queued", "blocked", "awaiting_approval"].includes(t.status) && (
+          <div className="notice warn">
+            Check the original thread. Both early replies and the original
+            connection need verification before execution.
+          </div>
+        )}
       {t.held && (
         <div className="notice warn">
           An internal blocker is holding future claims and recovery.

@@ -122,4 +122,8 @@ async def verify(store, actor, key):
                 "UPDATE incoming SET status='handled' WHERE reply_action=? AND status='reply_pending'",
                 key,
             )
-        return emit(tx, pid, actor.id, "reply.checked", **report)["data"]
+        from .threads import checked
+
+        saved = emit(tx, pid, actor.id, "reply.checked", **report)["data"]
+        checked(tx, item)
+        return saved

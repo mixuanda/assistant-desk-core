@@ -286,7 +286,7 @@ def list_actions(
 ):
     with request.app.state.store.tx(write=False) as tx:
         return tx.all(
-            "SELECT rowid AS cursor,id,connection_id,operation,status,error,task_id,created_at,updated_at "
+            "SELECT rowid AS cursor,id,connection_id,operation,status,error,COALESCE(task_id,update_task_id) AS task_id,phase,created_at,updated_at "
             "FROM actions WHERE project_id=? AND (?=0 OR rowid<?) AND (? IS NULL OR status=?) "
             "ORDER BY rowid DESC LIMIT ?",
             actor.project,
@@ -319,7 +319,8 @@ def reconcile_action(key: str, body: Reconciliation, request: Request, actor: Ac
         require(
             item["status"] in {"uncertain", "failed"}, "Only unresolved outcomes need reconciliation"
         )
-        task = tx.get("tasks", actor.project, item["task_id"]) if item["task_id"] else None
+        task_id = item["task_id"] or item["update_task_id"]
+        task = tx.get("tasks", actor.project, task_id) if task_id else None
         proof = {"operator": actor.id, "evidence": redact(body.evidence), "at": now()}
         tx.edit("actions", key, status=body.outcome, result=proof, updated_at=now())
         emit(
@@ -464,6 +465,14 @@ def stop_session(tx, pid, key, session):
     )
     for task in tasks:
         cancel(tx, actor, task["id"])
+    # A stop can arrive after the run has finished and before a human drafts the last reply.
+    tx.sql(
+        "UPDATE coordination SET stopped=1,ready=0 WHERE project_id=? AND connection_id=? "
+        "AND task_id IN (SELECT id FROM tasks WHERE json_extract(source_json,'$.session')=?)",
+        pid,
+        key,
+        session,
+    )
     withdrawn = tx.sql(
         "UPDATE incoming SET status='handled' WHERE project_id=? AND connection_id=? "
         "AND json_extract(source_json,'$.session')=? AND kind IN ('session.created','session.prompted') "
@@ -474,7 +483,7 @@ def stop_session(tx, pid, key, session):
     ).rowcount
     # Never interrupt an in-flight provider write, which might already have committed.
     replies = tx.all(
-        "SELECT id,task_id FROM actions WHERE project_id=? AND connection_id=? "
+        "SELECT id,COALESCE(task_id,update_task_id) AS task_id FROM actions WHERE project_id=? AND connection_id=? "
         "AND operation IN ('session.progress','session.response','session.error') "
         "AND json_extract(params,'$.session')=? AND status IN ('queued','awaiting_approval')",
         pid,

@@ -155,6 +155,7 @@ export type Task = {
   runs?: Run[];
   dependencies?: Task[];
   approvals?: Approval[];
+  writeback?: boolean;
   writebacks?: Action[];
   stage?: number;
   workflow_id?: string;

@@ -213,7 +213,9 @@ def decorate(tx, row, at):
             row["last_seq"],
         )
     from .followup import HOLD, completion
+    from .threads import WAIT
 
+    row["thread_wait"] = bool(tx.one(f"SELECT 1 FROM tasks t WHERE t.id=? AND {WAIT}", row["id"]))
     row["receipt"] = completion(tx, row)
     row["held"] = bool(tx.one(f"SELECT 1 FROM followups WHERE task_id=? AND {HOLD}", row["id"]))
     row.pop("source_json", None)

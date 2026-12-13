@@ -825,6 +825,39 @@ export function ActionData({
     </div>
   );
 }
+function RouteReply() {
+  const [on, set] = useState(false);
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          name="writeback"
+          checked={on}
+          onChange={(e) => set(e.target.checked)}
+        />
+        Request a reply on the original thread
+      </label>
+      {on && (
+        <details className="plan-disclosure">
+          <summary>Coordinate three replies for a complex request</summary>
+          <div className="stack">
+            <small>
+              Providing an understanding here holds new execution until the
+              acknowledgment and plan are approved, sent and read back. Leave it
+              empty for the standard reply.
+            </small>
+            <label>
+              What did the requester ask for?
+              <textarea name="understanding" rows={3} maxLength={2000} />
+            </label>
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
 function IncomingData({
   event: entry,
   connection,
@@ -979,6 +1012,7 @@ function IncomingData({
                 criteria: val(f, "criteria") || undefined,
                 lead_id: val(f, "lead_id") || undefined,
                 writeback: f.has("writeback"),
+                understanding: val(f, "understanding") || undefined,
               });
               close();
               refresh();
@@ -1004,12 +1038,7 @@ function IncomingData({
               </select>
             </label>
             <DeliveryPolicy boundary={connection.boundary} />
-            {connection.provider !== "webhook" && (
-              <label className="check">
-                <input type="checkbox" name="writeback" />
-                Request a reply on the original thread
-              </label>
-            )}
+            {connection.provider !== "webhook" && <RouteReply />}
           </Form>
         )
       )}

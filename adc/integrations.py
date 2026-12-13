@@ -385,7 +385,17 @@ def revoke(store, tx, actor, key):
 
 
 def queue_action(
-    tx, actor, connection, op, params, task=None, *, grant_id=None, agent_name=None, draft_id=None
+    tx,
+    actor,
+    connection,
+    op,
+    params,
+    task=None,
+    *,
+    grant_id=None,
+    agent_name=None,
+    draft_id=None,
+    phase=None,
 ):
     require(connection["status"] == "connected", "Connection must be tested first")
     require(
@@ -427,7 +437,9 @@ def queue_action(
         grant_id=grant_id,
         operation=op,
         params=params,
-        task_id=task["id"] if task else None,
+        task_id=task["id"] if task and not phase else None,
+        update_task_id=task["id"] if phase else None,
+        phase=phase,
         status="awaiting_approval" if gated else "queued",
         requester=actor.id,
         created_at=now(),
@@ -452,6 +464,11 @@ def queue_action(
 
 
 def queue_writeback(tx, actor, task):
+    from .threads import context
+
+    if context(tx, task):
+        emit(tx, actor.project, "system", "thread.delivery_ready", task=task, run_id=task["current_run"])
+        return
     source = task["source_json"]
     connection = tx.get("connections", actor.project, source["connection_id"])
     provider = ADAPTERS[connection["provider"]](connection, {})
@@ -522,9 +539,10 @@ async def execute_one(store):
         conn = tx.get("connections", action["project_id"], action["connection_id"])
         allowed = allows_operation_source(conn, delegated=bool(action["grant_id"]))
         from .daily import valid_channel
+        from .threads import may_send
 
         issue_blocked = action["operation"] == "issue.create" and not drafts.may_send(tx, action)
-        if issue_blocked or not valid_channel(tx, conn, action):
+        if issue_blocked or not valid_channel(tx, conn, action) or not may_send(tx, conn, action):
             tx.edit(
                 "actions",
                 action["id"],
@@ -532,7 +550,7 @@ async def execute_one(store):
                 updated_at=now(),
                 error="Issue authorization changed. Nothing sent."
                 if issue_blocked
-                else "Report destination changed. Nothing sent.",
+                else "Reply or report authorization changed. Nothing sent.",
             )
             emit(
                 tx,
@@ -571,7 +589,8 @@ async def execute_one(store):
         )
     with store.tx() as tx:
         tx.edit("actions", action["id"], status=status, result=result, error=error, updated_at=now())
-        task = tx.get("tasks", pid, action["task_id"]) if action["task_id"] else None
+        task_id = action["task_id"] or action["update_task_id"]
+        task = tx.get("tasks", pid, task_id) if task_id else None
         emit(
             tx,
             pid,
@@ -668,7 +687,7 @@ def withdraw_first_activity(tx, task):
     """An intake acknowledgement ceases to be true after the pre-run decision."""
     item = tx.one(
         "SELECT a.id FROM incoming i JOIN actions a ON a.id=i.first_action "
-        "WHERE i.task_id=? AND a.status IN ('queued','awaiting_approval')",
+        "WHERE i.task_id=? AND a.phase IS NULL AND a.status IN ('queued','awaiting_approval')",
         task["id"],
     )
     if item:
@@ -687,7 +706,7 @@ def withdraw_first_activity(tx, task):
         emit(tx, task["project_id"], "system", "writeback.cancelled", task=task, action_id=item["id"])
 
 
-def route(tx, actor, record, agent_id, writeback, approval, **delivery):
+def route(tx, actor, record, agent_id, writeback, approval, understanding=None, **delivery):
     from .models import Task
     from .orchestrator import create_task
 
@@ -763,5 +782,11 @@ def route(tx, actor, record, agent_id, writeback, approval, **delivery):
         writeback=writeback,
     )
     tx.edit("incoming", record["id"], status="routed", task_id=task["id"])
-    prepare_first_activity(tx, actor, record, connection, task)
+    if understanding:
+        from .models import Understanding
+        from .threads import queue
+
+        queue(tx, actor, task["id"], Understanding(phase="understanding", understanding=understanding))
+    else:
+        prepare_first_activity(tx, actor, record, connection, task)
     return task

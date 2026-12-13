@@ -19,10 +19,11 @@ def completion(tx, task):
         if not task["writeback"]:
             return {"kind": "source", "state": "no_writeback", "received": False}
         reply = tx.one(
-            "SELECT a.id,a.status FROM actions a WHERE a.project_id=? AND a.task_id=? "
+            "SELECT a.id,a.status FROM actions a WHERE a.project_id=? AND (a.task_id=? OR (a.update_task_id=? AND a.phase='delivery')) "
             "AND a.connection_id=? AND NOT EXISTS(SELECT 1 FROM incoming i WHERE i.first_action=a.id) "
             "ORDER BY a.rowid DESC LIMIT 1",
             pid,
+            tid,
             tid,
             task["source_json"]["connection_id"],
         )

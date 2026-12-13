@@ -42,7 +42,8 @@ def detail(tx, actor, task_id):
     task["approvals"] = tx.all("SELECT * FROM approvals WHERE task_id=? ORDER BY created_at", task_id)
     task["submissions"] = tx.all("SELECT * FROM submissions WHERE task_id=? ORDER BY rowid", task_id)
     task["writebacks"] = tx.all(
-        "SELECT id,operation,status,result,error,updated_at FROM actions WHERE task_id=? ORDER BY rowid DESC",
+        "SELECT id,operation,status,result,error,updated_at,phase FROM actions WHERE task_id=? OR update_task_id=? ORDER BY rowid DESC",
+        task_id,
         task_id,
     )
     if actor.kind == "agent":
@@ -385,6 +386,10 @@ def transition(tx, task, source, status, **changes):
         from .integrations import withdraw_first_activity
 
         withdraw_first_activity(tx, task)
+    if task.get("source_json") and status in {"cancelled", "rejected", "cancelling"}:
+        from .threads import stop
+
+        stop(tx, task)
     tx.edit("tasks", task["id"], status=status, updated_at=now(), **changes)
     tx.edit("sessions", task["session_id"], status=status, updated_at=now())
     emit(
@@ -535,6 +540,10 @@ def recover(tx, actor, task_id, body: Recover):
     )
     from .followup import before_recovery
 
+    require(
+        not tx.one("SELECT 1 FROM coordination WHERE task_id=? AND stopped=1", task_id),
+        "This coordinated thread was stopped",
+    )
     before_recovery(tx, actor, task)
     if task["status"] in {"interrupted", "timed_out"}:
         require(body.confirmed_stopped, "Confirm that the old executor has stopped before retrying")

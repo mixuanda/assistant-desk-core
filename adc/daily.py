@@ -6,6 +6,7 @@ from . import desk
 from .events import emit
 from .followup import OPEN_INTERNAL
 from .security import digest, json_text, now, require, uid
+from .threads import WAIT
 
 PLANNED = "((t.due_at>=:start AND t.due_at<:end) OR (t.eta_at>=:start AND t.eta_at<:end))"
 STARTED = """EXISTS(SELECT 1 FROM runs j WHERE j.task_id=t.id AND j.started_at>=:start AND j.started_at<:end)"""
@@ -15,7 +16,7 @@ DELIVERED = """EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.type='ta
 BLOCKERS = f"EXISTS(SELECT 1 FROM followups WHERE task_id=t.id AND {OPEN_INTERNAL})"
 UNCONFIRMED = """(t.status='succeeded' AND r.status='succeeded' AND CASE
  WHEN json_extract(t.source_json,'$.incoming') IS NOT NULL THEN t.writeback=1 AND NOT EXISTS(
- SELECT 1 FROM actions a WHERE a.task_id=t.id AND a.status='succeeded'
+ SELECT 1 FROM actions a WHERE (a.task_id=t.id OR (a.update_task_id=t.id AND a.phase='delivery')) AND a.status='succeeded'
  AND a.connection_id=json_extract(t.source_json,'$.connection_id')
  AND NOT EXISTS(SELECT 1 FROM incoming i WHERE i.first_action=a.id)
  AND (SELECT json_extract(x.data,'$.state') FROM events x WHERE x.type='reply.checked'
@@ -29,7 +30,7 @@ CHECKS = f"""(t.status IN ('interrupted','failed','changes_requested','timed_out
  OR (t.status='running' AND (NOT {desk.ACTIVE} OR (s.external_id IS NULL AND s.checkpoint IS NULL)))
  OR (t.status='dispatched' AND r.lease_until<=:at) OR
  (t.status='succeeded' AND json_extract(t.source_json,'$.incoming') IS NOT NULL AND t.writeback=0)
- OR {BLOCKERS})"""
+ OR (t.status IN ('queued','blocked','awaiting_approval') AND {WAIT}) OR {BLOCKERS})"""
 VIEWS = dict(
     planned=PLANNED,
     started=STARTED,
