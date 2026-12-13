@@ -8,7 +8,7 @@ Connect a user in **Connections → Workspace**. ADC uses the official Gmail, Dr
 
 ## What to verify
 
-ADC 0.6.0 implements 16 reads and 11 writes. The [offline tests](../../tests/test_google_workspace.py) use synthetic Google responses for all 27 operations. Live acceptance belongs to one account, one approved grant and a specific object. Keep each test's expected outcome and original ID private. Leave untested operations disabled.
+ADC 0.7.0 implements 16 reads and 11 writes. The [offline tests](../../tests/test_google_workspace.py) use synthetic Google responses for all 27 operations. Live acceptance belongs to one account, one approved grant and a specific object. Keep each test's expected outcome and original ID private. Leave untested operations disabled.
 
 | Service | Reads / writes | Minimum evidence in a test tenant |
 | --- | --- | --- |

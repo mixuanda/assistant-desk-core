@@ -34,6 +34,16 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /overview`, `GET /monitor` | Dashboard data or a reduced node, queue, alert and usage snapshot for a `monitor`-only user credential |
+| `GET /desk`, `GET /desk/capacity` | Project evidence and slot, usage and quota observations. Queue views include `open`, `progress`, `running`, `today`, `attention`, `watching`, `changes` and `all`. Use `zone`, `before`, `limit` and optional `task_id`. |
+| `POST /desk/matches`, `PUT /tasks/{id}/plan` | Compare a goal and title. Update dates and estimate under the current plan version with a note. |
+| `PUT /tasks/{id}/watch` | Personal `watching` boolean. Optionally mark changes read through a visible event sequence with `through`. |
+| `PUT /tasks/{id}/source`, `POST /agents/{id}/quota` | Interactive owner can link a verified Linear read by `action_id` or record an expiring quota sample with its reference. |
+| `GET /plans`, `POST /plans`, `GET /plans/{id}` | Page plans as a project user, [propose a breakdown](workbench.md#example-request) or read a single authorized plan. |
+| `POST /plans/launch`, `POST /plans/rebuild`, `POST /plans/withdraw` | Launch by `plan_id` and `revision`. Rebuild also needs `request_id`, `ref` and `note`. Withdraw an unlaunched proposal by ID and note. |
+| `GET /tasks/{id}/thread`, `POST /tasks/{id}/thread` | Inspect or prepare the next eligible phase of an original-thread exchange. Require separate approval and readback for each write. |
+| `POST /tasks/{id}/followups`, `GET /desk/followups`, `POST /desk/followups/{id}` | Create a hold or personal item, inspect permitted items, or apply a step with its version, note and applicable observation. |
+| `GET /tasks/{id}/decisions`, `POST /tasks/{id}/decisions` | Read or record release decisions for the signed revision, purpose and target. This endpoint never performs external actions. |
+| `GET /desk/daily`, `GET /desk/daily/channel`, `POST /desk/daily/channel` | [Daily preview](workbench.md#preview-the-local-day), separate owner preview of a pinned channel by connection and zone, then a request with that fingerprint and previous action ID if applicable. |
 | `GET /agents`, `POST /agents` | List human-visible identities or register provider, adapter, account, boundary, capabilities, role, permissions, allowed models and optional worker or connection ID |
 | `PUT /agents/{id}/profile` | Update `role`, `models` and `capabilities` while preserving the pinned client, account and environment |
 | `GET /agents/{id}/diagnostics`, `POST /agents/{id}/observations` | Inspect actual evidence, optionally for a `probe_id`. A logged-in owner can record a separate `capability`, `finding`, `client_version` and `evidence`. |
@@ -50,7 +60,7 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `POST /runs/{id}/events` | Send an execution progress event |
 | `GET /sessions`, `GET /sessions/{id}` | Session listing and authorized history, checkpoints and provider references |
 | `GET /approvals?pending=true`, `GET /blockers` | Separate review requests from internal dependencies and failed execution |
-| `POST /approvals/{id}` | Submit boolean `approve` and mandatory `note`. Delivery and sign-off decisions also require the exact [revision](delivery-reviews.md). Sensitive owner decisions need a logged-in browser user. |
+| `POST /approvals/{id}` | Submit boolean `approve` and mandatory `note`. Plan, issue draft, delivery and sign-off decisions also require the exact [revision](delivery-reviews.md). Sensitive owner decisions need a logged-in browser user. |
 | `GET /logs`, `GET /usage` | Redacted log tail, optional `run_id` and `before` sequence. Usage totals include counts of reporting and priced runs. |
 | `GET /events`, `POST /events/{id}/ack` | Project audit or agent inbox. `after` is a sequence cursor. Add `pending=true` for unacknowledged addressed events. |
 | `GET /subscriptions`, `POST /subscriptions`, `POST /subscriptions/{id}/renew`, `DELETE /subscriptions/{id}` | Manage target, HTTPS URL, event type list and expiration |

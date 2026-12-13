@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.6.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.7.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -62,6 +62,8 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Workspace Agent | Organization-approved connector | Unknown | Agent permissions and events separate from office access |
 | OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |
 | Custom client | REST v1 or MCP | Verified locally for sample client | Explicit targeted receipt verified locally |
+
+The [Workbench](workbench.md) has local tests for plan decisions, revisions, replacement, watches, receipts and calendar boundaries. Thread replies and optional channel summaries use simulated provider responses. Agent capacity estimates and manually recorded quotas require separate live confirmation.
 
 Two independent personal clients passed a scoped user acceptance check on 0.5.1. Both used the same project, different coordinator identities and the read, inbox and dispatch permissions. Each observed the owner gate before any execution and one run after approval. The original client acknowledged its own completion. These operator-reported observations apply only to the tested version and path. They do not qualify a later release, other clients, delegated continuation, idle or closed-client wake-up, renewal or revocation. Repeat the [independent checks](acceptance.md) after changes.
 

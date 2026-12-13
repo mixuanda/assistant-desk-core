@@ -26,6 +26,22 @@ The [installed-wheel check](../scripts/smoke.py) exercises project preparation, 
 
 With `age` and `age-keygen` on PATH, run the same wheel check with `--age` to encrypt, decrypt and verify a disposable snapshot. For a two-host check, use an isolated server, a private connection and an outbound-only worker. Restart the worker between approved turns. Compare the session, result digests and receipts before and after a [fenced restore](backup.md) on the other host using the separate recovery key. Verify the old machine credential is invalid on the copy and the original remains authoritative. Avoid production data.
 
+## Workbench checks
+
+Use a disposable project. Keep a private record of the version, role, boundary, time zone, run and receipt for each case. See the [operator guide](workbench.md).
+
+| Case | Exercise | Required observation |
+| --- | --- | --- |
+| W1 | Compare equal goals, a reused title and a new match created while a plan awaits approval. | Candidates stay within the visible boundary. A stale comparison cannot dispatch a partial graph. |
+| W2 | Propose storage, display and independent documentation tasks. Inspect the complete plan, approve and launch twice. | No claims before launch. One set of tasks after replay. The display waits for accepted storage and the integration waits for all inputs. |
+| W3 | Return the integration, replace storage and verify the rebuilt outcome. | The display and integration are replaced. Documentation stays accepted. Inspect a new revision, every owner decision, current totals and the original history. Record any merge, publish and send decisions separately. |
+| W4 | Set three overdue and two highest-priority tasks with one overlap. Watch separate tasks as two users. | Four attention items. Changing a forecast leaves its deadline and execution timeout intact. A private read cursor never acknowledges a task result. |
+| W5 | Compare issue state, start, lease, session, usage and allowance. | Missing or stale evidence remains visible. The issue alone never proves execution. Unused credentials supply no external capacity. |
+| W6 | Hold a request, verify clearance, request one authorized recovery and confirm the result on the originating client. Withdraw a personal reminder. | No automatic retry. An outdated observation cannot close the case. The daily view reflects the original receipt and closure. Personal reminders stay private. |
+| W7 | In an approved sandbox, check each phase of a coordinated reply and separately preview a daily report. | Verify the exact author, destination and text after each approved write. Measure first activity at the provider, including approval delay. No work starts before the first two checks. A local preview sends nothing. |
+
+The [plan](../tests/test_plans.py), [desk](../tests/test_workbench.py), [follow-up](../tests/test_followup.py), [report](../tests/test_daily.py) and [thread](../tests/test_coordinated_replies.py) tests exercise local behavior. Record live platform results separately.
+
 ## Independent coordinator check
 
 Use the [SDK exercise](../scripts/check_coordinators.py) with a reviewed ADC executable. From a built checkout run the following.

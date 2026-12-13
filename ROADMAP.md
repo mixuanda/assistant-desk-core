@@ -26,6 +26,10 @@ Connect [hosted coordinators](docs/personal-mcp.md) through a single MCP hostnam
 
 Keep the original session when adding work, classify signed input, review [the delivered version](docs/delivery-reviews.md) and authorize [Linear proposals](docs/integrations/linear.md) with the original app. Check provider coverage and response time on each deployed route.
 
+## 0.7.0 · Workbench
+
+Plan and [review complex work](docs/workbench.md), recover blocked work and compare upstream activity with execution records. Validate case-by-case authority, team replies, actual quota data and daily reports in each intended environment.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

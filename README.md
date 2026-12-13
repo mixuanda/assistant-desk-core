@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.6.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.6.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.7.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.7.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -38,6 +38,7 @@ Connect [Google Workspace](docs/integrations/google.md) under **Connections → 
 
 - A local owner creates a project, grants project roles and binds agents to accounts and execution methods.
 - Manual tasks and staged workflows share one durable queue. Automatic routing is off by default.
+- Use the [Workbench](docs/workbench.md) to compare goals, review a plan before launching its parts, track the integrated delivery and follow unresolved work through to receipt.
 - A worker or external agent reserves a task, acknowledges it, starts execution, renews a lease and reports evidence. An open terminal or webhook response cannot complete a task.
 - Execution, event receipts and third-party replies have separate records. External writes require an owner decision in the dashboard.
 - A transactional event ledger backs live inbox notifications, polling, [MCP Events](docs/mcp-events.md) and signed outbound subscriptions. Restore into an isolated directory before resuming execution.

@@ -24,3 +24,9 @@ An independent service reviewer must use a reviewer identity with read and appro
 4. Only final acceptance emits `task.succeeded`, releases dependencies and prepares any configured reply. Sending a reply still requires the separate owner decision. No merge, release or posting rights follow from accepting a delivery.
 
 After an upgrade, tasks created before these fields existed keep their old completion policy. Inspect queued work before enabling automation. Back up before upgrading and use the pre-upgrade snapshot with the matching binary for rollback.
+
+## Reviewing a plan and a replacement
+
+A [reviewed plan](workbench.md#review-a-whole-plan-before-launch) adds an earlier decision about scope and dependencies. Review the entire breakdown before launch. Check the plan revision, step reference and exact input tasks at delivery. The integration requires all accepted parts, including any retained from an earlier version. A missing or substituted dependency prevents sign-off. A rebuild leaves the old receipts intact. Recheck the affected material and merged result on the new revision. The original approval never transfers to a new delivery.
+
+[Separate release decisions](workbench.md#clear-a-blocker-and-confirm-the-result) concern the exact accepted revision and destination. Retain the actual external receipt separately.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 · 2026-12-14
+
+- Added the [Workbench](docs/workbench.md) for due dates, forecasts, verified starts, source evidence, private watches, usage estimates, manual quota samples and local daily reports. Optional Slack summaries contain only counts for the pinned boundary and require separate owner approval.
+- A reviewed plan can include parallel parts, prerequisites and an integration step. Approval and launch are distinct. A rebuild preserves unaffected accepted work, requests fresh decisions and links previous deliveries to their replacements.
+- Goal comparisons, holds, clearance evidence, owner reminders and separate release decisions support follow-up. A release decision records intent and executes no action.
+- Eligible incoming tasks can use three separately approved replies with original-thread readback. Private coordinators can propose plans and track assigned blockers. Public personal clients keep their existing permission ceiling.
+- Storage advances to schema 14. Read [migration guidance](docs/migration.md) and qualify each live account and route separately.
+
 ## 0.6.0 · 2026-12-13
 
 - Original coordinators can continue a completed, exclusively delegated session with the same executor, model and safeguards. MCP executor listings include the project ID.

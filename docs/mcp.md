@@ -127,6 +127,10 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | --- | --- |
 | `whoami` | No arguments. Identity, project, grants and lease duration. Agents also receive provider, role and account boundary. |
 | `list_agents` | No arguments. Match each eligible executor's `project_id` with `whoami` before dispatch. The list excludes unrelated projects and account boundaries. |
+| `match_goal` | Compare readable current tasks for a goal and title, optionally excluding the current session. Supply both read and dispatch. |
+| `propose_plan`, `get_plan` | Private coordinators only. Use the [plan structure](workbench.md#example-request) with a unique request ID, then read it using `plan_id`. Only the proposer and appointed lead can inspect it as agents. |
+| `launch_plan`, `rebuild_plan`, `withdraw_plan` | The original proposer supplies the approved `plan_id` and `revision` to launch. For a rebuild, include `request_id`, affected `ref` and `note`. A new decision and launch follow. Withdraw an unlaunched plan by ID with a note. |
+| `report_blocker`, `list_blockers`, `update_blocker` | Private coordinator with read and dispatch. Report on your own request. Keep the current item version and review the latest observation before verifying or closing. Recovery and owner decisions remain separate. |
 | `list_tasks` | Optional `limit`, `before` cursor and `status`. |
 | `get_task` | `task_id`. Evidence, result, attempts and authorized session fields. |
 | `get_logs` | `run_id`, optional `before` and `limit`. Redacted lines from an authorized attempt. |
@@ -144,7 +148,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | `request_operation` | `request_id`, `connection_id`, `operation` and `params`. Returns an action ID for owner review. |
 | `get_operation` | `action_id`. Status and the result available to the original requester. |
 | `propose_linear_issue`, `get_linear_draft` | Available to the author with the [reviewed Linear grant](integrations/linear.md#review-a-proposed-issue). Follow the separate search, draft, review, owner approval and readback steps. |
-| `pending_approvals` | Optional `before` and `limit`. Eligible review gates, including [delivery submissions](delivery-reviews.md). Pass the displayed `revision` when deciding a delivery or sign-off. |
+| `pending_approvals` | Optional `before` and `limit`. Eligible review gates, including [delivery submissions](delivery-reviews.md). Pass the displayed `revision` when deciding a plan, issue draft, delivery or sign-off. |
 | `decide_approval` | `approval_id`, stable `request_id`, boolean `approve` and a note. Owner decisions require the dashboard. |
 
 ## Disconnect and troubleshoot
