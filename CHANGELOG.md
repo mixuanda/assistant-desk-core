@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 · 2026-12-14
+
+- An owner can turn a confirmed incoming request into a [reviewed plan](docs/workbench.md#plan-an-existing-request). Its existing task receives the integrated delivery. Each part waits for the signed plan, the applicable owner decisions and the first two confirmed replies. A replacement retains the original acknowledgment and requires a reviewed update on the same thread.
+- A stop on that request also withdraws pending proposals and stops outstanding work on its current plan. Check active workers for cancellation confirmation. A Slack mention alone cannot convert a question or ambiguous text into an assignment.
+- An independent [Linear creation check](docs/integrations/linear.md#review-a-proposed-issue) compares the original issue with its approved content, creator, team and parent. Link a matching creation to work while keeping upstream status evidence separate.
+- Recorded Linear activity time, owner approval delay and verified read time now appear separately when available. Measure actual first display in the original client.
+- [Upgrade](docs/migration.md) to schema 16 from a verified backup. Recheck real providers and hosted clients on the target build before relying on any route.
+
 ## 0.7.0 · 2026-12-14
 
 - Added the [Workbench](docs/workbench.md) for due dates, forecasts, verified starts, source evidence, private watches, usage estimates, manual quota samples and local daily reports. Optional Slack summaries contain only counts for the pinned boundary and require separate owner approval.

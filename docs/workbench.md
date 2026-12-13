@@ -9,7 +9,7 @@ Open **Workbench** in a project. Its queue, plans, follow-ups, daily view and ca
 - **Watching** and **Changes** use the signed-in user's own cursor. Marking changes read leaves event acknowledgments untouched. If a delivery is replaced, the original watch receives a link to the new task. Choose whether to watch that task separately.
 - **Capacity** shows queue depth, live slots, recorded use and optional observations of remaining allowance or consumption. Multiple executors on one worker share its slots. Do not add the same worker's capacity twice. A worker must report a current login for a CLI slot. Activity from an external client is evidence of contact only. A manual sample records the unit, reference, observation and expiry. It is neither a provider feed nor an enforced spending limit. Leave missing data unknown.
 
-For a Linear task, inspect the original issue and most recent evidence. An interactive owner can bind a successful `issue.read` from the same project and account boundary to an unlinked task. ADC will refuse to change the original issue. An old observation (one hour), missing upstream coverage or an unbound session needs another check. An upstream change never starts a worker by itself.
+For a Linear task, inspect the original issue and most recent evidence. An interactive owner can bind a successful `issue.read` from the same project and account boundary to an unlinked task. An owner can also use a successful `issue.create` action after a matching [creation check](integrations/linear.md#review-a-proposed-issue). Keep the original grant active. If the approved draft named a task, link its creation only there. ADC preserves the issue and connection. A creation check verifies the contents at the recorded time. For current state, use a separate authorized issue read or a signed status update. An old observation (one hour), missing upstream coverage or an unbound session needs another check. An upstream change never starts a worker by itself.
 
 ## Compare the goal and plan the work
 
@@ -65,6 +65,16 @@ For large integration, arrange two eligible independent services and a final coo
 For a routed Slack, Linear or GitHub request with writeback enabled, opt in **before the first claim**. An interactive owner prepares the understanding, then the plan (responsibilities, dependencies and next step). Each write requires separate approval and [readback](reply-verification.md) on the original object with the original identity. The task waits until both match. An unsent generic first activity may be replaced where eligible. Reconcile an uncertain write before doing anything else.
 
 After successful delivery, prepare the final reply against the current run and applicable revision. Include the review outcome and any remaining work. Approve and read back this reply separately. The first two messages do not confirm delivery. This procedure does not guarantee a response time. Measure the provider-visible time, including time spent waiting for permission, in an authorized sandbox.
+
+## Plan an existing request
+
+1. In **Connections → Inbox** review a signed request, its sender and intent. Route it manually to the intended integration executor, select **Request a reply on the original thread** and provide your understanding. Approve that specific response and verify it against the original object. For simple questions, use a direct reply instead.
+2. If you need a tracking issue, resolve candidates, have the author submit the approved proposal, then check and link its receipt before proposing a plan. Issue creation is optional and never automatic.
+3. Choose **Plan this request** on the task. The request must be unstarted with its own session, no workflow or dependencies and no second reply yet. Keep the original executor, model, review commitments and acceptance criteria. Describe each part, the integration and the exact proposed second reply. An eligible coordinator reviews the plan revision independently.
+4. Launch once. The original task becomes the integration step and keeps its session. The reviewed instructions replace its execution prompt. The initial message remains in the inbox. Previous pending execution decisions are withdrawn. Inspect each new owner gate, approve the plan reply and verify it. A claim still requires its own decision, the root decision, verified understanding and plan, and all applicable dependencies.
+5. Check every required delivery review, then send and verify the final response on the same thread. A returned integration can use a revised plan with fresh decisions and a new plan reply. It retains the first acknowledgment. Inspect the link from the previous integration to its replacement before confirming the result.
+
+A source stop or authorized cancellation withdraws pending proposals and stops open parts on the current linked plan. Wait for active workers to confirm. Previously completed work and already sent messages are historical evidence. An uncertain external action requires reconciliation.
 
 ## Clear a blocker and confirm the result
 

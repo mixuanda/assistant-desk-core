@@ -146,7 +146,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | `ack_event` | `event_id`. Idempotent receipt. |
 | `list_integrations` | No arguments. Approved connector names, IDs and permitted operation schemas. |
 | `request_operation` | `request_id`, `connection_id`, `operation` and `params`. Returns an action ID for owner review. |
-| `get_operation` | `action_id`. Status and the result available to the original requester. |
+| `get_operation` | `action_id`. Status and the result available to the original requester. With `issue.read` on the original creation grant, `readback` contains the latest owner check (state, comparisons and time), or `null` before a check. Calling this tool never fetches the issue. |
 | `propose_linear_issue`, `get_linear_draft` | Available to the author with the [reviewed Linear grant](integrations/linear.md#review-a-proposed-issue). Follow the separate search, draft, review, owner approval and readback steps. |
 | `pending_approvals` | Optional `before` and `limit`. Eligible review gates, including [delivery submissions](delivery-reviews.md). Pass the displayed `revision` when deciding a plan, issue draft, delivery or sign-off. |
 | `decide_approval` | `approval_id`, stable `request_id`, boolean `approve` and a note. Owner decisions require the dashboard. |

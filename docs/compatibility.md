@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.7.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.8.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -63,7 +63,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |
 | Custom client | REST v1 or MCP | Verified locally for sample client | Explicit targeted receipt verified locally |
 
-The [Workbench](workbench.md) has local tests for plan decisions, revisions, replacement, watches, receipts and calendar boundaries. Thread replies and optional channel summaries use simulated provider responses. Agent capacity estimates and manually recorded quotas require separate live confirmation.
+The [Workbench](workbench.md) has local tests for plan decisions, revisions, replacement, watches, receipts and calendar boundaries. Tests also link a signed incoming request, checked Linear creation, reviewed breakdown and final readback using synthetic responses. Thread replies and optional channel summaries use simulated provider responses. Agent capacity estimates and manually recorded quotas require separate live confirmation.
 
 Two independent personal clients passed a scoped user acceptance check on 0.5.1. Both used the same project, different coordinator identities and the read, inbox and dispatch permissions. Each observed the owner gate before any execution and one run after approval. The original client acknowledged its own completion. These operator-reported observations apply only to the tested version and path. They do not qualify a later release, other clients, delegated continuation, idle or closed-client wake-up, renewal or revocation. Repeat the [independent checks](acceptance.md) after changes.
 
@@ -75,7 +75,7 @@ Each row uses an official interface and is experimental until a live account com
 
 | Adapter | Implemented surface | Verification still required |
 | --- | --- | --- |
-| [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | All 12 operations, app OAuth, signed routing, comments, continuation, stop, issue drafts and reply checks passed offline. Live Agent Session timing, identity, original issue, independent author, response and continuation |
+| [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | All 12 operations, app OAuth, signed routing, comments, continuation, stop, issue drafts, creation readback and reply checks passed offline. Live Agent Session timing, identity, original issue, independent author, response and continuation |
 | [Slack](integrations/slack.md) | Bot token or OAuth, channel and thread operations, mentions, review buttons, replies and deduplication | All five operations, original timestamp, button identity and reply checks passed offline. Verify workspace installation, actual bot author, thread permissions and interactive callback. |
 | [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities and distinct OAuth clients for owners and agents | Browser setup and 27 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
 | [GitHub](integrations/github.md) | Pinned GitHub App installation, one repository, issue, pull, checks, workflow runs, comments and events | All six operations, App JWT, signed event, original issue, bot and readback checked offline. Verify installation scope, webhook, delivery evidence, bot author and repository policy. |

@@ -16,12 +16,13 @@ A successful write records what the provider returned at send time. A later chec
 | [GitHub](integrations/github.md) `issue.comment` | `issue.read` | The saved comment ID in the pinned repository. The response must identify the original issue or PR number and expected app bot. |
 | [Slack](integrations/slack.md) top-level `message.post` | `messages.list` | A channel history window bounded by the saved timestamp. ADC checks the bot's workspace and user first. |
 | [Slack](integrations/slack.md) threaded `message.post` | `thread.read` | The saved channel, thread root and exact reply timestamp. The presence of the parent alone cannot confirm a response. |
+| [Linear](integrations/linear.md) `issue.create` | `issue.read` | **Verify created issue** checks the app and original grant, issue ID and key, team, parent, creator, title and full description including the criteria. |
 | [Linear](integrations/linear.md) `issue.comment` | `issue.read` | The saved comment including the issue, parent comment and author. Any configured team filter applies. |
 | [Linear](integrations/linear.md) `session.progress`, `session.response`, `session.error` | `session.read` | The exact activity, session ID, activity type and app author. Any configured team filter applies. |
 
 ## Interpret the result
 
-- **Matched** means the message ID, destination, author and exact text all matched at the recorded time. No human acknowledgment or client wake-up can be inferred.
+- **Matched** means the message ID, destination, author and exact text all matched at the recorded time. A creation check instead compares the four issue fields grouped above. No human acknowledgment or client wake-up can be inferred.
 - **Different** means at least one comparison failed. Providers can normalize links, mentions and line breaks. Inspect the source directly before deciding what changed.
 - **Unavailable** means the read could not establish a comparison. Check provider access, rate limits, deletion and account identity. Slack bot tokens may be unable to read certain threads. Do not replace the bot with a human token.
 - **Unchecked** means no check was recorded for this receipt. An absent read permission or a disconnected account disables the control. A new connection cannot inspect receipts owned by the old connection through this feature.

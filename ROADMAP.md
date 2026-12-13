@@ -30,6 +30,10 @@ Keep the original session when adding work, classify signed input, review [the d
 
 Plan and [review complex work](docs/workbench.md), recover blocked work and compare upstream activity with execution records. Validate case-by-case authority, team replies, actual quota data and daily reports in each intended environment.
 
+## 0.8.0 · Original requests and verified issues
+
+Carry an incoming request through an independently reviewed breakdown, integrated delivery and original-thread readback. Verify approved Linear issue creation against the saved draft and check first-activity timing on each authorized installation.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.
