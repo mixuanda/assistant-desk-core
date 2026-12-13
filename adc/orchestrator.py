@@ -80,6 +80,12 @@ def select_agent(tx: Tx, actor: Actor, body: Task, project):
             continue
         if body.capability and body.capability not in agent["capabilities"]:
             continue
+        if (
+            not body.agent_id
+            and body.composite
+            and body.text_artifact != (agent["adapter"] != "external")
+        ):
+            continue
         if body.model and body.model not in agent["models"]:
             continue
         if body.worker_id and agent["worker_id"] != body.worker_id:
@@ -224,6 +230,11 @@ def delegated_turn(tx, actor, agent, session, body):
             "Continue with the original delivery policy, criteria and reviewer",
         )
         if last["composite"]:
+            require(
+                not body.text_artifact or last["text_artifact"],
+                "Keep the original merged delivery format",
+            )
+            update["text_artifact"] = bool(last["text_artifact"])
             require(
                 set(body.depends_on) == {d["id"] for d in reviews.children(tx, last)},
                 "Include every original dependency when continuing a composite delivery",

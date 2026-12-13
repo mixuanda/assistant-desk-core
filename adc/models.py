@@ -188,7 +188,12 @@ class MatchGoal(Model):
     boundary: Boundary | None = None
 
 
+# Keep default requests byte-compatible with signed plans and stored idempotency keys.
+TextArtifact = Annotated[bool, Field(strict=True, exclude_if=lambda enabled: not enabled)]
+
+
 class Task(DeliveryPolicy, Plan):
+    text_artifact: TextArtifact = False
     goal: Note | None = None
     scope: Note | None = None
     distinct_tasks: list[Identifier] = Field(default=[], max_length=50)
@@ -426,6 +431,10 @@ class WorkUnit(Plan):
     approval: Literal["none", "review", "founder"] = "none"
 
 
+class IntegrationUnit(WorkUnit):
+    text_artifact: TextArtifact = False
+
+
 class WorkPart(WorkUnit):
     ref: Identifier
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -438,7 +447,7 @@ class WorkSpec(Model):
     scope: Note
     lead_id: Identifier
     parts: list[WorkPart] = Field(min_length=2, max_length=20)
-    integration: WorkUnit
+    integration: IntegrationUnit
     distinct_tasks: list[Identifier] = Field(default=[], max_length=50)
     overlap_note: Note | None = None
 

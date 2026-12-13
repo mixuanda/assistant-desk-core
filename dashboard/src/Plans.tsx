@@ -20,6 +20,7 @@ import {
   Wait,
 } from "./ui";
 import { Planning, Schedule, planRequest, planPayload } from "./Planning";
+import { DeliveryFormat } from "./TextArtifact";
 
 type Part = {
   ref: string;
@@ -53,6 +54,7 @@ type Review = Proposed & {
 };
 type Spec = {
   ref?: string;
+  text_artifact?: boolean;
   title?: string;
   agent_id: string;
   criteria: string;
@@ -246,6 +248,13 @@ function Unit({
           </div>
         </div>
       )}
+      {root && agent && (
+        <DeliveryFormat
+          key={agent.id}
+          prefix={prefix}
+          adapter={agent.adapter}
+        />
+      )}
       {origin ? (
         <small>Owner approval required before execution</small>
       ) : (
@@ -330,7 +339,10 @@ export function Propose({ origin }: { origin?: Task }) {
             overlap_note,
             lead_id: lead,
             parts,
-            integration: unit(f, "integration."),
+            integration: {
+              ...unit(f, "integration."),
+              text_artifact: f.has("integration.text_artifact") || undefined,
+            },
           },
         );
         refresh();
@@ -489,6 +501,14 @@ function Preview({ plan, action }: { plan: Proposed; action: string }) {
             {nameOf(overview.agents, s.agent_id)} · {titleCase(s.acceptance)}{" "}
             review
           </p>
+          {s.ref === "integration" && (
+            <p>
+              <b>Artifact</b> ·{" "}
+              {s.text_artifact
+                ? "Final text with SHA-256"
+                : "External build or file reference"}
+            </p>
+          )}
           <p>{s.prompt}</p>
           <p>
             <b>Acceptance</b> · {s.criteria}

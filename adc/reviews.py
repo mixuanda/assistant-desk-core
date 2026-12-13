@@ -49,12 +49,25 @@ def contributors(tx, pid, task_id):
     )
 
 
+def artifact_policy(agent, text_artifact):
+    require(
+        text_artifact == (agent["adapter"] != "external"),
+        "For a bundled executor explicitly choose final text as the delivery. "
+        "For a file or build use an external executor reporting a merged artifact.",
+        422,
+    )
+
+
 def settings(tx, actor, agent, body, deps, source):
     level = body.acceptance
     if level == "auto":
         # Incoming routes retain their separate input check unless a delivery policy is requested.
         level = "independent" if body.approval == "review" and not source else "none"
+    require(
+        not body.text_artifact or body.composite, "Only composite deliveries need a text artifact", 422
+    )
     if body.composite:
+        artifact_policy(agent, body.text_artifact)
         require(
             level in ("small", "medium", "large")
             and deps
@@ -97,6 +110,7 @@ def settings(tx, actor, agent, body, deps, source):
         criteria=redact(body.criteria),
         lead_id=body.lead_id,
         composite=body.composite,
+        text_artifact=body.text_artifact,
     )
 
 
@@ -112,7 +126,15 @@ def snapshot(tx, task, artifact):
     from .workplans import binding
 
     plan = binding(tx, task)
+    text = task.get("text_artifact")
+    if text:
+        # Hash exactly what the reviewer can read after redaction, with no extra newline.
+        # The submission revision separately binds the run, evidence and accepted inputs.
+        reference = "text-sha256:" + digest(task["result"]["text"])
+        require(artifact in (None, reference), "The recorded text does not match its reference")
+        artifact = reference
     return dict(
+        **({"text_artifact": True} if text else {}),
         **({"work_plan": plan} if plan else {}),
         task_id=task["id"],
         run_id=task["current_run"],

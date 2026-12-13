@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 · 2026-12-14
+
+- Fixed an integration that could run on a bundled worker but could never receive final sign-off. Explicitly select [final text as the deliverable](docs/delivery-reviews.md#choose-the-integrated-artifact) when appropriate. Download and check the exact recorded UTF-8 text. File and build integrations require an external executor that reports the artifact.
+- Check compatibility when proposing a plan or requesting a combined delivery, before creating unreviewable work. Existing evidence, version checks, independent votes and dependency rules still apply.
+- [Schema 17](docs/migration.md) preserves existing decisions. Older incomplete submissions never gain a fabricated artifact on upgrade.
+
 ## 0.8.0 · 2026-12-14
 
 - An owner can turn a confirmed incoming request into a [reviewed plan](docs/workbench.md#plan-an-existing-request). Its existing task receives the integrated delivery. Each part waits for the signed plan, the applicable owner decisions and the first two confirmed replies. A replacement retains the original acknowledgment and requires a reviewed update on the same thread.

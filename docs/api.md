@@ -130,7 +130,7 @@ print(task_id, client.get("tasks/" + task_id).json()["status"])
 
 Keep the same idempotency key and request body for a retry of the same logical operation. A conflicting reuse returns HTTP 409. Submit a fresh key for a new task. Read `GET /tasks/{id}` for current status. A replay may return the original creation response.
 
-See [delivery reviews](delivery-reviews.md) for acceptance policies, evidence, composite work and rework.
+See [delivery reviews](delivery-reviews.md) for acceptance policies, evidence, composite work and rework. For a bundled integration worker, explicitly set `text_artifact` on the composite task or the plan integration only if the final text itself is the deliverable. Other integrations need an external executor reporting a merged artifact.
 
 To request automatic routing, omit `agent_id`, enable automation and provide `capability` and `boundary`. Optional `worker_id` and `model` constrain the match. Priority runs from −10 to 10. Use `depends_on` with existing task IDs, or `stages` for a sequential workflow. A continuation supplies the prior `session_id` and the same agent. Rejected or interrupted work cannot silently start again.
 

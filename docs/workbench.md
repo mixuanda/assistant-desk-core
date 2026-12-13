@@ -27,7 +27,7 @@ Keep the formal due date (`due_at`) separate from the forecast (`eta_at`) and th
 
 ### Example request
 
-Replace the illustrative agent IDs with eligible identities in a disposable project. Submit to `POST /plans` under the [project prefix](api.md#project-routes). Use a stable request ID for retries.
+Replace the illustrative agent IDs with eligible identities in a disposable project. This example requires an external integration executor able to report an actual build reference. For a text deliverable such as a reviewed report, select a bundled integration worker and [choose the final text](delivery-reviews.md#choose-the-integrated-artifact) explicitly in the plan. On the API, include `"text_artifact": true` inside `integration`. Submit to `POST /plans` under the [project prefix](api.md#project-routes). Use a stable request ID for retries.
 
 ```json
 {

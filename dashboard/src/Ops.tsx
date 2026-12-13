@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Maintenance } from "./Maintenance";
+import { TextArtifact } from "./TextArtifact";
 import { NetworkSettings } from "./NetworkSettings";
 import {
   ArrowRight,
@@ -104,6 +105,7 @@ function Review({ item, allow }: { item: Approval; allow: boolean }) {
         <div className="notice stack">
           <b>Decision applies only to this revision</b>
           <code className="wrap">{item.revision}</code>
+          <TextArtifact material={item.submission} />
           <Json value={item.submission} />
           {!!item.reviews?.length && (
             <>

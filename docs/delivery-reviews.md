@@ -10,7 +10,13 @@ A run can finish while its task still needs review. Use **Tasks → New task →
 | `medium` | After one independent service approves and the designated coordinator signs off. |
 | `large` | Requires plan approval before execution, then two different independent services and the coordinator's final decision. |
 
-A required founder decision still applies to the run. For sized work supply `criteria` and `lead_id`. Choose a coordinator with both `read` and `approve` in the executor's account boundary. A lead may be the original coordinator. Contributors cannot sign off. A lead's sign-off never contributes an independent vote. For a combined delivery set `composite=true`, list reviewed prerequisites in `depends_on` and report the merged `artifact` and integration test evidence on completion. A worker must explicitly support these fields to submit a combined delivery.
+A required founder decision still applies to the run. For sized work supply `criteria` and `lead_id`. Choose a coordinator with both `read` and `approve` in the executor's account boundary. A lead may be the original coordinator. Contributors cannot sign off. A lead's sign-off never contributes an independent vote. For a combined delivery set `composite=true`, list reviewed prerequisites in `depends_on` and report the merged `artifact` and integration test evidence on completion. Choose the format before submitting the work.
+
+## Choose the integrated artifact
+
+- For an actual build or file, select an external executor. The worker must report the immutable `artifact` reference and integration test `evidence` with the completion. Verify the referenced work independently.
+- When the exact response text is the work product, choose a bundled worker and explicitly set `text_artifact=true` on a composite task or the plan's `integration` unit. This includes the local analyst, bundled CLI workers and model adapters. Check the full output. A summary describing a build is insufficient evidence of that build.
+- ADC stores the visible text after redaction. Its reference is `text-sha256:` followed by the SHA-256 digest of the UTF-8 bytes of `material.result.text` with no extra newline. The separate submission revision also covers the input revisions, run, criteria and evidence. Use **Download text** in the task's delivery review to compare the saved file with that digest. For example, run `sha256sum delivery-*.txt` in a private download directory. The digest verifies the recorded bytes only. Review the content, evidence and all prerequisites before deciding.
 
 ## Who can review
 

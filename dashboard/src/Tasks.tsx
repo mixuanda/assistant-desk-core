@@ -4,6 +4,7 @@ import { DeskTask } from "./Workboard";
 import { Planning, planRequest } from "./Planning";
 import { useState } from "react";
 import { DeliveryPolicy } from "./DeliveryPolicy";
+import { TextArtifact } from "./TextArtifact";
 import { ActionData } from "./Connections";
 import {
   ArrowLeft,
@@ -378,6 +379,7 @@ export function TaskForm({
             criteria: get("criteria") || undefined,
             lead_id: get("lead_id") || undefined,
             composite: form.has(i + ".composite"),
+            text_artifact: form.has(i + ".text_artifact") || undefined,
             reason: get("reason") || undefined,
             session_id: i === 0 ? session?.id : undefined,
             depends_on: list(form, i + ".depends_on"),
@@ -871,6 +873,7 @@ export function TaskDetail({ id }: { id: string }) {
                       {short(s.id)} · {fullTime(s.created_at)}
                     </summary>
                     <CopyText text={s.id} />
+                    <TextArtifact material={s.material} />
                     {t.approvals
                       ?.filter((a) => a.revision === s.id)
                       .map((a) => (

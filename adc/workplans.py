@@ -108,6 +108,8 @@ def choose(tx, actor, spec):
             boundary=lead["boundary"],
         )
         agent = select_agent(tx, actor, request, project)
+        if ref == ROOT:
+            reviews.artifact_policy(agent, part.text_artifact)
         require(
             part.timeout <= project["policy"].get("max_timeout", 86400),
             "Timeout exceeds project limit",

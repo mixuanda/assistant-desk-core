@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DeliveryFormat } from "./TextArtifact";
 import { useDesk } from "./ui";
 export function DeliveryPolicy({
   prefix = "",
@@ -15,6 +16,8 @@ export function DeliveryPolicy({
 }) {
   const { overview } = useDesk();
   const [level, select] = useState("auto");
+  const [merged, setMerged] = useState(false);
+  const agent = overview.agents.find((a) => a.id === agentId);
   const sized = ["small", "medium", "large"].includes(level);
   const leads = overview.agents.filter(
     (a) =>
@@ -92,11 +95,25 @@ export function DeliveryPolicy({
             </p>
           )}
           {composable && (
-            <label className="check">
-              <input type="checkbox" name={prefix + "composite"} />
-              Merged delivery with reviewed prerequisites and integration
-              evidence
-            </label>
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  name={prefix + "composite"}
+                  checked={merged}
+                  onChange={(e) => setMerged(e.target.checked)}
+                />
+                Merged delivery with reviewed prerequisites and integration
+                evidence
+              </label>
+              {merged && (
+                <DeliveryFormat
+                  key={agentId || "automatic"}
+                  prefix={prefix}
+                  adapter={agent?.adapter}
+                />
+              )}
+            </>
           )}
         </>
       )}
