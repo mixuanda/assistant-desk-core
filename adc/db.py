@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .config import Settings, private_write
 from .security import Vault, digest, json_text, now, require
@@ -162,16 +163,28 @@ class Store:
                 raise
 
     def snapshot(self, destination: Path):
-        private_write(destination, b"")
-        with self.connection() as db:
-            out = sqlite3.connect(destination)
-            try:
-                db.backup(out)
-                verify(out)
-            finally:
-                out.close()
-        with destination.open("rb") as stream:
-            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        # Only publish a complete standalone file. Never replace an earlier snapshot.
+        with TemporaryDirectory(prefix=".snapshot-", dir=destination.parent) as directory:
+            staged = Path(directory) / "snapshot.sqlite3"
+            private_write(staged, b"")
+            with self.connection() as db:
+                out = sqlite3.connect(staged)
+                try:
+                    db.backup(out)
+                    out.execute("PRAGMA journal_mode=DELETE")
+                    verify(out)
+                finally:
+                    out.close()
+            with staged.open("rb") as stream:
+                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+                os.fsync(stream.fileno())
+            destination.hardlink_to(staged)
+            if os.name == "posix":
+                fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
         return {
             "file": destination.name,
             "bytes": destination.stat().st_size,

@@ -59,6 +59,7 @@ export type Worker = Item & {
   };
   adapters: string[];
   heartbeat?: number;
+  credential_expires_at?: number | null;
   code?: string;
 };
 export type Session = {

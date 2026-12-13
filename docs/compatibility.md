@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.1.1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.2.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -18,9 +18,11 @@ This matrix describes ADC 0.1.1. A provider may document an interface while an i
 | Native Linux x86_64 | Verified locally | Python 3.12, uv 0.13.9, Node 24, npm 11. Empty home, local owner, manifest, source and wheel, browser setup, worker and session continuation. |
 | Docker Compose, Linux x86_64 | Verified locally | Docker Engine 29, Compose v2, non-root image, loopback networking, setup, separate worker, return receipt, backup and persistence after restart. |
 | Linux ARM64 | Verified on a native host | Ubuntu 20.04 ARM64 with systemd 245, separately installed Python 3.12.16, locked wheel install and isolated CLI runners. Repeat the checks after operating system and client upgrades. |
+| Two Linux hosts over a private SSH forward | Verified with synthetic work | Native ARM64 server and x86_64 worker. One-use pairing, owner decision, execution, worker restart and continuation in the same session. No open inbound worker port. |
+| Encrypted snapshot transfer | Verified with synthetic data | Native age 1.4.0, separate recovery key, ARM64 export, x86_64 decryption, digest check, two matching task receipts, fenced recovery and revoked credentials. |
 | macOS and Windows | Unknown | Use a Linux host or supported Linux container environment. Native CLI process control assumes POSIX. |
 | Local Chrome/Chromium | Verified locally | Fresh browser setup, manual task, result and second turn. Desktop and mobile-width layouts. |
-| VPS, OCI, GCP, other cloud workers | Experimental | Same outbound REST pair and lease protocol. A separate process was verified on Linux loopback. Public routing, IAM and the actual cloud host remain installation-specific. |
+| VPS, OCI, GCP, other cloud workers | Experimental | Same outbound REST pair and lease protocol. The two-host check used a private SSH forward. Public routing, IAM and the actual cloud host remain installation-specific. |
 | Managed text analysis | Verified locally | Real deterministic word analysis and digest, persisted multi-turn state and handoff. No hosted model needed. |
 | Local model server on a paired worker | Verified locally | Two real CPU generations with a temporary Chat Completions endpoint and a small 15M-parameter language model. Matched model ID, owner approval, actual prior context, result digest and token counts. Specific Ollama and llama.cpp releases are unverified. |
 | REST v1, poll, events and explicit receipts | Verified locally | Scoped reads, task transitions, limits, cancellation, identity and replay checks. |

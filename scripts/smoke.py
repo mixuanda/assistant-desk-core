@@ -1,5 +1,6 @@
 """Exercise an installed wheel without touching an existing ADC instance."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -72,10 +73,33 @@ def exercise(user, home, analyst):
     second = wait_for(lambda: completed(follow), "Continuation")
     text = second["result"]["text"]
     check("turn 2" in text and "4 words across" in text, "Session mismatch")
-    return user.post("/api/v1/maintenance/backup", json={}).raise_for_status().json()
+    snapshot = user.post("/api/v1/maintenance/backup", json={}).raise_for_status().json()
+    report = user.post("/api/v1/maintenance/verify-backup").raise_for_status().json()
+    check(report["fenced"] and report["sha256"] == snapshot["sha256"], "Verification mismatch")
+    check(report["counts"]["tasks"] == 2 and report["counts"]["sessions"] == 1, "Lost task history")
+    return snapshot
 
 
-def smoke(work):
+def encrypted_export(work, run, checksum):
+    identity = work / "temporary-identity"
+    recipient = work / "recipient"
+    encrypted = work / "backup.age"
+    decrypted = work / "recovered.sqlite3"
+    subprocess.run(["age-keygen", "-o", identity], check=True, stderr=subprocess.DEVNULL, timeout=20)
+    with recipient.open("xb") as f:
+        subprocess.run(["age-keygen", "-y", identity], stdout=f, check=True, timeout=20)
+    result = run(
+        "export-backup", "--recipient-file", recipient, "--sha256", checksum, "--output", encrypted
+    )
+    check(hashlib.sha256(encrypted.read_bytes()).hexdigest() == result["encrypted_sha256"], "Bad export")
+    with decrypted.open("xb") as f:
+        os.chmod(decrypted, 0o600)
+        subprocess.run(["age", "-d", "-i", identity, encrypted], stdout=f, check=True, timeout=20)
+    check(hashlib.sha256(decrypted.read_bytes()).hexdigest() == checksum, "Wrong decrypted snapshot")
+    return decrypted
+
+
+def smoke(work, *, age=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
@@ -118,8 +142,15 @@ def smoke(work):
             raise
     copy = home / "backups" / backup["file"]
     check(hashlib.sha256(copy.read_bytes()).hexdigest() == backup["sha256"], "Snapshot checksum failure")
+    check(run("status")["backup"]["state"] == "verified", "Missing recovery receipt")
+    if age:
+        copy = encrypted_export(work, run, backup["sha256"])
+        print("Encrypted snapshot export, decryption and digest verification passed.")
     restored = work / "restored"
-    run("restore", copy, "--key", home / "master.key", "--to", restored)
+    params = [copy, "--key", home / "master.key", "--sha256", backup["sha256"]]
+    proof = run("verify-backup", *params, state=work / "unused")
+    check(proof["fenced"] and not (work / "unused").exists(), "External verification isolation failed")
+    run("restore", *params, "--to", restored)
     report = run("doctor", state=restored)
     check(report["initialized"] and report["fenced"] and report["database"] == "ok", "Restore failed")
     print(
@@ -128,5 +159,8 @@ def smoke(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--age", action="store_true", help="Include optional age export and recovery")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        smoke(Path(temp))
+        smoke(Path(temp), age=args.age)

@@ -24,6 +24,8 @@ The tests instantiate local stores and use the actual state machine. They move d
 
 The [installed-wheel check](../scripts/smoke.py) exercises project preparation, initial claim, single-use setup, a founder decision, local analysis, the same session's second turn, a snapshot hash and fenced recovery using a temporary home. See [release commands](../CONTRIBUTING.md#build-and-test-a-release). Use the wheel's own virtual environment. The test creates no account on a remote service.
 
+With `age` and `age-keygen` on PATH, run the same wheel check with `--age` to encrypt, decrypt and verify a disposable snapshot. For a two-host check, use an isolated server, a private connection and an outbound-only worker. Restart the worker between approved turns. Compare the session, result digests and receipts before and after a [fenced restore](backup.md) on the other host using the separate recovery key. Verify the old machine credential is invalid on the copy and the original remains authoritative. Avoid production data.
+
 ## Optional platform checks
 
 For self-hosted inference, use the [two-turn model procedure](local-model.md#3-register-and-verify). Set a small prompt budget. Require the configured model, original worker and returned evidence. Leave unsupported usage unknown.

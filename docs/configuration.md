@@ -94,6 +94,7 @@ The host command accepts only the version, workers and worker-bound executors wi
 - For a connector-enabled external agent, configure [tool access](tools.md) on one verified connection at a time. The separate `tools` scope alone grants no operations.
 - Removing execution permission stops current leases. Removing inbox permission revokes outbound subscriptions. Removing tools revokes connector access. Issue a fresh credential after restoring a permission.
 - Inspect **Approvals → Blockers** for internal dependencies, failed work and leases. Owners get separate decisions for external writes and ambiguous recovery.
+- Check `adc status` as the service user or open **Settings → Maintenance** for installation-wide activity, backup verification and worker warnings. Read [the recovery guide](backup.md) before copying a snapshot. Each new snapshot needs its own restore check.
 - Configure scheduled snapshots and a preferred release channel under **Settings → Maintenance**. The channel is an operator preference. Executables are never downloaded or replaced by the dashboard.
 - Review real execution logs and reported usage. When a provider does not report price or usage, expect **Unknown**. The priced-run count identifies partial totals.
 - Check `adc --help`, `adc worker --help` and `adc migrate PROJECT_ID --help` for command syntax. Use [troubleshooting](troubleshooting.md) for failures.

@@ -1,11 +1,11 @@
 import { useState } from "react";
+import { Maintenance } from "./Maintenance";
 import { NetworkSettings } from "./NetworkSettings";
 import {
   ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
-  Database,
   KeyRound,
   Lock,
   Plus,
@@ -20,7 +20,6 @@ import {
   Confirm,
   CopyText,
   Empty,
-  ErrorLine,
   Form,
   fullTime,
   Heading,
@@ -731,115 +730,14 @@ function Policy() {
     </Form>
   );
 }
-function Maintenance() {
-  const { me, overview: o, refresh, notify, show, reload, close } = useDesk();
-  const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  const policy = me.maintenance;
-  if (!policy) return null;
-  return (
-    <Panel title="Backup & upgrades">
-      <div className="padded stack">
-        <KeyValues
-          items={{
-            "Latest backup": o.last_backup?.file,
-            Completed: fullTime(o.last_backup?.at),
-            "Backup interval": policy.backup_hours
-              ? policy.backup_hours + " hours"
-              : "Manual",
-            "Scheduled copies": policy.retain,
-            "Upgrade preference": policy.upgrade_channel,
-          }}
-        />
-        <p>
-          Snapshots remain on this server. Store the master key separately.
-          Upgrades are always applied by the operator.
-        </p>
-        <div className="actions">
-          <button
-            onClick={() =>
-              show(
-                "Maintenance policy",
-                <Form
-                  submit={async (f) => {
-                    await api(root + "/maintenance", "PUT", {
-                      backup_hours: Number(val(f, "hours")),
-                      retain: Number(val(f, "retain")),
-                      upgrade_channel: val(f, "channel"),
-                    });
-                    await reload();
-                    close();
-                  }}
-                >
-                  <label>
-                    Backup interval in hours (0 for manual)
-                    <input
-                      required
-                      name="hours"
-                      type="number"
-                      defaultValue={policy.backup_hours}
-                      min={0}
-                      max={720}
-                    />
-                  </label>
-                  <label>
-                    Scheduled snapshots to retain
-                    <input
-                      required
-                      name="retain"
-                      type="number"
-                      min={1}
-                      max={100}
-                      defaultValue={policy.retain}
-                    />
-                  </label>
-                  <label>
-                    Preferred release channel
-                    <select
-                      name="channel"
-                      defaultValue={policy.upgrade_channel}
-                    >
-                      <option>manual</option>
-                      <option>stable</option>
-                      <option>preview</option>
-                    </select>
-                  </label>
-                </Form>,
-              )
-            }
-          >
-            Configure
-          </button>
-          <button
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await api(root + "/maintenance/backup", "POST");
-                refresh();
-                notify("Snapshot verified on the server");
-              } catch (e) {
-                setError(e instanceof Error ? e.message : "Backup failed");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <Database />
-            Back up now
-          </button>
-        </div>
-        <ErrorLine text={error} />
-      </div>
-    </Panel>
-  );
-}
 export function Settings() {
   const { project, me, show, close, manage, notify } = useDesk();
   const [tab, change] = useState(
-    me.admin && location.hash === "#/settings?tab=Network"
-      ? "Network"
-      : "Project",
+    me.admin && location.hash === "#/settings?tab=Maintenance"
+      ? "Maintenance"
+      : me.admin && location.hash === "#/settings?tab=Network"
+        ? "Network"
+        : "Project",
   );
   return (
     <>

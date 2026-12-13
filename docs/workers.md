@@ -30,6 +30,8 @@ For a noninteractive installation, place the one-use code in a mode 0600 file an
 5. For durable hosting, supervise the foreground command with the host's service manager. Use an absolute executable path, a fixed directory and a dedicated user. Preserve the credential file on persistent, private storage. On graceful shutdown a node tries to stop its local subprocess. An interrupted or unconfirmed remote operation requires reconciliation.
 6. To remove a node, stop new assignments, cancel or finish active work and inspect side effects. Stop the service, disable the worker, revoke its credential and remove the private file under your retention policy.
 
+The worker list shows the pairing expiry and warns 14 days in advance. An expired or revoked pairing counts as disconnected even with a recent heartbeat. Automatic assignment also excludes an adapter reporting a failed sign-in. An absent login report provides no provider evidence. Administrators can review counts of expired, expiring, offline, mismatched and signed-out workers with [`adc status`](backup.md#read-the-maintenance-report).
+
 ## Run a paired text worker with systemd
 
 The [example service](../deploy/adc-worker.service) runs only the text adapter as a dedicated `adc-worker` system user. Use a recent systemd with `LoadCredential` and the `%d` credentials directory specifier.

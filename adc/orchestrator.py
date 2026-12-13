@@ -83,8 +83,19 @@ def select_agent(tx: Tx, actor: Actor, body: Task, project):
                 continue
             if not body.agent_id and (
                 not worker["heartbeat"]
-                or worker["heartbeat"] < now() - tx.lease_seconds
+                or worker["heartbeat"] <= now() - tx.lease_seconds
+                or (
+                    worker["kind"] != "managed"
+                    and not tx.one(
+                        "SELECT 1 FROM credentials WHERE subject=? AND project_id=? "
+                        "AND kind='worker' AND revoked_at IS NULL AND expires_at>?",
+                        worker["id"],
+                        actor.project,
+                        now(),
+                    )
+                )
                 or agent["adapter"] not in worker["adapters"]
+                or (worker["resources"].get("cli_login") or {}).get(agent["adapter"]) is False
                 or (
                     agent["adapter"] == "local-model"
                     and worker["resources"].get("local_model") not in agent["models"]

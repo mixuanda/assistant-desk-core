@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 · 2026-12-13
+
+- Review installation health under **Settings → Maintenance** or with `adc status`. See outstanding work, worker logins and versions, expiring credentials and callback subscriptions, pending decisions and unresolved receipts. `adc status --check` exits nonzero when operator review is needed. Readiness probes remain independent.
+- Create a private, atomically published snapshot and use **Verify restore** or `adc verify-backup` to rehearse recovery with the matching key. Each new snapshot needs its own check. A verified snapshot can be exported with a native [age recipient](docs/backup.md#encrypt-an-export) and a pinned digest.
+- Verify a separate snapshot offline or supply `--sha256` during a permanent restore. Restored copies cancel pending webhook deliveries and unapproved connector requests, withdraw obsolete decisions and discard inherited backup receipts. Review external effects before activation.
+- Show pairing expiration in the worker list. Automatic routing skips revoked or expired worker credentials and adapters reporting a failed CLI sign-in.
+- Storage remains at schema 6. Follow the [upgrade checklist](docs/migration.md) and restart paired workers on the same version.
+
 ## 0.1.1 · 2026-12-13
 
 - Separated Google OAuth clients for direct owner actions and approved agent requests. Existing Google connections are owner-only. **Recreate affected agent access** with a dedicated Google AI client. Read the [upgrade instructions](docs/migration.md#upgrade-google-connections-from-010-and-earlier) before deploying.

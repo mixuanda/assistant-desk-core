@@ -1005,6 +1005,13 @@ function WorkerData({ worker }: { worker: Worker }) {
         items={{
           Status: <Badge value={w.availability} />,
           "Last heartbeat": fullTime(w.heartbeat),
+          ...(w.kind === "managed"
+            ? {}
+            : {
+                "Pairing expires": w.credential_expires_at
+                  ? fullTime(w.credential_expires_at)
+                  : "No active pairing",
+              }),
           System: w.resources.platform,
           Architecture: w.resources.architecture,
           "Node version": w.resources.version,
@@ -1034,6 +1041,17 @@ function WorkerData({ worker }: { worker: Worker }) {
           Labels: w.labels.join(", ") || "None",
         }}
       />
+      {w.kind !== "managed" &&
+        !!w.credential_expires_at &&
+        w.credential_expires_at <= Date.now() / 1000 + 14 * 86400 && (
+          <div className="notice warn">
+            {w.credential_expires_at <= Date.now() / 1000
+              ? "The worker credential expired."
+              : "The worker credential expires within 14 days."}{" "}
+            Finish active runs, then pair the node again. Provider sign-ins are
+            separate.
+          </div>
+        )}
       {manage && (
         <details>
           <summary>Edit capacity & labels</summary>

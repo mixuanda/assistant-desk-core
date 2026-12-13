@@ -45,6 +45,8 @@ def arguments():
     init.add_argument("--password-file", type=Path)
     commands.add_parser("projects")
     commands.add_parser("doctor")
+    status = commands.add_parser("status", help="Read installation-wide maintenance signals")
+    status.add_argument("--check", action="store_true", help="Exit nonzero if review is needed")
     office = commands.add_parser(
         "check-workspace",
         help="Check granted Gmail, Drive and Calendar endpoints without requesting contents",
@@ -81,10 +83,23 @@ def arguments():
     key.add_argument("--days", type=int, default=30, choices=range(1, 366), metavar="DAYS")
     key.add_argument("--output", type=Path, required=True)
     commands.add_parser("backup")
+    export = commands.add_parser("export-backup", help="Encrypt a verified local snapshot with age")
+    export.add_argument(
+        "--recipient-file", required=True, type=Path, help="Native age public recipient file or -"
+    )
+    export.add_argument("--sha256", required=True, help="Expected SHA-256 of the verified snapshot")
+    export.add_argument("--output", type=Path, required=True, help="New age file or - for stdout")
+    drill = commands.add_parser(
+        "verify-backup", help="Rehearse a fenced restore without starting services"
+    )
+    drill.add_argument("snapshot", type=Path, nargs="?", help="Omit to verify the latest local snapshot")
+    drill.add_argument("--key", type=Path, help="Separate recovery key for an external snapshot")
+    drill.add_argument("--sha256", help="Trusted digest for an external snapshot")
     restore = commands.add_parser("restore")
     restore.add_argument("snapshot", type=Path)
     restore.add_argument("--key", required=True, type=Path)
     restore.add_argument("--to", required=True, type=Path)
+    restore.add_argument("--sha256", help="Check the exact source bytes before restoring")
     activate = commands.add_parser("activate")
     activate.add_argument("--source-stopped", required=True, metavar="EVIDENCE")
     mcp = commands.add_parser("mcp", help="Start a scoped stdio bridge")
@@ -289,9 +304,21 @@ def run(args):
             )
         )
     if cmd == "restore":
-        maintenance.restore(args.snapshot, args.key, args.to)
+        maintenance.restore(args.snapshot, args.key, args.to, sha256=args.sha256)
         return {"status": "fenced", "home": str(args.to)}
+    if cmd == "verify-backup" and any((args.snapshot, args.key, args.sha256 is not None)):
+        if not (args.snapshot and args.key and args.sha256):
+            raise ValueError(
+                "Supply a snapshot, --key and --sha256 together, or none for local verification"
+            )
+        return maintenance.rehearse(args.snapshot, args.key, args.sha256)
     cfg = Settings.load(getattr(args, "port", 8787))
+    if cmd in ("status", "backup", "verify-backup", "export-backup") and not cfg.database.is_file():
+        raise ValueError("No ADC database found. Check ADC_HOME.")
+    if cmd == "status":
+        from .operations import offline_report
+
+        return offline_report(cfg)
     if cmd == "network":
         from .network import describe, probe
 
@@ -331,6 +358,12 @@ def run(args):
         return {"user_id": user, "project_id": pid}
     if cmd == "backup":
         return maintenance.snapshot(store, "host")
+    if cmd == "verify-backup":
+        return maintenance.verify_latest(store)
+    if cmd == "export-backup":
+        from .backup_export import export_backup
+
+        return export_backup(store, args.recipient_file, args.sha256, args.output)
     if cmd == "activate":
         require(args.source_stopped.strip(), "Record evidence that the source is stopped")
         maintenance.activate(store, args.source_stopped)
@@ -364,10 +397,16 @@ def run(args):
 def main():
     os.umask(0o077)
     try:
-        result = run(arguments())
+        args = arguments()
+        result = run(args)
         if result is not None:
             print(json.dumps(result, indent=2))
-            if isinstance(result, dict) and "checks" in result and result.get("ok") is False:
+            if (
+                (args.cmd != "status" or args.check)
+                and isinstance(result, dict)
+                and "checks" in result
+                and result.get("ok") is False
+            ):
                 sys.exit(1)
     except KeyboardInterrupt:
         return

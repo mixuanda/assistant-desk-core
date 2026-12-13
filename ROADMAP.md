@@ -6,6 +6,10 @@ Operate one control-plane instance with a private dashboard, a persistent queue,
 
 The [compatibility matrix](docs/compatibility.md) records the tested platforms and clients. Each deployment chooses its own providers, credentials and network layout. A release of the core leaves source-system handoff and live platform qualification with each operator.
 
+## 0.2.0 · Operations and recovery
+
+Check worker readiness, rehearse a fenced restore and encrypt a verified snapshot for off-host storage. A two-machine test covered outbound pairing, continued work after restarting the worker and recovery on a different CPU architecture. Every deployment still needs its own recovery key custody and off-host drill.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

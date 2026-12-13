@@ -130,7 +130,9 @@ def register_agent(tx, actor, body):
 
 def list_workers(tx, pid, lease):
     result = tx.all(
-        "SELECT w.*,(SELECT COUNT(*) FROM runs WHERE actor=w.id AND ended_at IS NULL) AS busy "
+        "SELECT w.*,(SELECT COUNT(*) FROM runs WHERE actor=w.id AND ended_at IS NULL) AS busy, "
+        "(SELECT MAX(c.expires_at) FROM credentials c WHERE c.kind='worker' AND c.subject=w.id "
+        "AND c.project_id=w.project_id AND c.revoked_at IS NULL) AS credential_expires_at "
         "FROM workers w WHERE project_id=? ORDER BY created_at DESC",
         pid,
     )
@@ -140,6 +142,8 @@ def list_workers(tx, pid, lease):
             if not w["enabled"]
             else "unknown"
             if not w["heartbeat"]
+            else "disconnected"
+            if w["kind"] != "managed" and (w["credential_expires_at"] or 0) <= now()
             else "online"
             if w["heartbeat"] > now() - lease
             else "offline"

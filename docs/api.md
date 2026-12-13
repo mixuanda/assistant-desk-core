@@ -19,7 +19,9 @@ Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on ev
 | `POST /api/v1/network/plan` | Administrator validates a proposed layout without writing it or making network requests |
 | `POST /api/v1/network/check` | Administrator checks the current origins anonymously without following redirects |
 | `PUT /api/v1/maintenance` | Administrator sets `backup_hours`, `retain` and `upgrade_channel` |
-| `POST /api/v1/maintenance/backup` | Create and verify a server-side snapshot |
+| `GET /api/v1/maintenance/status` | Installation administrator only. Aggregate `workers`, `traffic`, `backup`, `follow_up` and `checks` across projects. See [maintenance checks](backup.md#read-the-maintenance-report). |
+| `POST /api/v1/maintenance/backup` | Installation administrator creates a local snapshot after integrity and foreign key checks. Returns `file`, `bytes`, `sha256` and `at`. |
+| `POST /api/v1/maintenance/verify-backup` | Installation administrator rehearses the latest restore and records its receipt. Empty request body. Returns `ok`, `fenced`, `schema`, `sha256`, `at` and `counts`. The host retains all key material and snapshot bytes. |
 | `POST /api/v1/enroll` | Exchange a one-time `code` and `protocol: 1` for a worker credential |
 | `POST /hooks/{connection_id}` | Signed provider event. Exact bytes and account identity are validated before ingestion. |
 
@@ -34,7 +36,7 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `PUT /agents/{id}/profile` | Update `role`, `models` and `capabilities` while preserving the pinned client, account and environment |
 | `GET /agents/{id}/diagnostics`, `POST /agents/{id}/observations` | Inspect actual evidence, optionally for a `probe_id`. A logged-in owner can record a separate `capability`, `finding`, `client_version` and `evidence`. |
 | `PUT /agents/{id}/permissions`, `POST /agents/{id}/ping` | Update the maximum grants or place an inbox probe |
-| `GET /workers`, `POST /workers`, `POST /workers/{id}/pair` | List nodes, register a node or replace its pending pairing code |
+| `GET /workers`, `POST /workers`, `POST /workers/{id}/pair` | List nodes with `credential_expires_at` (null for managed or unpaired), register a node or replace its pending pairing code |
 | `PUT /workers/{id}/profile` | Update `capacity` and `labels` without interrupting existing leases |
 | `PUT /agents/{id}/enabled`, `PUT /workers/{id}/enabled` | Set `enabled`. Disabling revokes credentials. |
 | `POST /heartbeat` | Worker-only resources, adapters and running run IDs. Returns capacity, lease duration and stop list. |

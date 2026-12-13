@@ -65,4 +65,6 @@ The builder exports only the Git tree at HEAD. Pass `--staged` to test the propo
 
 The smoke test starts the installed binary on a temporary loopback port with a new private home. It claims the prepared project, approves synthetic work, verifies session continuation and restores a checked snapshot in a fenced directory. It uses no external account.
 
+To include the optional export path, install `age` and `age-keygen` on the test host and pass `--age` to the installed Python invocation of `scripts/smoke.py`. The test generates a temporary identity, encrypts only the test snapshot, decrypts it and checks the original digest before rehearsing recovery. Never use a production identity in the test.
+
 Report security concerns through the [private reporting procedure](SECURITY.md). Keep changes scoped to one outcome and include the commands used to verify it.

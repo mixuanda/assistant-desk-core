@@ -2466,3 +2466,77 @@ footer.actions {
 .ws-table tr:nth-child(even) {
   background: #f7f9fd;
 }
+
+.maint-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.maint-summary,
+.maint-summary > div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-wrap: wrap;
+}
+.maint-summary {
+  justify-content: space-between;
+  padding: 3px 0;
+}
+.maint-summary > div > svg {
+  color: var(--accent);
+}
+.maint-summary span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.maintenance .panel-title h2 > svg {
+  color: var(--muted);
+}
+.maintenance .stack {
+  min-width: 0;
+}
+.maintenance p {
+  font-size: 13px;
+}
+.maintenance .signal-ok {
+  color: var(--green);
+}
+.maintenance .signal-review {
+  color: #a4650b;
+}
+.maint-latest {
+  display: grid;
+  gap: 6px;
+}
+.maint-latest code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.maintenance .copytext {
+  margin-top: 5px;
+}
+.maintenance .copytext code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.maintenance .panel-title {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 1040px) {
+  .maint-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .maintenance .actions button {
+    width: 100%;
+  }
+  .maint-summary span {
+    width: 100%;
+  }
+}
