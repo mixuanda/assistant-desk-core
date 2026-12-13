@@ -1,0 +1,11 @@
+# Assistant Desk Core downloads
+
+This branch holds reproducible distribution files. Use [the main branch](https://github.com/mixuanda/assistant-desk-core) for development and [Releases](https://github.com/mixuanda/assistant-desk-core/releases) for notes and links pinned to an exact build.
+
+## 0.1.0
+
+- [Source tag](https://github.com/mixuanda/assistant-desk-core/tree/v0.1.0) at `b853aa086fad2a034fd615474d72a3889491f84d`
+- [Download directory](0.1.0) with the source archive, prebuilt wheel, hashed Python requirements, CycloneDX inventory and SHA-256 manifest
+- [Install](https://github.com/mixuanda/assistant-desk-core/blob/v0.1.0/docs/installation.md) · [Verify and rebuild](https://github.com/mixuanda/assistant-desk-core/blob/v0.1.0/CONTRIBUTING.md#build-and-test-a-release) · [Compatibility](https://github.com/mixuanda/assistant-desk-core/blob/v0.1.0/docs/compatibility.md)
+
+Check the SHA-256 manifest from the directory containing the five files before installation. Verify release checksums through a trusted channel. The ADC source and wheel include the MIT license. The wheel also includes bundled browser dependency notices.
