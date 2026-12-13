@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
 from ..security import digest, json_text, now
@@ -23,6 +24,20 @@ def verify_mac(secret, content, signature):
 def fresh(timestamp, window=300):
     if abs(now() - int(timestamp)) > window:
         raise AdapterError("Stale callback")
+
+
+def instant_ms(value):
+    """Provider time is optional evidence. Never infer a local offset or substitute read time."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is not None:
+            delta = parsed - datetime(1970, 1, 1, tzinfo=UTC)
+            return (delta.days * 86400 + delta.seconds) * 1000 + delta.microseconds // 1000
+    except (ValueError, OverflowError):
+        pass
+    return None
 
 
 class Slack(Adapter):
@@ -460,7 +475,7 @@ class Linear(Adapter):
         kind = self.activities[op]
         result = await self.gql(
             "mutation($input:AgentActivityCreateInput!){agentActivityCreate(input:$input)"
-            "{success agentActivity{id user{id} agentSession{id}}}}",
+            "{success agentActivity{id createdAt user{id} agentSession{id}}}}",
             {"input": {"agentSessionId": p["session"], "content": {"type": kind, "body": p["text"]}}},
         )
         if result["agentActivity"]["agentSession"]["id"] != p["session"]:
@@ -623,6 +638,7 @@ class Linear(Adapter):
             source = {
                 "session": s["id"],
                 "event_ms": int(data["webhookTimestamp"]),
+                "session_created_ms": instant_ms(s.get("createdAt")),
                 "issue_state": (issue.get("state") or {}).get("type"),
                 "issue_url": issue.get("url"),
                 "issue": s.get("issueId") or issue.get("id"),

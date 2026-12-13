@@ -470,7 +470,7 @@ function Connect({ initial }: { initial: Connection }) {
             "Latest writeback": proof?.last_writeback?.status,
             ...(proof?.last_reply_check
               ? {
-                  "Last reply check":
+                  "Last readback":
                     titleCase(proof.last_reply_check.state) +
                     " · " +
                     fullTime(proof.last_reply_check.at),
@@ -870,6 +870,9 @@ function IncomingData({
     p + "/incoming/" + entry.id,
   );
   if (!event) return <Wait error={error} />;
+  const clock = event.first_action_check?.first_activity;
+  const duration = (ms?: number | null) =>
+    ms == null ? "Unknown" : (ms / 1000).toFixed(3) + " s";
   return (
     <div className="stack">
       <p className="prose">{event.summary}</p>
@@ -930,16 +933,29 @@ function IncomingData({
           <small>
             Source readback · {event.first_action_check?.state || "unverified"}
           </small>
-          {event.first_action_check?.first_activity?.elapsed_to_check_ms !=
-            null && (
-            <small>
-              Webhook to verified read ·{" "}
-              {(
-                event.first_action_check.first_activity.elapsed_to_check_ms /
-                1000
-              ).toFixed(2)}{" "}
-              s. Check the original client separately for visibility.
-            </small>
+          {clock && (
+            <>
+              <small>
+                Session created to activity recorded ·{" "}
+                {duration(clock.session_to_activity_ms)}
+              </small>
+              <small>
+                Webhook to activity recorded ·{" "}
+                {duration(clock.webhook_to_activity_ms)}
+              </small>
+              <small>
+                Approval wait ·{" "}
+                {clock.approval_wait_seconds == null
+                  ? "Unknown"
+                  : clock.approval_wait_seconds + " s (whole seconds)"}
+              </small>
+              <small>
+                Webhook to verified read · {duration(clock.elapsed_to_check_ms)}
+              </small>
+              <small>
+                Check the original client separately for visibility.
+              </small>
+            </>
           )}
           <CopyText text={event.first_action} />
         </div>

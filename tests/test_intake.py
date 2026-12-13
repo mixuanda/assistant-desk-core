@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+from datetime import UTC, datetime
 
 import pytest
 from conftest import external, post
@@ -209,20 +210,43 @@ def test_stale_progress_cannot_post_after_input_decision(client, monkeypatch, ac
     assert not asyncio.run(integrations.execute_one(c.store))
 
 
-def test_first_receipt_does_not_authorize_execution_or_claim_live_latency(client, monkeypatch):
+@pytest.mark.parametrize("clock", ["precise", "missing", "invalid", "reversed", "timezone"])
+def test_first_receipt_does_not_authorize_execution_or_claim_live_latency(client, monkeypatch, clock):
     c = client
     send, _ = setup(c, monkeypatch)
     sent = []
+    stamp = now() - 20
+
+    def timestamp(delta):
+        return datetime.fromtimestamp(stamp + delta, UTC).isoformat(timespec="milliseconds")
+
+    start = timestamp(-2)
+    recorded = timestamp(8.001)
+    if clock == "missing":
+        start = recorded = None
+    if clock == "invalid":
+        start = "invalid"
+        recorded = "2026-01-01T00:00:01"
+    if clock == "reversed":
+        recorded = timestamp(-3)
+    if clock == "timezone":
+        recorded = timestamp(8).replace("+00:00", "Z")
 
     async def call(self, query, variables=None):
         session = {"id": "session", "appUser": {"id": "app"}}
         if "agentSession(id:" in query:
             return session
         if "agentActivityCreate(" in query:
+            assert "createdAt" in query
             sent.append(variables["input"])
             return {
                 "success": True,
-                "agentActivity": {"id": "one", "user": {"id": "app"}, "agentSession": session},
+                "agentActivity": {
+                    "id": "one",
+                    "user": {"id": "app"},
+                    "agentSession": session,
+                    "createdAt": recorded,
+                },
             }
         assert "agentActivity(id:" in query
         return {
@@ -233,7 +257,9 @@ def test_first_receipt_does_not_authorize_execution_or_claim_live_latency(client
         }
 
     monkeypatch.setattr(Linear, "gql", call)
-    path = "/incoming/" + send(created())["id"]
+    body = created()
+    body["agentSession"]["createdAt"] = start
+    path = "/incoming/" + send(body, webhookTimestamp=stamp * 1000)["id"]
     ref = read(c, path)["first_action"]
     gate = next(g for g in read(c, "/approvals") if g["action_id"] == ref)
     post(c, "/approvals/" + gate["id"], dict(approve=True, note="Confirm receipt only"))
@@ -245,6 +271,11 @@ def test_first_receipt_does_not_authorize_execution_or_claim_live_latency(client
     check = post(c, "/actions/" + ref + "/verify-reply")
     assert check["state"] == "matched" and check["first_activity"]["elapsed_to_check_ms"] >= 0
     assert read(c, path)["first_action_check"] == check
+    timing = check["first_activity"]
+    assert timing["approval_wait_seconds"] >= 0 and timing["elapsed_to_check_ms"] >= 20000
+    assert timing["session_to_activity_ms"] == {"precise": 10001, "timezone": 10000}.get(clock)
+    assert timing["webhook_to_activity_ms"] == {"precise": 8001, "timezone": 8000}.get(clock)
+    assert "visible" not in timing
 
 
 @pytest.mark.parametrize(

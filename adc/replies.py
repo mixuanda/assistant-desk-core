@@ -5,6 +5,7 @@ import time
 
 from . import drafts, integrations
 from .adapters import ADAPTERS, AdapterError
+from .adapters.collaboration import instant_ms
 from .events import emit
 from .security import now, require
 
@@ -55,6 +56,34 @@ def describe(tx, item):
     connection = tx.get("connections", item["project_id"], item["connection_id"])
     if info := checkable(tx, connection, item):
         return {**info, "last": latest(tx, item["project_id"], action=item["id"])}
+
+
+def activity_timing(tx, item, source):
+    """Separate provider, approval and readback clocks. None proves client display time."""
+    webhook = source["event_ms"]
+    session = source.get("session_created_ms")
+    created = instant_ms((item["result"].get("agentActivity") or {}).get("createdAt"))
+    gate = tx.one(
+        "SELECT created_at,decided_at FROM approvals WHERE project_id=? AND action_id=? "
+        "AND kind='founder' AND status='approved'",
+        item["project_id"],
+        item["id"],
+    )
+    checked = time.time_ns() // 1_000_000
+
+    def elapsed(start, end):
+        return end - start if type(start) is int and type(end) is int and end >= start else None
+
+    return {
+        "webhook_ms": webhook,
+        "session_created_ms": session,
+        "activity_created_ms": created,
+        "session_to_activity_ms": elapsed(session, created),
+        "webhook_to_activity_ms": elapsed(webhook, created),
+        "approval_wait_seconds": elapsed(gate["created_at"], gate["decided_at"]) if gate else None,
+        "checked_ms": checked,
+        "elapsed_to_check_ms": elapsed(webhook, checked),
+    }
 
 
 async def verify(store, actor, key):
@@ -136,13 +165,8 @@ async def verify(store, actor, key):
             first = tx.one(
                 "SELECT source_json FROM incoming WHERE first_action=? AND project_id=?", key, pid
             )
-            if first and (ms := first["source_json"].get("event_ms")):
-                checked_ms = time.time_ns() // 1_000_000
-                report["first_activity"] = {
-                    "webhook_ms": ms,
-                    "checked_ms": checked_ms,
-                    "elapsed_to_check_ms": checked_ms - ms if checked_ms >= ms else None,
-                }
+            if first and first["source_json"].get("event_ms"):
+                report["first_activity"] = activity_timing(tx, item, first["source_json"])
             tx.sql(
                 "UPDATE incoming SET status='handled' WHERE reply_action=? AND status='reply_pending'",
                 key,

@@ -338,7 +338,12 @@ export type Incoming = {
   first_action_status?: string;
   first_action_check?: {
     state: string;
-    first_activity?: { elapsed_to_check_ms?: number };
+    first_activity?: {
+      elapsed_to_check_ms?: number | null;
+      session_to_activity_ms?: number | null;
+      webhook_to_activity_ms?: number | null;
+      approval_wait_seconds?: number | null;
+    };
   };
   reply_action?: string;
   reply_action_status?: string;
