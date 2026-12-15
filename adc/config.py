@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .mcp_policy import PERSONAL_CALLBACKS
+from .mcp_policy import COMPANIONS, PERSONAL_CALLBACKS
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 MODES = ("local", "tailscale", "cloudflare", "hybrid", "reverse-proxy")
@@ -103,10 +103,15 @@ class Settings:
             if (
                 self.oauth_redirects
                 or len(set(self.personal_clients)) != len(self.personal_clients)
-                or not set(self.personal_clients) <= PERSONAL_CALLBACKS.keys()
+                or not set(self.personal_clients) <= PERSONAL_CALLBACKS.keys() | set(COMPANIONS.values())
+                or any(
+                    extra in self.personal_clients and vendor not in self.personal_clients
+                    for vendor, extra in COMPANIONS.items()
+                )
             ):
                 raise ValueError(
-                    "Choose chatgpt and/or cowork once in ADC_MCP_PERSONAL_CLIENTS. Clear ADC_MCP_REDIRECTS."
+                    "Use chatgpt (optionally dot) and/or cowork (optionally duet) once in "
+                    "ADC_MCP_PERSONAL_CLIENTS. Clear ADC_MCP_REDIRECTS."
                 )
             if (
                 self.mcp_base in {self.origin, self.events_base, self.worker_base}
@@ -150,7 +155,10 @@ class Settings:
 
     @property
     def mcp_redirects(self):
-        return tuple(PERSONAL_CALLBACKS[p] for p in self.personal_clients) or self.oauth_redirects
+        return (
+            tuple(PERSONAL_CALLBACKS[p] for p in self.personal_clients if p in PERSONAL_CALLBACKS)
+            or self.oauth_redirects
+        )
 
     @property
     def private_mcp(self):

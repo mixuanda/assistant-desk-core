@@ -17,8 +17,10 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
     grants = defaultdict(list)
     refresh = set()
     latest = {}
+    modes = defaultdict(set)
     for row in tx.sql(
-        """SELECT c.subject,c.kind,c.scopes,c.last_used,o.redirects FROM credentials c
+        """SELECT c.subject,c.kind,c.scopes,c.last_used,c.alternate_subject,c.alternate_last_used,
+                  o.redirects FROM credentials c
         JOIN agents a ON a.id=c.subject AND a.project_id=c.project_id
         LEFT JOIN oauth_clients o ON o.id=c.client_id
         WHERE a.project_id=? AND a.adapter='external' AND a.enabled=1
@@ -29,19 +31,27 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
         tx.mcp_resource,
     ):
         subject = row["subject"]
+        other = row["alternate_subject"]
+        if subject not in clients or (other and other not in clients):
+            continue
         if row["kind"] != "agent" and not grant_allowed(
-            tx.settings, row["redirects"] or [], clients[subject], row["scopes"]
+            tx.settings, row["redirects"] or [], clients[subject], row["scopes"], clients.get(other)
         ):
             continue
-        scopes = set(row["scopes"]).intersection(clients[subject]["permissions"])
-        if not scopes or (execution_only and "execute" not in scopes):
-            continue
-        if row["kind"] == "refresh":
-            refresh.add(subject)
-            continue
-        grants[subject].append(scopes)
-        if row["last_used"]:
-            latest[subject] = max(latest.get(subject, 0), row["last_used"])
+        for ident, used in ((subject, row["last_used"]), (other, row["alternate_last_used"])):
+            if not ident:
+                continue
+            scopes = set(row["scopes"]).intersection(clients[ident]["permissions"])
+            if not scopes or (execution_only and "execute" not in scopes):
+                continue
+            if row["kind"] == "refresh":
+                refresh.add(ident)
+                continue
+            grants[ident].append(scopes)
+            if row["kind"] == "mcp":
+                modes[ident].add("shared" if other else "dedicated")
+            if used:
+                latest[ident] = max(latest.get(ident, 0), used)
 
     result = {}
     for ident, agent in clients.items():
@@ -62,6 +72,7 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
         result[ident] = {
             "state": state,
             "last_contact_at": contact,
+            "oauth_modes": sorted(modes[ident]),
             "can_dispatch": any("dispatch" in g for g in active),
             "can_coordinate": any({"read", "dispatch", "inbox"} <= g for g in active),
             "can_acknowledge": any("inbox" in g for g in active),

@@ -21,7 +21,7 @@ ADC has one database-backed source of state. Host settings select the installati
 | `ADC_WEBHOOK_HOSTS` | Empty | Comma-separated, lowercase exact hostnames approved for outbound deliveries. No wildcards, schemes or ports. |
 | `ADC_MCP_EVENT_HOSTS` | Empty | Exact trusted callback hostnames for [MCP Events](mcp-events.md). Disabled when empty. Independent of the owner webhook list. |
 | `ADC_MCP_REDIRECTS` | Empty | Comma-separated exact trusted callbacks for generic OAuth clients. Empty disables generic registration. |
-| `ADC_MCP_PERSONAL_CLIENTS` | Empty | Optional `chatgpt` and/or `cowork` separated by a comma. Requires a [dedicated HTTPS origin](personal-mcp.md) and empty `ADC_MCP_REDIRECTS`. The stdio bridge uses only a loopback URL in this mode. |
+| `ADC_MCP_PERSONAL_CLIENTS` | Empty | Enable `chatgpt` and/or `cowork`. Optionally add `dot` with `chatgpt` and `duet` with `cowork`, separated by commas. This offers new choices during owner consent. Existing grants keep their identities. Requires a [dedicated HTTPS origin](personal-mcp.md) and empty `ADC_MCP_REDIRECTS`. The stdio bridge uses only a loopback URL in this mode. |
 | `ADC_TOKEN_FILE` or `ADC_TOKEN` | Empty | Scoped bearer for the stdio bridge only. A private file takes precedence. |
 | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` | Empty | Optional machine credentials for a worker or bridge behind Access. Set both on that client, never in the ADC server image. |
 

@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.8.1. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.9.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -31,6 +31,7 @@ This matrix describes ADC 0.8.1. A provider may document an interface while an i
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
 | MCP public-client OAuth | Protocol checks | Exact redirect, issuer identification, owner consent, S256, code exchange, refresh rotation and reuse rejection. |
 | [Personal MCP over HTTPS](personal-mcp.md) | Verified with synthetic clients | A dedicated Cloudflare Tunnel to an isolated ARM64 instance. SDK registration, private browser approval and denial, role and provider isolation, two local task results and receipts. Callback interception kept this separate from real vendor sessions. |
+| [Shared identity choice](personal-mcp.md#choose-the-connection) | Verified locally | SDK 1.30.0, private browser consent and synthetic vendor callbacks. Dedicated and paired sign-ins, per-call selection, permission reductions, rotation, revocation and continuation diagnostics. Test actual signed-in surfaces separately. |
 | [MCP Events](mcp-events.md) | Local contract checks | Discovery, signed challenge, TLS hostname verification, filtering, restart, renewal, delivery, key rotation and revocation with isolated receivers. Test actual Work and Dot accounts separately. |
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
 | Five network layouts | Local checks | [Routing](networking.md), private consent, signed webhook, paired node and synthetic RS256 Access assertions. Verify [Access](cloudflare.md) and all edge policies against the chosen tenant. |
@@ -44,16 +45,16 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 
 | Client | Forward path | Live result / continuation | Reverse path to verify |
 | --- | --- | --- | --- |
-| ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Personal web chat confirmed on 0.5.1 for a targeted probe, one owner-approved local text job, result readback and receipt | Native MCP Events, delivery, idle wake-up and renewal separately |
-| Dot | Independent external credential | Unknown | Dot-only receipt, wake-up and renewal |
+| ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Personal web chat confirmed on 0.8.1 for a targeted probe, owner-approved text job, original-session continuation, readback and receipts | Native MCP Events, delivery, idle wake-up and renewal separately |
+| Dot | Dedicated grant or explicit ChatGPT pair | Observed ChatGPT during the 0.8.1 identity check. Native selection on 0.9.0 needs verification. | Verify Dot identity, receipt, wake-up and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
 | Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Paired worker, approvals, readback and thread resume verified |
 | Codex Cloud | Official connector or authorized task host if available | Unknown | Check cloud-specific events and execution ownership |
 | Business Workspace Agent | Organization-authorized MCP where available | Unknown | Verify workspace policy and per-agent inbox |
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
-| Duet | Separate coordinator credential | Unknown | Independent polling or official subscription if available |
+| Duet | Dedicated grant or explicit Cowork pair | Observed Cowork during the 0.8.1 identity check. Native selection on 0.9.0 needs verification. | Verify Duet identity and inbox polling. Test subscriptions with a dedicated grant. |
 | Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | Paired worker, approvals, readback and session resume verified |
-| Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Personal mobile session confirmed on 0.5.1 for a targeted probe, one owner-approved local text job, result readback and receipt | Client-native wake-up and renewal still require a separate check |
+| Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Personal mobile session confirmed on 0.8.1 for a targeted probe, owner-approved text job, original-session continuation, readback and receipts | Client-native wake-up and renewal still require a separate check |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
 | Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
 | Antigravity CLI | Experimental `agy` worker or separate external identity | Signed-in CLI 1.5.30 on Linux ARM64. Structured stdin, two approved turns, matching conversation ID, correct recall and reported token counts. | Worker poll verified. Client-native wake-up untested. |

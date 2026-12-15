@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 · 2026-12-15
+
+- Added [personal OAuth choices](docs/personal-mcp.md) for Dot and Duet on the existing endpoints. Use a dedicated grant or let a trusted ChatGPT/Dot or Cowork/Duet pair select an identity on each tool call. Any holder of a shared credential can act as either approved identity.
+- Added separate contact evidence and identity checks on the dashboard. Shared grants require explicit selection for work and use inbox polling. Existing credentials stay single on [schema 18](docs/migration.md).
+- Added [private continuation receipts](docs/mcp.md#continuation-receipts) so an owner can distinguish invalid arguments, missing access and a different requester. Earlier calls have no retrospective evidence.
+- Extended the [offline SDK check](docs/acceptance.md#independent-coordinator-check) for both shared connections. Verify each real client separately before relying on it.
+
 ## 0.8.1 · 2026-12-14
 
 - Fixed an integration that could run on a bundled worker but could never receive final sign-off. Explicitly select [final text as the deliverable](docs/delivery-reviews.md#choose-the-integrated-artifact) when appropriate. Download and check the exact recorded UTF-8 text. File and build integrations require an external executor that reports the artifact.

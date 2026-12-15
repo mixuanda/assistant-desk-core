@@ -16,6 +16,8 @@ from ..identity import AGENT_GRANTS, Actor, issue
 from ..mcp_policy import (
     PERSONAL_SCOPES,
     eligible,
+    grant_allowed,
+    providers_for,
     registration_allowed,
     required_provider,
 )
@@ -34,6 +36,7 @@ class PublicClient(BaseModel):
 class Consent(Model):
     project_id: Identifier
     agent_id: Identifier | None = None
+    alternate_agent_id: Identifier | None = None
     allow: bool
 
 
@@ -103,13 +106,16 @@ def callback(cfg, data, **response):
 
 def validate_pending(tx, data):
     record = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", data["client_id"])
+    # Pending requests from older releases only offered the original single provider.
+    offered = data.get("providers", [data["provider"]] if data.get("provider") else [])
     require(
         record
         and data["redirect_uri"] in record["redirects"]
         and registration_allowed(tx.settings, record["redirects"])
         and data["resource"] == tx.mcp_resource
         and set(data["scopes"]) <= scopes_for(tx.settings)
-        and data.get("provider") == required_provider(tx.settings, data["redirect_uri"]),
+        and data.get("provider") == required_provider(tx.settings, data["redirect_uri"])
+        and tuple(offered) == providers_for(tx.settings, data["redirect_uri"]),
         "MCP configuration changed. Start again.",
         400,
     )
@@ -183,6 +189,7 @@ def authorize(
             "scopes": scopes,
             "resource": resource,
             "provider": required_provider(cfg, redirect_uri),
+            "providers": list(providers_for(cfg, redirect_uri)),
         }
         # Only redirect after verifying the exact registered return address.
         error = None
@@ -208,8 +215,27 @@ def consent_info(pending: str, request: Request, actor: Actor = Depends(current_
         validate_pending(tx, data)
         return {
             key: data.get(key)
-            for key in ("name", "client_id", "redirect_uri", "scopes", "resource", "provider")
+            for key in (
+                "name",
+                "client_id",
+                "redirect_uri",
+                "scopes",
+                "resource",
+                "provider",
+                "providers",
+            )
         }
+
+
+def check_selection(tx, pid, subject, alternate_id, scopes, redirects):
+    agent = tx.get("agents", pid, subject)
+    alternate = tx.get("agents", pid, alternate_id) if alternate_id else None
+    require(
+        eligible(agent, scopes, None)
+        and grant_allowed(tx.settings, redirects, agent, scopes, alternate),
+        "The selected identities are not eligible for this callback and these permissions",
+        403,
+    )
 
 
 @router.post("/api/v1/consent/{pending}")
@@ -230,13 +256,20 @@ def consent(pending: str, body: Consent, request: Request, actor: Actor = Depend
         if not body.allow:
             return {"redirect": callback(tx.settings, data, error="access_denied")}
         require(body.agent_id, "Choose an agent", 422)
-        agent = tx.get("agents", body.project_id, body.agent_id)
-        require(
-            eligible(agent, data["scopes"], data.get("provider")),
-            "The selected agent is not eligible for this callback and these permissions",
-            403,
+        check_selection(
+            tx,
+            body.project_id,
+            body.agent_id,
+            body.alternate_agent_id,
+            data["scopes"],
+            [data["redirect_uri"]],
         )
-        data.update(project=body.project_id, subject=body.agent_id, family=uid("family"))
+        data.update(
+            project=body.project_id,
+            subject=body.agent_id,
+            alternate_subject=body.alternate_agent_id,
+            family=uid("family"),
+        )
         code = put_state(tx, "code", data, 90)
         emit(
             tx,
@@ -246,6 +279,7 @@ def consent(pending: str, body: Consent, request: Request, actor: Actor = Depend
             client_id=data["client_id"],
             agent_id=body.agent_id,
             scopes=data["scopes"],
+            **({"alternate_agent_id": body.alternate_agent_id} if body.alternate_agent_id else {}),
         )
         return {"redirect": callback(tx.settings, data, code=code)}
 
@@ -258,7 +292,8 @@ def exchange(store, params):
         if params.get("grant_type") == "authorization_code":
             data = read_state(tx, "code", params.get("code", ""), True)
             validate_pending(tx, data)
-            provider = data.get("provider")
+            redirects = [data["redirect_uri"]]
+            alternate = data.get("alternate_subject")
             verifier = params.get("code_verifier", "")
             require(
                 data["client_id"] == client
@@ -292,7 +327,8 @@ def exchange(store, params):
                 "invalid_grant",
                 400,
             )
-            provider = required_provider(store.settings, registered["redirects"][0])
+            redirects = registered["redirects"]
+            alternate = entry["alternate_subject"]
             pid, subject, scopes, family = (
                 entry["project_id"],
                 entry["subject"],
@@ -310,14 +346,15 @@ def exchange(store, params):
                 return {"error": "invalid_grant"}
         else:
             raise HTTPException(400, "unsupported_grant_type")
-        agent = tx.get("agents", pid, subject)
-        require(eligible(agent, scopes, provider), "invalid_grant", 400)
+        check_selection(tx, pid, subject, alternate, scopes, redirects)
         access = issue(tx, "mcp", subject, pid, scopes, "MCP access", 3600, family)
         refresh = issue(tx, "refresh", subject, pid, scopes, "MCP refresh", 30 * 86400, family)
         tx.sql(
-            "UPDATE credentials SET client_id=?,resource=? WHERE family=? AND revoked_at IS NULL",
+            "UPDATE credentials SET client_id=?,resource=?,alternate_subject=? "
+            "WHERE family=? AND revoked_at IS NULL",
             client,
             resource,
+            alternate,
             family,
         )
         return {

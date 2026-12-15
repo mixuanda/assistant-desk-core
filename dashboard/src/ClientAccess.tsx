@@ -40,6 +40,17 @@ export function AccessSummary({ agent }: { agent: Agent }) {
           "Last use": access.last_contact_at
             ? fullTime(access.last_contact_at)
             : "No recorded use",
+          ...(access.oauth_modes?.length
+            ? {
+                "OAuth access": access.oauth_modes
+                  .map((mode) =>
+                    mode === "shared"
+                      ? "Shared · choose per call"
+                      : "Single identity",
+                  )
+                  .join(" / "),
+              }
+            : {}),
           ...(agent.role === "coordinator" ||
           agent.permissions.includes("dispatch")
             ? {

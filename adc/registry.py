@@ -286,6 +286,15 @@ def agents(request: Request, actor: Actor = Depends(reader)):
         return list_agents(tx, actor.project, store.settings.lease_seconds)
 
 
+def invalidate_mcp_codes(tx, agent_id):
+    # A consent awaiting exchange must not regain authority if access is restored.
+    tx.sql(
+        "DELETE FROM oauth_states WHERE purpose='code' AND ? IN "
+        "(json_extract(payload,'$.subject'),json_extract(payload,'$.alternate_subject'))",
+        agent_id,
+    )
+
+
 def revoke_subscriptions(tx, agent_id):
     tx.sql("UPDATE subscriptions SET status='revoked',encrypted=NULL WHERE agent_id=?", agent_id)
     tx.sql(
@@ -308,8 +317,11 @@ def permissions(agent_id: str, body: Grants, request: Request, actor: Actor = De
             revoke_subscriptions(tx, agent_id)
         if removed:
             # A later grant must not silently restore privileges on an older credential.
+            invalidate_mcp_codes(tx, agent_id)
             for record in tx.all(
-                "SELECT id,scopes FROM credentials WHERE subject=? AND revoked_at IS NULL", agent_id
+                "SELECT id,scopes FROM credentials WHERE (subject=? OR alternate_subject=?) AND revoked_at IS NULL",
+                agent_id,
+                agent_id,
             ):
                 scopes = sorted(set(record["scopes"]) - removed)
                 if scopes:
@@ -333,11 +345,13 @@ def enabled(
         tx.edit(resource, item_id, enabled=body.enabled)
         if not body.enabled:
             tx.sql(
-                "UPDATE credentials SET revoked_at=? WHERE subject=? AND revoked_at IS NULL",
+                "UPDATE credentials SET revoked_at=? WHERE (subject=? OR alternate_subject=?) AND revoked_at IS NULL",
                 now(),
+                item_id,
                 item_id,
             )
             if resource == "agents":
+                invalidate_mcp_codes(tx, item_id)
                 tx.edit("agents", item_id, last_seen=None)
                 revoke_subscriptions(tx, item_id)
                 revoke_grants(tx, actor, agent_id=item_id)
@@ -386,6 +400,16 @@ def edit_agent(agent_id: str, body: AgentProfile, request: Request, actor: Actor
             ),
             "Complete or cancel work using that model first",
         )
+        if agent["role"] != body.role and tx.settings.personal_clients:
+            # Do not revive personal coordinator grants by changing a role back.
+            invalidate_mcp_codes(tx, agent_id)
+            tx.sql(
+                "UPDATE credentials SET revoked_at=? WHERE kind IN ('mcp','refresh') "
+                "AND (subject=? OR alternate_subject=?) AND revoked_at IS NULL",
+                now(),
+                agent_id,
+                agent_id,
+            )
         tx.edit("agents", agent_id, **body.model_dump())
         emit(
             tx, actor.project, actor.id, "agent.profile_updated", agent_id=agent_id, **body.model_dump()

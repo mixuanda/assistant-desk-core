@@ -12,7 +12,7 @@ Open **Agents**. Coordinators send work and receive updates. Executors run assig
 
 1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work, Gemini, ChatGPT chat and Claude Cowork. Keep the matching worker under its own identity.
 2. Review the proposed `read`, `dispatch` and `inbox` permissions. Registering an identity neither issues a credential nor connects a vendor account. Keep `execute`, `approve` and `tools` off for a coordinator that only delegates.
-3. Select **Set up** on the right card. Verify the project and agent IDs. Connect an authorized [MCP client](mcp.md) or use [REST](api.md). Each client needs its own credential. Start with inbox access for a probe. Use a single grant with all three permissions for the full delegation check.
+3. Select **Set up** on the right card. Verify the project and agent IDs. Connect an authorized [MCP client](mcp.md) or use [REST](api.md). Prefer a dedicated grant for each client. If the vendor shares one connector, see [explicit per-call selection](personal-mcp.md#choose-the-connection). Start with inbox access for a probe. Use a single grant with all three permissions for the full delegation check.
 4. Call `whoami` in the client. Compare its provider, role, boundary, IDs and grants. Select **Send inbox probe**. The optional **Copy MCP check instructions** targets only that probe. Confirm the exact ID and receipt. Record whether a client needed to be opened manually.
 5. In a disposable project call `list_agents`, select the local text analyst and use `submit_task` with a unique request ID and synthetic text. Follow any required approval, read the result with `get_task` and acknowledge the corresponding `task.succeeded` event. Check **View identity → Evidence & diagnostics → Latest delegated task** for this coordinator. Compare the task ID, executor, attempt and acknowledgment. A delegated task is distinct from work the same client executed itself.
 
@@ -22,7 +22,7 @@ For a claimed project with neither name registered, an operator can use the [add
 adc configure PROJECT_ID examples/coordinators.json --output /private/coordinators.json
 ```
 
-This adds two client identities. Use [the separate personal client setup](personal-mcp.md) for hosted ChatGPT chat and Claude Cowork. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
+This adds two client identities. Use [personal client setup](personal-mcp.md) to choose the hosted credentials for each identity. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
 
 ### Read an external client's status
 
@@ -52,13 +52,13 @@ Use this procedure separately for each row below. For Codex CLI, Claude Code, An
 | --- | --- | --- |
 | Local model server | [Pair a worker and pin a loopback model](local-model.md). No consumer account is required. | Verify the exact model ID, text result, usage and continuation on the same node. |
 | ChatGPT / Pro | Check account support and use the [personal chat profile](personal-mcp.md#connect-each-client) with the verified callback. | Test one tool call. Validate MCP event delivery and idle wake-up separately. A subscription does not authorize a server API key. |
-| Dot | Register its own coordinator identity and MCP grant only where supported. | Require Dot's own `whoami` and receipt. An acknowledgment from ChatGPT or Work is insufficient. |
+| Dot | Register a coordinator. Choose dedicated access or the optional ChatGPT pair with `as_identity=dot`. | Require Dot's own `whoami` and receipt. An acknowledgment from ChatGPT or Work is insufficient. |
 | Work | Register another identity. Select the boundary of the actual account and inspect workspace policy. | Test access, polling and delivery independently. Never reuse a Dot grant. |
 | Codex CLI | Follow [worker pairing](workers.md) for execution. For a coordinating CLI, configure [Codex MCP](mcp.md) with a separate external identity. | Check actual CLI process result, provider thread ID and continuation. |
 | Codex Cloud | Use only an officially supported cloud connector, scoped task client or persistent job environment that permits the worker protocol. | No generic account-based cloud launch endpoint is assumed. If no supported path exists, use a manual handoff. |
 | Business Workspace Agent | Get administrator approval for the intended organization and tool scopes. Bind a distinct external identity. | Verify access to only the intended project. A personal client test cannot qualify this account. |
 | Claude | Configure the client's supported remote connector with its own OAuth callback or supported local MCP configuration. | Verify granted tools, client-side confirmations and event support. |
-| Duet | Register an independent coordinator identity. Use only connector or event interfaces visible to that account. | Test with Duet itself. If no outbound subscription is available, use the pending inbox. |
+| Duet | Register a coordinator. Choose dedicated access or the optional Cowork pair with `as_identity=duet`. | Test with Duet itself. If no outbound subscription is available, use the pending inbox. |
 | Claude Code | Pair an isolated [Claude Code worker](workers.md) or configure MCP for a separate coordinating client. | Verify actual subprocess output and the resumed session. Avoid using a Claude web credential. |
 | Cowork | Set up the [personal Cowork profile](personal-mcp.md#connect-each-client) for hosted sessions. Check local desktop sessions separately. | Verify permitted directories and tools separately. Keep the client disabled if the interface is absent. |
 | Gemini | Select the actual Google account and an approved client interface. | Test the Gemini client separately from Google Workspace OAuth and Gemini API billing. |

@@ -483,6 +483,7 @@ function Workspace({
         {consent && (
           <Modal
             name="Authorize MCP access"
+            wide
             close={() => {
               history.replaceState(null, "", "/" + location.hash);
               setConsent(null);

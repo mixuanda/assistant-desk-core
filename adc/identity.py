@@ -29,6 +29,8 @@ class Actor:
     credential: str = ""
     role: str = ""
     interactive: bool = False
+    # Ordered pairs of (provider, immutable agent ID) approved on this exact grant.
+    mcp_identities: tuple[tuple[str, str], ...] = ()
 
     def need(self, *grants):
         require(set(grants).issubset(self.grants), "Permission denied", 403)
@@ -82,7 +84,11 @@ def grant(
         kind = "agent"
     require(kind in {"agent", "user", "worker", "session"}, "Invalid credential type", 401)
     require(allow_cookie or kind != "session", "Session must use a cookie", 401)
-    if touch and (not record["last_used"] or record["last_used"] < now() - 30):
+    if (
+        touch
+        and not record["alternate_subject"]
+        and (not record["last_used"] or record["last_used"] < now() - 30)
+    ):
         tx.edit("credentials", cid, last_used=now())
     if record["project_id"]:
         require(
@@ -113,20 +119,70 @@ def grant(
             kind == "session",
         )
     subject = tx.get("agents" if kind == "agent" else "workers", project, ident)
+    choices = ()
     if record["kind"] == "mcp":
         client = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", record["client_id"])
+        alternate = (
+            tx.get("agents", project, record["alternate_subject"])
+            if record["alternate_subject"]
+            else None
+        )
         require(
-            client and grant_allowed(tx.settings, client["redirects"], subject, record["scopes"]),
+            client
+            and grant_allowed(tx.settings, client["redirects"], subject, record["scopes"], alternate),
             "MCP client access changed",
             401,
         )
+        if tx.settings.personal_clients:
+            choices = ((subject["provider"], ident),)
+        if alternate:
+            # There is no implicit actor for discovery, resources or event subscriptions.
+            choices += ((alternate["provider"], alternate["id"]),)
+            return Actor(
+                "",
+                "choice",
+                project,
+                frozenset(record["scopes"]),
+                credential=cid,
+                mcp_identities=choices,
+            )
     require(subject["enabled"], "Identity disabled", 403)
     scopes = set(record["scopes"])
     if kind == "agent":
         scopes.intersection_update(subject["permissions"])
         if touch and (not subject["last_seen"] or subject["last_seen"] < now() - 30):
             tx.edit("agents", ident, last_seen=now())
-    return Actor(ident, kind, project, frozenset(scopes), credential=cid)
+    return Actor(ident, kind, project, frozenset(scopes), credential=cid, mcp_identities=choices)
+
+
+def selected_actor(tx: Tx, connection: Actor, provider: str) -> Actor:
+    """Resolve a single tool call. Never store the selection on a token or a session."""
+    ident = dict(connection.mcp_identities).get(provider)
+    require(ident, "This identity was not approved for this connection", 403)
+    if connection.kind != "choice":
+        return connection
+    used = "last_used" if ident == connection.mcp_identities[0][1] else "alternate_last_used"
+    at = now()
+    tx.sql(
+        f"UPDATE credentials SET {used}=? WHERE id=? AND ({used} IS NULL OR {used}<?)",
+        at,
+        connection.credential,
+        at - 30,
+    )
+    tx.sql(
+        "UPDATE agents SET last_seen=? WHERE id=? AND (last_seen IS NULL OR last_seen<?)",
+        at,
+        ident,
+        at - 30,
+    )
+    return Actor(
+        ident,
+        "agent",
+        connection.project,
+        connection.grants,
+        credential=connection.credential,
+        mcp_identities=connection.mcp_identities,
+    )
 
 
 def authenticated(request: Request, project="") -> Actor:

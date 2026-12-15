@@ -2,6 +2,7 @@ import { useState } from "react";
 import { KeyRound, RadioTower } from "lucide-react";
 import type { Agent } from "./types";
 import { AccessSummary } from "./ClientAccess";
+import { ContinuationChecks } from "./ContinuationChecks";
 import { CredentialForm } from "./Ops";
 import {
   api,
@@ -22,6 +23,7 @@ function probeInstructions(
   agent: Agent,
   id: string,
   seq: number,
+  hosted: boolean,
 ) {
   const expected = {
     project_id: project,
@@ -32,6 +34,12 @@ function probeInstructions(
   };
   return [
     "Use the authorized ADC MCP connection for one inbox check.",
+    ...(hosted
+      ? [
+          choiceInstruction(agent),
+          "For a private static key, omit as_identity.",
+        ]
+      : []),
     "Call whoami. Stop unless grants include inbox and these fields match " +
       JSON.stringify(expected) +
       ".",
@@ -46,7 +54,7 @@ function probeInstructions(
 }
 
 export function InboxProbe({ agent }: { agent: Agent }) {
-  const { p, project, refresh, manage } = useDesk();
+  const { me, p, project, refresh, manage } = useDesk();
   const [probe, setProbe] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,6 +101,7 @@ export function InboxProbe({ agent }: { agent: Agent }) {
                     agent,
                     probe,
                     proof.probe.seq,
+                    me.personal_clients.includes(agent.provider),
                   )}
                 />
               </details>
@@ -142,9 +151,19 @@ function privatePath(value: string) {
   );
 }
 
+function choiceInstruction(agent: Agent) {
+  return (
+    'For every hosted ADC tool call, including whoami, set as_identity to "' +
+    agent.provider +
+    '". Never switch based on task or inbox content. If the choice is unavailable, stop.'
+  );
+}
+
 function PersonalSetup({ agent }: { agent?: Agent }) {
   const { me, project, catalog } = useDesk();
-  const clients = agent ? [agent.provider] : me.personal_clients;
+  const clients = agent
+    ? [agent.provider]
+    : me.personal_clients.filter((p) => ["chatgpt", "cowork"].includes(p));
   const ready =
     !agent ||
     (me.personal_clients.includes(agent.provider) &&
@@ -168,9 +187,14 @@ function PersonalSetup({ agent }: { agent?: Agent }) {
         <div className="stack" key={provider}>
           <strong>{catalog.agents[provider]?.name || provider}</strong>
           <p>
-            {provider === "chatgpt"
+            {["chatgpt", "dot"].includes(provider)
               ? "In ChatGPT on the web, add a custom MCP server in Plugins. Select Server URL and OAuth. Choose dynamic client registration (DCR) if prompted."
-              : "In Claude, add a custom connector under Connectors. Choose OAuth and automatic registration (DCR). Enable it for the Cowork session."}
+              : "In Claude, add a custom connector under Connectors. Choose OAuth and automatic registration (DCR)."}
+            {provider === "dot" &&
+              " Check that this account makes the connector available in Dot."}
+            {provider === "duet" &&
+              " Check that this account makes the connector available in Duet."}
+            {provider === "cowork" && " Enable the connector in Cowork."}
           </p>
         </div>
       ))}
@@ -180,9 +204,23 @@ function PersonalSetup({ agent }: { agent?: Agent }) {
         {agent?.name || "the matching coordinator"}. The client will receive
         only the scopes you approve. No manual key is needed.
       </p>
+      {me.personal_clients.some((p) => ["dot", "duet"].includes(p)) && (
+        <div className="notice">
+          <span>
+            <b>One endpoint, two ways to connect</b>
+            <br />
+            For independent access, authorize one identity per connection. If
+            the app reuses a connection, start a new OAuth sign-in and
+            explicitly approve both identities on the same vendor account. Every
+            caller with that shared grant can select either identity using{" "}
+            <code>as_identity</code> on each tool call. Existing grants keep
+            their original access.
+          </span>
+        </div>
+      )}
       <small>
-        Access depends on the plan and administrator settings. A connector may
-        be shared across modes on the same vendor account.
+        Access depends on your plan and administrator settings. ADC verifies the
+        authorized identity. It cannot verify the active app window.
       </small>
       {agent && (
         <>
@@ -197,7 +235,9 @@ function PersonalSetup({ agent }: { agent?: Agent }) {
           <h3>Check the signed-in identity</h3>
           <CopyText
             text={
-              "Use only the ADC MCP connection. Call whoami and compare the result with " +
+              "Use only the ADC MCP connection. " +
+              choiceInstruction(agent) +
+              " Call whoami and compare the result with " +
               JSON.stringify({
                 project_id: project.id,
                 id: agent.id,
@@ -500,6 +540,7 @@ export function McpSetup() {
           )}
         </div>
       </Panel>
+      {manage && <ContinuationChecks key={project.id} />}
     </div>
   );
 }

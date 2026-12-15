@@ -6,6 +6,9 @@ PERSONAL_CALLBACKS = {
     "chatgpt": "https://chatgpt.com/connector_platform_oauth_redirect",
     "cowork": "https://claude.ai/api/mcp/auth_callback",
 }
+# A callback authenticates a vendor route. Only the owner can select the actual
+# registered identities at consent. Names supplied by a client are never evidence.
+COMPANIONS = {"chatgpt": "dot", "cowork": "duet"}
 PERSONAL_SCOPES = frozenset({"read", "inbox", "dispatch"})
 RESERVED = {"code", "state", "iss", "error", "error_description", "error_uri"}
 
@@ -41,7 +44,18 @@ def registration_allowed(cfg, redirects):
 
 
 def required_provider(cfg, callback):
-    return next((p for p in cfg.personal_clients if PERSONAL_CALLBACKS[p] == callback), None)
+    return next(
+        (p for p, uri in PERSONAL_CALLBACKS.items() if uri == callback and p in cfg.personal_clients),
+        None,
+    )
+
+
+def providers_for(cfg, callback):
+    provider = required_provider(cfg, callback)
+    if not provider:
+        return ()
+    companion = COMPANIONS[provider]
+    return (provider, companion) if companion in cfg.personal_clients else (provider,)
 
 
 def eligible(agent, scopes, provider):
@@ -63,8 +77,18 @@ def eligible(agent, scopes, provider):
     )
 
 
-def grant_allowed(cfg, redirects, agent, scopes):
+def grant_allowed(cfg, redirects, agent, scopes, alternate=None):
     if not registration_allowed(cfg, redirects):
         return False
-    # Generic grants still intersect current permissions on every call.
-    return not cfg.personal_clients or eligible(agent, scopes, required_provider(cfg, redirects[0]))
+    if not cfg.personal_clients:
+        # Generic grants still intersect current permissions on every call.
+        return alternate is None
+    allowed = providers_for(cfg, redirects[0])
+    if agent["provider"] not in allowed or not eligible(agent, scopes, agent["provider"]):
+        return False
+    return alternate is None or (
+        alternate["project_id"] == agent["project_id"]
+        and alternate["provider"] != agent["provider"]
+        and alternate["provider"] in allowed
+        and eligible(alternate, scopes, alternate["provider"])
+    )

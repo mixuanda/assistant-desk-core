@@ -1,5 +1,6 @@
 """Durable pull leases. An old executor can never finish a newer attempt."""
 
+from . import continuations
 from .adapters import interrupt_actions
 from .db import Tx
 from .events import emit, prune_mcp_events, record_once, request_payload
@@ -274,6 +275,7 @@ def reconcile(tx: Tx):
             current_run=None if state == "queued" else run["id"],
         )
     tx.sql("DELETE FROM oauth_states WHERE expires_at<=?", now())
+    tx.sql("DELETE FROM mcp_continuations WHERE at<=?", now() - continuations.RETENTION)
     prune_mcp_events(tx)
     for sub in tx.all("SELECT * FROM subscriptions WHERE expires_at<=? AND status='active'", now()):
         tx.edit("subscriptions", sub["id"], status="expired")

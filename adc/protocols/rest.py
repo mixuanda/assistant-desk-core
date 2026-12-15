@@ -2,10 +2,10 @@
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 
-from .. import queries
+from .. import continuations, queries
 from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
-from ..identity import Actor, member, reader
+from ..identity import Actor, manager, member, reader
 from ..models import Decision, Progress, Recover, Task, Workflow
 from ..orchestrator import cancel, create_task, decide, detail, recover, workflow
 from ..security import require
@@ -13,6 +13,18 @@ from ..security import require
 router = APIRouter(prefix="/api/v1/projects/{project_id}")
 key_header = Header(None, alias="Idempotency-Key", max_length=200)
 page_size = Query(50, ge=1, le=200)
+
+
+@router.get("/mcp/continuations")
+def continuation_checks(
+    request: Request,
+    actor: Actor = Depends(manager),
+    limit: int = page_size,
+    receipt: str | None = Query(None, pattern=r"^[0-9a-f]{16}$"),
+):
+    require(actor.interactive and actor.role == "owner", "Sign in as project owner", 403)
+    with request.app.state.store.tx(write=False) as tx:
+        return continuations.recent(tx, actor.project, limit, receipt)
 
 
 @router.get("/overview")

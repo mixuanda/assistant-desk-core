@@ -60,7 +60,7 @@ class Memory:
 
 
 @asynccontextmanager
-async def hosted(owner, pid, agents, provider, origin, transport):
+async def hosted(owner, pid, agents, provider, origin, transport, *, choose=None, share=None):
     memory = Memory()
     private = str(owner.base_url).rstrip("/")
     callback = CALLBACKS[provider]
@@ -86,12 +86,16 @@ async def hosted(owner, pid, agents, provider, origin, transport):
                 "Unexpected client, callback, resource or scope",
             )
             decision = {"project_id": pid, "allow": True}
+            expected = (provider, {"chatgpt": "dot", "cowork": "duet"}[provider])
+            check(info["providers"] == list(expected), "Unexpected identity choices")
             for peer, ident in agents.items():
-                if peer != provider:
+                if peer not in expected:
                     wrong = owner.post(path, json={**decision, "agent_id": ident})
-                    check(wrong.status_code == 403, "Consent crossed identities")
+                    check(wrong.status_code == 403, "Consent crossed vendors")
+            if share:
+                decision["alternate_agent_id"] = agents[share]
             response = owner.post(
-                path, json={**decision, "agent_id": agents[provider]}
+                path, json={**decision, "agent_id": agents[choose or provider]}
             ).raise_for_status()
             redirect = response.json()["redirect"]
             check(redirect.partition("?")[0] == callback, "Unexpected return URL")

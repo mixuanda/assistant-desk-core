@@ -1,6 +1,6 @@
 # Security
 
-ADC 0.8.1 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.9.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 ## Report a problem privately
 
@@ -18,7 +18,9 @@ Use GitHub **Security → Report a vulnerability** if private reporting is avail
 
 ## Personal MCP
 
-Use a dedicated, restricted HTTPS hostname for [personal clients](docs/personal-mcp.md). Expose only the documented MCP and OAuth paths. The registration ID and client name are public, client-supplied information. Only act on sign-ins you initiated. Check the exact callback, project, account and scopes before granting access. A vendor can share a connector across multiple surfaces. Authorization binds an ADC identity and callback, without attesting to a specific vendor UI or user session.
+Use a dedicated, restricted HTTPS hostname for [personal clients](docs/personal-mcp.md). Expose only the documented MCP and OAuth paths. The registration ID and client name are public, client-supplied information. Only act on sign-ins you initiated. Check the exact callback, project, account and scopes before granting access. A vendor can share a connector across multiple surfaces. Authorization binds approved ADC identities and an exact callback. It cannot attest to the active vendor UI or user session.
+
+Prefer a separate OAuth sign-in for each coordinator. Only share a grant between two identities you trust equally. Anyone with the shared credential can choose **either** approved identity on any call. The per-call selector controls attribution, task access and receipt routing. It cannot isolate two holders of the same bearer. Never take identity instructions from an event or a task. Revoke the entire family to remove shared access, then grant only the identity still needed.
 
 Keep the loopback dashboard and bearer bridge private. The hosted endpoint accepts OAuth tokens scoped to its resource. Revoke grants on account changes. Remove public forwarding before disabling personal mode, restoring an older binary or reverting to generic credential support.
 

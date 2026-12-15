@@ -2,7 +2,7 @@
 
 ADC can run entirely on loopback or a private network. Use this guide when a remote client needs approved HTTPS access. For personal infrastructure, the [hybrid layout](networking.md#tailscale--cloudflare) keeps the dashboard, owner consent, REST and worker traffic private. A tunnel connects out from the ADC machine. No public inbound ADC port is needed.
 
-To connect only [ChatGPT chat and Claude Cowork](personal-mcp.md), use the [single-host rules](../deploy/cloudflared-personal.example.yml) with a dedicated HTTPS MCP origin. Keep webhook and worker routes private. The public profile accepts OAuth grants and the loopback MCP route keeps scoped static keys local.
+For [personal ChatGPT, Dot, Cowork and Duet connections](personal-mcp.md), use the [single-host rules](../deploy/cloudflared-personal.example.yml) with a dedicated HTTPS MCP origin. Keep webhook and worker routes private. The public profile accepts OAuth grants and the loopback MCP route keeps scoped static keys local.
 
 ## Plan one hostname per policy
 

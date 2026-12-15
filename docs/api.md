@@ -14,8 +14,8 @@ Use HTTPS except for loopback. Send `Authorization: Bearer <scoped-token>` on ev
 | `POST /api/v1/login` | Local `name` and `password`. Interactive session lasts 12 hours. |
 | `POST /api/v1/logout`, `POST /api/v1/password` | Revoke this session or submit `current` and `password` to rotate the password and other personal grants |
 | `GET /api/v1/me`, `GET /api/v1/catalog` | Interactive profile, memberships, supported clients, connector operations, credentials required and scopes |
-| `GET /api/v1/consent/{pending}` | Inspect an active MCP request in the private browser session, including any required personal provider. |
-| `POST /api/v1/consent/{pending}` | Interactive project owner submits `project_id` and `allow`. An approval requires `agent_id`. The response contains the registered redirect with state, issuer and a one-use code or denial. |
+| `GET /api/v1/consent/{pending}` | Inspect an active MCP request in the private browser session, including the callback profile in `provider` and the eligible personal providers in `providers`. |
+| `POST /api/v1/consent/{pending}` | Interactive project owner submits `project_id` and `allow`. An approval requires `agent_id`. Only an explicit [personal pair](personal-mcp.md#choose-the-connection) can use `alternate_agent_id`. The response contains the registered redirect with state, issuer and a one-use code or denial. |
 | `POST /api/v1/projects` | Installation administrator creates a project with `name` |
 | `GET /api/v1/network` | Installation administrator reads the active origins and Access flags |
 | `POST /api/v1/network/plan` | Administrator validates a proposed layout without writing it or making network requests |
@@ -33,6 +33,7 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /mcp/continuations` | Interactive owner only. Read [continuation outcomes](mcp.md#continuation-receipts) newest first. Optional `limit` or exact lowercase 16-character hexadecimal `receipt`. |
 | `GET /overview`, `GET /monitor` | Dashboard data or a reduced node, queue, alert and usage snapshot for a `monitor`-only user credential |
 | `GET /desk`, `GET /desk/capacity` | Project evidence and slot, usage and quota observations. Queue views include `open`, `progress`, `running`, `today`, `attention`, `watching`, `changes` and `all`. Use `zone`, `before`, `limit` and optional `task_id`. |
 | `POST /desk/matches`, `PUT /tasks/{id}/plan` | Compare a goal and title. Update dates and estimate under the current plan version with a note. |

@@ -1,5 +1,7 @@
 """Task creation, routing, gates and single-writer recovery."""
 
+from fastapi import HTTPException
+
 from . import drafts, reviews
 from .db import Tx
 from .events import emit
@@ -176,6 +178,10 @@ def ensure_free(tx, session_id):
     )
 
 
+class CoordinatorMismatch(HTTPException):
+    """Distinguish a verified requester mismatch for owner diagnostics only."""
+
+
 def delegated_turn(tx, actor, agent, session, body):
     """Allow the single original coordinator to append without granting session reads."""
     actor.need("read", "dispatch")
@@ -190,9 +196,11 @@ def delegated_turn(tx, actor, agent, session, body):
         actor.project,
         session["id"],
     )
+    refusal = "Only the original coordinator may append to an exclusively delegated session"
+    if last and last["requester"] != actor.id:
+        raise CoordinatorMismatch(403, refusal)
     require(
         last
-        and last["requester"] == actor.id
         and last["status"] == "succeeded"
         and not tx.one(
             "SELECT 1 FROM tasks WHERE session_id=? AND (requester<>? OR external_key IS NOT NULL OR "
@@ -202,7 +210,7 @@ def delegated_turn(tx, actor, agent, session, body):
             session["agent_id"],
             session["worker_id"],
         ),
-        "Only the original coordinator may append to an exclusively delegated session",
+        refusal,
         403,
     )
     require(

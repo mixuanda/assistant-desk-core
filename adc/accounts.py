@@ -267,7 +267,8 @@ def credentials(
 ):
     with request.app.state.store.tx(write=False) as tx:
         return tx.all(
-            "SELECT rowid AS cursor,id,label,kind,subject,scopes,created_at,expires_at,revoked_at,last_used "
+            "SELECT rowid AS cursor,id,label,kind,subject,alternate_subject,scopes,created_at,expires_at,revoked_at,"
+            "CASE WHEN alternate_last_used>coalesce(last_used,0) THEN alternate_last_used ELSE last_used END AS last_used "
             "FROM credentials WHERE project_id=? AND (?=0 OR rowid<?) "
             "ORDER BY rowid DESC LIMIT ?",
             actor.project,

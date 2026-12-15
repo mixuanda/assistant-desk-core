@@ -2,7 +2,7 @@
 
 ADC provides a Streamable HTTP endpoint at `/mcp` and an optional stdio bridge. It negotiates `2025-11-25`, `2025-06-18` or `2025-03-26`. The bridge sends JSON-RPC over HTTP and emits only newline-delimited JSON-RPC on stdout. ADC returns JSON responses to requests and HTTP 202 for notifications. Both transports expose scoped tools and, with an agent inbox grant, a readable inbox resource. Streamable HTTP clients can also subscribe to resource changes over an authenticated GET stream. ADC does not support the legacy HTTP+SSE transport.
 
-## 1. Choose one identity
+## 1. Register each identity
 
 Under **Agents**, register the actual client separately, even if it uses an existing provider account. Choose personal or organization boundary, account label, role and allowed scopes. Keep the client registration independent from any worker assigned to a different agent.
 
@@ -58,7 +58,7 @@ Set `Accept: application/json, text/event-stream`, `Content-Type: application/js
 
 ## 2C. Remote OAuth with PKCE
 
-For hosted [ChatGPT chat and Claude Cowork](personal-mcp.md), follow the dedicated profile instructions. Those profiles restrict public access to OAuth, advertise each tool’s `securitySchemes`, and retain a private static-key bridge on a loopback dashboard.
+For hosted [ChatGPT, Dot, Claude Cowork and Duet](personal-mcp.md), follow the dedicated profile instructions. Those profiles restrict public access to OAuth, advertise each tool’s `securitySchemes`, and retain a private static-key bridge on a loopback dashboard.
 
 Use the generic path below for compatible public clients that cannot accept static headers. Confirm support for dynamic client registration, S256 and resource indicators on the exact account and client.
 
@@ -119,13 +119,25 @@ uv run --locked --with mcp==1.30.0 python examples/watch_inbox.py --ack-probe
 
 Wait for **Listening**. Within 90 seconds select that identity in **Connections → MCP** and click **Send inbox probe**. Compare event IDs and confirm the receipt. Omit `--ack-probe` to observe without sending a receipt. The example ignores historical events and never claims tasks. To verify absence of cross-delivery, target a second agent first. If a proxy buffers events, disable buffering on the exact MCP path and check GET authorization. Fall back to [inbox polling](events.md) on unsupported clients.
 
+## Identity on a shared grant
+
+The [personal profile](personal-mcp.md#choose-the-connection) can offer two identities from one vendor. Inspect the `as_identity` enum in `tools/list`. Every tool needs this extra top-level argument inside `params.arguments` on a shared connection. The only exception is an empty `whoami`, which returns `selection_required`, `available_identities` and instructions. For example, Dot should verify itself first.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{"as_identity":"dot"}}}
+```
+
+Compare the returned identity with the private dashboard. Repeat the same selector on all calls. The choice only applies to the current invocation. ADC scopes access and idempotency to the selected agent. Omitted or unapproved choices on a shared task call fail before dispatch. There is no shared resource stream or subscription. Use `list_inbox` and `ack_event` with the same selector.
+
+A dedicated personal grant accepts its own selector and retains the original no-selector behavior. Leave this field out for static credentials and generic OAuth. The reference below lists tool-specific arguments.
+
 ## Tool reference
 
 Use `tools/list` for authoritative input schemas and only the tools available to this credential. Tool results are JSON in a text content item. Check both JSON-RPC errors and `isError`.
 
 | Tool | Inputs and result |
 | --- | --- |
-| `whoami` | No arguments. Identity, project, grants and lease duration. Agents also receive provider, role and account boundary. |
+| `whoami` | Identity, project, grants and lease duration. Personal OAuth includes `connection_mode` when an identity is resolved. Agents also receive provider, role and account boundary. |
 | `list_agents` | No arguments. Match each eligible executor's `project_id` with `whoami` before dispatch. The list excludes unrelated projects and account boundaries. |
 | `match_goal` | Compare readable current tasks for a goal and title, optionally excluding the current session. Supply both read and dispatch. |
 | `propose_plan`, `get_plan` | Private coordinators only. Use the [plan structure](workbench.md#example-request) with a unique request ID, then read it using `plan_id`. A bundled integration worker requires an explicit [text delivery choice](delivery-reviews.md#choose-the-integrated-artifact). Only the proposer and appointed lead can inspect it as agents. |
@@ -158,3 +170,17 @@ Revoke the credential or OAuth family in **Settings → Credentials**, remove th
 ### Follow a delegated turn
 
 Use `get_task` to find the opaque session ID of your own completed request. Call `continue_session` with the same executor and a new instruction. Check that the response retains the session ID. The original coordinator can append only while the full session belongs to that requester and remains under local scheduling. A mixed requester history, a different worker or model, a missing session reference, an active turn or a released import prevents continuation. Do not silently submit a new job if it fails. An earlier owner gate is required again on the follow-up. The coordinator cannot inspect the worker checkpoint, open its private provider history or use `get_session` to obtain another identity's conversation.
+
+## Continuation receipts
+
+For an authenticated `tools/call` identified as `continue_session`, ADC returns a random 16-character hexadecimal receipt. Read `result._meta["adc/receipt"]` on a tool response (including `isError`) or `error.data.receipt` on a JSON-RPC parameter error. A project owner can match it under **Connections → MCP → Continuation checks**. If the client hides metadata, use the browser's local time only to narrow the search. Treat ambiguous matches as inconclusive.
+
+| Outcome | Argument check | What the owner can conclude |
+| --- | --- | --- |
+| `selection_required`, `identity_not_granted`, `insufficient_scope` | Unchecked | A selector or permission check stopped the call. |
+| `invalid_arguments` | Failed | The tool input failed validation. The delegation check did not run. |
+| `coordinator_mismatch` | Passed | ADC compared the requester with the last turn and refused a different coordinator. |
+| `rejected` | Passed | Another rule refused the call. Do not infer which one. |
+| `accepted` | Passed | The tool returned a task, potentially from a prior idempotent request. Verify actual approval, attempts and delivery separately. |
+
+A refused call leaves no partial task changes. A retry receives a new diagnostic receipt even when it returns the same task. The owner view is limited to the last seven days and at most 500 records per project. It stores time, outcome and receipt, without raw arguments, task content, caller or session identifiers. Calls stopped at the client, proxy, authentication or malformed envelope may have no receipt. A missing receipt or a generic client error alone cannot establish whether the requester check ran.

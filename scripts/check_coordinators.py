@@ -9,12 +9,14 @@ import socket
 import subprocess
 import tempfile
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import McpError
 from mcp_oauth import HOSTED, LocalOrigin, hosted
 from smoke import check, wait_for
 
@@ -23,6 +25,20 @@ async def call(session, name, **arguments):
     result = await session.call_tool(name, arguments)
     check(not result.isError, f"Unexpected tool error in {name}")
     return json.loads(result.content[0].text)
+
+
+@dataclass
+class AsIdentity:
+    """Always send an explicit selector, even when two roles share a transport."""
+
+    session: ClientSession
+    provider: str
+
+    async def call_tool(self, name, arguments):
+        return await self.session.call_tool(name, {**arguments, "as_identity": self.provider})
+
+    async def list_tools(self):
+        return await self.session.list_tools()
 
 
 @asynccontextmanager
@@ -80,7 +96,7 @@ async def round_trip(owner, pid, ident, provider, analyst, session, peer):
     check(read(path + "/diagnostics")["probe"]["received_at"], "Missing probe receipt")
 
     request = dict(
-        request_id="synthetic-" + provider,
+        request_id="synthetic-" + provider + "-" + secrets.token_hex(4),
         title="Count words",
         prompt="blue blue sky",
         agent_id=analyst,
@@ -112,6 +128,47 @@ async def round_trip(owner, pid, ident, provider, analyst, session, peer):
     check(done["id"] == evidence["completion_event_id"], "Unexpected completion event")
     await call(session, "ack_event", event_id=done["id"])
     check(read(path + "/diagnostics")["last_delegation"]["received_at"], "Missing completion receipt")
+    if isinstance(session, AsIdentity):
+        turn = {
+            **request,
+            "session_id": task["session_id"],
+            "request_id": request["request_id"] + "-turn",
+        }
+        denied = await peer.call_tool("continue_session", turn)
+        check(denied.isError, "Continuation crossed coordinators")
+        receipt = denied.meta["adc/receipt"]
+        rows = read("/mcp/continuations?receipt=" + receipt)
+        check(
+            len(rows) == 1
+            and rows[0]["arguments_valid"]
+            and rows[0]["outcome"] == "coordinator_mismatch",
+            "Missing refusal evidence",
+        )
+        try:
+            await peer.call_tool("continue_session", {"title": "Missing references"})
+        except McpError as exc:
+            check(exc.error.code == -32602, "Expected argument rejection")
+            rows = read("/mcp/continuations?receipt=" + exc.error.data["receipt"])
+            check(
+                len(rows) == 1
+                and rows[0]["arguments_valid"] is False
+                and rows[0]["outcome"] == "invalid_arguments",
+                "Missing validation evidence",
+            )
+        else:
+            raise RuntimeError("Invalid continuation accepted")
+        follow = await call(session, "continue_session", **turn)
+        check(
+            follow["status"] == "awaiting_approval"
+            and follow["requester"] == ident
+            and follow["session_id"] == task["session_id"],
+            "Incorrect original continuation",
+        )
+        check(
+            (await call(session, "continue_session", **turn))["id"] == follow["id"],
+            "Repeated continuation created work",
+        )
+        await call(session, "cancel_task", task_id=follow["id"])
 
 
 async def exercise(work, exe):
@@ -124,7 +181,7 @@ async def exercise(work, exe):
         "ADC_ORIGIN": origin,
         "ADC_MCP_ORIGIN": HOSTED,
         "ADC_NETWORK_MODE": "hybrid",
-        "ADC_MCP_PERSONAL_CLIENTS": "chatgpt,cowork",
+        "ADC_MCP_PERSONAL_CLIENTS": "chatgpt,cowork,dot,duet",
         "HOME": str(work),
         "PATH": os.environ["PATH"],
     }
@@ -201,6 +258,38 @@ async def exercise(work, exe):
             print(
                 "Two simulated remote clients passed SDK discovery, consent, PKCE, task receipts and rotation."
             )
+            for base, extra in (("chatgpt", "dot"), ("cowork", "duet")):
+                async with hosted(
+                    owner, pid, ids, base, HOSTED, LocalOrigin(int(port)), choose=extra
+                ) as dedicated:
+                    who = await call(dedicated, "whoami")
+                    check(
+                        who["id"] == ids[extra] and who["connection_mode"] == "dedicated",
+                        "Incorrect dedicated consent",
+                    )
+                async with hosted(
+                    owner, pid, ids, base, HOSTED, LocalOrigin(int(port)), share=extra
+                ) as shared:
+                    options = await call(shared, "whoami")
+                    check(
+                        options["selection_required"]
+                        and set(options["available_identities"]) == {base, extra},
+                        "Unexpected identities",
+                    )
+                    first, second = AsIdentity(shared, base), AsIdentity(shared, extra)
+                    for args in ({}, {"as_identity": "other"}):
+                        try:
+                            await shared.call_tool("list_inbox", args)
+                        except McpError as exc:
+                            check(exc.error.code == -32602, "Expected identity selection refusal")
+                        else:
+                            raise RuntimeError("Read an inbox without an approved selection")
+                    await round_trip(owner, pid, ids[base], base, analyst, first, second)
+                    await round_trip(owner, pid, ids[extra], extra, analyst, second, first)
+                    check((await call(shared, "whoami"))["selection_required"], "Selection leaked")
+                print(
+                    f"{base} and {extra} passed dedicated and shared OAuth, scoped tasks, receipts and continuation checks."
+                )
     finally:
         server.terminate()
         try:

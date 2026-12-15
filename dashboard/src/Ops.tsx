@@ -591,6 +591,13 @@ function Access() {
                 {nameOf(
                   [...overview.agents, ...overview.workers, me],
                   c.subject,
+                )}
+                {c.alternate_subject && (
+                  <>
+                    {" "}
+                    + {nameOf(overview.agents, c.alternate_subject)} · Shared
+                    access
+                  </>
                 )}{" "}
                 · {c.scopes.join(", ")}
               </small>
@@ -608,7 +615,11 @@ function Access() {
                         <Confirm
                           path={p + "/credentials/" + c.id}
                           method="DELETE"
-                          text="Immediately revoke this credential and its OAuth token family, if applicable."
+                          text={
+                            c.alternate_subject
+                              ? "Revoke this shared connection for both identities, including its refresh tokens. Other connections stay active."
+                              : "Immediately revoke this credential and its OAuth token family, if applicable."
+                          }
                           danger
                           label="Revoke"
                         />,
@@ -935,6 +946,8 @@ export function Consent({ pending }: { pending: string }) {
   const { project, overview, manage } = useDesk();
   const path = root + "/consent/" + encodeURIComponent(pending);
   const [selected, select] = useState("");
+  const [additional, add] = useState("");
+  const [confirmed, confirmPair] = useState(false);
   const [sending, send] = useState(false);
   const [failure, fail] = useState("");
   const { data, error } = useResource<{
@@ -944,6 +957,7 @@ export function Consent({ pending }: { pending: string }) {
     resource: string;
     scopes: string[];
     provider?: string;
+    providers?: string[];
   }>(path);
   if (!data) return <Wait error={error} />;
   if (!manage)
@@ -953,12 +967,13 @@ export function Consent({ pending }: { pending: string }) {
         body="Close this dialog, switch projects and start again from your MCP client."
       />
     );
+  const providers = data.providers ?? (data.provider ? [data.provider] : []);
   const eligible = overview.agents.filter(
     (a) =>
       a.enabled &&
       data.scopes.every((s) => a.permissions.includes(s)) &&
       (!data.provider ||
-        (a.provider === data.provider &&
+        (providers.includes(a.provider) &&
           a.adapter === "external" &&
           a.role === "coordinator" &&
           a.boundary === "personal" &&
@@ -966,14 +981,21 @@ export function Consent({ pending }: { pending: string }) {
           !a.connection_id)),
   );
   const target = eligible.find((a) => a.id === selected);
+  const alternatives =
+    target && providers.length > 1
+      ? eligible.filter((a) => a.provider !== target.provider)
+      : [];
+  const second = alternatives.find((a) => a.id === additional);
+  const ready = target && (!additional || (second && confirmed));
   const callback = new URL(data.redirect_uri);
   async function decide(allow: boolean) {
-    if (sending || (allow && !target)) return;
+    if (sending || (allow && !ready)) return;
     send(true);
     fail("");
     try {
       const response = await api<{ redirect: string }>(path, "POST", {
         agent_id: allow ? target?.id : undefined,
+        alternate_agent_id: allow ? second?.id : undefined,
         project_id: project.id,
         allow,
       });
@@ -984,15 +1006,17 @@ export function Consent({ pending }: { pending: string }) {
     }
   }
   return (
-    <div className="stack">
+    <div className="stack oauth-consent">
       <p>
-        Continue only if you started this sign-in. The client supplies its own
-        name. Check the return address and your selected account.
+        Continue only if you started this sign-in. Verify the return URL and
+        account. The client supplies its own name.
       </p>
       <div className="notice">
         <span>
           Return to <strong>{callback.host}</strong>
-          {data.provider && <> · Personal coordinator · {data.provider}</>}
+          {data.provider && (
+            <> · Personal coordinator · {providers.join(" or ")}</>
+          )}
           {["localhost", "127.0.0.1", "[::1]"].includes(callback.hostname) && (
             <>
               <br />A local process will receive this code. Check the app and
@@ -1011,37 +1035,96 @@ export function Consent({ pending }: { pending: string }) {
           Permissions: data.scopes.join(", "),
         }}
       />
-      <label>
-        Act as
-        <select
-          required
-          name="agent"
-          value={target?.id || ""}
-          disabled={sending || !eligible.length}
-          onChange={(e) => select(e.target.value)}
-        >
-          <option value="">Choose an independent agent</option>
-          {eligible.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} · {a.account}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!eligible.length && (
-        <p>
-          No eligible identity in this project. Check the provider, role,
-          boundary and permissions.
-        </p>
-      )}
-      {target && (
-        <KeyValues
-          items={{
-            Account: target.account,
-            Identity: target.name + " · " + target.boundary,
-            "Agent ID": target.id,
-          }}
-        />
+      <div className="consent-identities">
+        <div>
+          <label>
+            Act as
+            <select
+              required
+              name="agent"
+              value={target?.id || ""}
+              disabled={sending || !eligible.length}
+              onChange={(e) => {
+                select(e.target.value);
+                add("");
+                confirmPair(false);
+              }}
+            >
+              <option value="">Choose an independent agent</option>
+              {eligible.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} · {a.provider}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!eligible.length && (
+            <p>
+              No eligible identity in this project. Check the provider, role,
+              boundary and permissions.
+            </p>
+          )}
+          {target && (
+            <KeyValues
+              items={{
+                Account: target.account,
+                Identity: target.name + " · " + target.boundary,
+                "Agent ID": target.id,
+              }}
+            />
+          )}
+        </div>
+        {target && alternatives.length > 0 && (
+          <div>
+            <label>
+              Second identity (optional)
+              <select
+                name="alternate"
+                value={second?.id || ""}
+                disabled={sending}
+                onChange={(e) => {
+                  add(e.target.value);
+                  confirmPair(false);
+                }}
+              >
+                <option value="">Only {target.name}</option>
+                {alternatives.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.provider}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {second && (
+              <KeyValues
+                items={{
+                  Account: second.account,
+                  Identity: second.name + " · " + second.boundary,
+                  "Agent ID": second.id,
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {second && target && (
+        <>
+          <div className="notice warn" role="note">
+            Anyone using this connection can choose either identity on every
+            call. ADC cannot verify the active window. Use separate grants for
+            independent access or inbox subscriptions.
+          </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={sending}
+              onChange={(e) => confirmPair(e.target.checked)}
+            />
+            Allow this connection to choose {target.name} or {second.name} on
+            each call.
+          </label>
+        </>
       )}
       {data.scopes.includes("dispatch") && (
         <small>
@@ -1057,10 +1140,10 @@ export function Consent({ pending }: { pending: string }) {
         <button
           type="button"
           className="primary"
-          disabled={sending || !target}
+          disabled={sending || !ready}
           onClick={() => decide(true)}
         >
-          Grant access
+          {second ? "Grant both identities" : "Grant access"}
         </button>
       </footer>
     </div>

@@ -27,6 +27,7 @@ export type Account = Item & {
   };
 };
 export type ClientAccess = {
+  oauth_modes: ("shared" | "dedicated")[];
   state:
     | "registered"
     | "awaiting_contact"
@@ -387,6 +388,7 @@ export type Credential = {
   kind: string;
   label: string;
   subject: string;
+  alternate_subject?: string | null;
   expires_at: number;
   last_used?: number;
   revoked_at?: number;
