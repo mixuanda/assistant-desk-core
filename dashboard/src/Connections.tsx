@@ -1182,7 +1182,9 @@ function Subscriptions() {
                   <>
                     <small>MCP Events · {s.url} · Client-managed renewal</small>
                     <small>
-                      {s.types.join(", ") || "All addressed events"}
+                      {s.alert_provider
+                        ? "adc.alert · " + s.alert_provider
+                        : s.types.join(", ") || "All addressed events"}
                       {s.task_filter ? " · " + short(s.task_filter) : ""}
                     </small>
                     {s.verified_at && (

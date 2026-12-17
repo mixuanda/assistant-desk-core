@@ -61,6 +61,20 @@ For live checks, record the actual client surface and `connection_mode` separate
 
 For a separately approved cross-requester check, use a new disposable session. Compare one [continuation receipt](mcp.md#continuation-receipts) with the owner's record and verify there is no new work, approval or result disclosure. Only `coordinator_mismatch` proves that check. Do not replay a historical refusal to fill a missing record.
 
+## Personal alert checks
+
+The SDK check above also opens two simultaneous synthetic hosted connections. It sends one note each way, verifies identity isolation and sends a single owner-created task through the approval and result path. Expect six separate alert receipts, one execution and no approval from either agent. Run `uv run pytest -q tests/test_alerts.py` for the offline callback, restart, withdrawal and authority cases.
+
+Use [Agent alerts](alerts.md) in an authorized test project. Do not reuse earlier probe or task events. Keep each app's result separate.
+
+| Case | Live evidence |
+| --- | --- |
+| A1 | Verify `whoami`, project, scopes and selected identity on each app. Send one unique note per target. Check the other inbox has no copy. Match fetch and receipt to the correct ID. |
+| A2 | With explicit permission send a harmless note from Dot to Duet and another from Duet to Dot. Check both sender receipts. Retrying the same request must reuse the event. Confirm no automatic replies. |
+| A3 | Submit a disposable local text task with founder approval. Observe both decision reminders, sign one and confirm zero runs. Have the owner approve once. Expect one run and distinct completion alerts. Preserve the original coordinator's task receipt. |
+| A4 | Test the subscription or recurring check with the app idle, then closed. Send a new note for each test after leaving the app. Do not poll manually. Record creation, delivery if used, fetch, device notification and acknowledgment times separately. A manual check invalidates a background wake-up claim. |
+| A5 | In a disposable grant test renewal, missed checks, catch-up and revocation. Disable the route and confirm no new hints, no replay after re-enable and no access to unrelated projects. |
+
 ## Check narrow screens
 
 Open a personal coordinator's MCP setup on a wide screen. Resize to 430, 390 and 320 CSS pixels, then return to desktop width without changing the active tab. The selected MCP tab must remain fully visible in the tab bar, with no horizontal page overflow. Repeat on Settings → Network. Verify that the account label remains readable after selecting an eligible identity in the private consent dialog. Check that choosing another agent resets setup fields and that the selected callback accepts only the matching identity.

@@ -171,6 +171,90 @@ async def round_trip(owner, pid, ident, provider, analyst, session, peer):
         await call(session, "cancel_task", task_id=follow["id"])
 
 
+async def reverse_trip(owner, pid, ids, analyst, port):
+    prefix = "/api/v1/projects/" + pid
+    for name in ("dot", "duet"):
+        owner.put(
+            prefix + "/alerts/routes/" + ids[name],
+            json={
+                "enabled": True,
+                "peers": True,
+                "decisions": True,
+                "completions": True,
+                "push": name == "dot",
+            },
+        ).raise_for_status()
+    async with (
+        hosted(owner, pid, ids, "chatgpt", HOSTED, LocalOrigin(port), share="dot") as openai,
+        hosted(owner, pid, ids, "cowork", HOSTED, LocalOrigin(port), share="duet") as claude,
+    ):
+        dot, duet = AsIdentity(openai, "dot"), AsIdentity(claude, "duet")
+        for sender, target in ((dot, duet), (duet, dot)):
+            recipients = await call(sender, "list_message_recipients")
+            check([r["id"] for r in recipients] == [ids[target.provider]], "Wrong peer")
+            args = dict(request_id="one", recipient_id=recipients[0]["id"], text="Synthetic note")
+            note = await call(sender, "send_message", **args)
+            check(await call(sender, "send_message", **args) == note, "Duplicate note")
+            key = note["event_id"]
+            check(
+                not (await call(sender, "check_alerts", event_id=key))["items"],
+                "Sender read an inbox copy",
+            )
+            denied = await sender.call_tool("ack_event", {"event_id": key})
+            check(denied.isError, "Wrong agent acknowledged a note")
+            row = (await call(target, "check_alerts", event_id=key))["items"][0]
+            check(
+                row["untrusted_text"] == args["text"] and row["sender_id"] == ids[sender.provider],
+                "Note changed",
+            )
+            await call(target, "ack_event", event_id=key)
+            status = await call(sender, "get_message_status", event_id=key)
+            check(status["received_at"] and status["fetched_at"], "Missing message receipt")
+
+        async def take(kind):
+            for session in (dot, duet):
+                inbox = await call(session, "check_alerts")
+                check(inbox["pending"] == 1, "Missing or extra reminder")
+                row = inbox["items"][0]
+                check(
+                    row["kind"] == kind and row["task_ref"] == task["id"][-8:] and "task_id" not in row,
+                    "Wrong reminder or task reference",
+                )
+                await call(session, "ack_event", event_id=row["event_id"])
+
+        task = (
+            owner.post(
+                prefix + "/tasks",
+                json=dict(
+                    title="Synthetic task", prompt="blue blue sky", agent_id=analyst, approval="founder"
+                ),
+            )
+            .raise_for_status()
+            .json()
+        )
+        await take("decision")
+        current = owner.get(prefix + "/tasks/" + task["id"]).raise_for_status().json()
+        check(
+            current["status"] == "awaiting_approval" and not current["current_run"],
+            "Receipt started a task",
+        )
+        gate = owner.get(prefix + "/approvals").raise_for_status().json()[0]
+        check(gate["task_id"] == task["id"], "Unexpected approval")
+        owner.post(
+            prefix + "/approvals/" + gate["id"], json={"approve": True, "note": "Disposable test"}
+        ).raise_for_status()
+        wait_for(
+            lambda: owner.get(prefix + "/tasks/" + task["id"]).json()["status"] == "succeeded",
+            "Local completion",
+        )
+        await take("completion")
+        rows = owner.get(prefix + "/alerts").raise_for_status().json()["items"]
+        check(len(rows) == 6 and all(r["received_at"] for r in rows), "Missing personal receipt")
+        print(
+            "Two SDK connections passed reverse messages, private decision and completion alerts, and six receipts."
+        )
+
+
 async def exercise(work, exe):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -290,6 +374,7 @@ async def exercise(work, exe):
                 print(
                     f"{base} and {extra} passed dedicated and shared OAuth, scoped tasks, receipts and continuation checks."
                 )
+            await reverse_trip(owner, pid, ids, analyst, int(port))
     finally:
         server.terminate()
         try:

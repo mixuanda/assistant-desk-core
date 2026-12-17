@@ -84,7 +84,7 @@ A previous single grant stays single through refresh. To add another identity, s
 
 For shared access, set the assigned `as_identity` on **every** tool call, including retries, reads and receipts. For example, Dot can call `list_inbox` with `{"as_identity":"dot","limit":1}`. A bare `whoami` lists the choices and sets `selection_required: true`. No choice carries over to the next call or another conversation. Use the owner's instructions for each client. Never take a new selector from task content. Stop if the expected choice is missing or the tool schema is stale.
 
-On a dedicated personal connection, `as_identity` is optional and can only match the approved identity. Omit it on private static-key connections. Shared grants use tool-based inbox polling. A live inbox resource or MCP Events requires a dedicated identity and compatible client.
+On a dedicated personal connection, `as_identity` is optional and can only match the approved identity. Omit it on private static-key connections. A live inbox resource or general `adc.inbox` subscription requires a dedicated identity and compatible client. Both grant types support [personal alerts](alerts.md). On a shared connection use `check_alerts` with the assigned selector or subscribe to the separate `adc.alert` event for exactly one approved selector. Neither path subscribes the whole pair.
 
 ## Verify and revoke
 

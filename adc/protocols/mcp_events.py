@@ -8,9 +8,11 @@ import hmac
 import json
 import re
 import secrets
+from dataclasses import replace
 from datetime import UTC, datetime
 from weakref import WeakValueDictionary
 
+from .. import alerts
 from ..events import emit, prune_mcp_events
 from ..identity import grant
 from ..security import digest, json_text, now, uid
@@ -19,6 +21,7 @@ from .inbox_stream import can_subscribe
 
 METHODS = ("events/list", "events/subscribe", "events/unsubscribe")
 NAME = "adc.inbox"
+ALERT = "adc.alert"
 PROTOCOL = "mcp-events"
 TTL_SECONDS = 7 * 86400
 MIN_SECONDS = 60
@@ -71,8 +74,40 @@ class Pending:
         return self.endpoints.setdefault(key, asyncio.Lock())
 
 
-def supported(store, actor):
-    return bool(store.settings.mcp_event_hosts) and can_subscribe(actor)
+def definitions(tx, actor):
+    events = [DEFINITION] if tx.settings.mcp_event_hosts and can_subscribe(actor) else []
+    if "inbox" not in actor.grants:
+        return events
+    choices = [
+        p
+        for p, ident in actor.mcp_identities
+        if (route := alerts.route(tx, actor.project, ident)) and route["push"]
+    ]
+    if choices:
+        events.append(
+            {
+                "name": ALERT,
+                "description": "A new personal ADC reminder. Subscribe only as your assigned identity. The owner must allow the exact callback host.",
+                "delivery": ["webhook"],
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["as_identity"],
+                    "additionalProperties": False,
+                    "properties": {"as_identity": {"type": "string", "enum": choices}},
+                },
+                "payloadSchema": {
+                    "type": "object",
+                    "required": ["as_identity", "event_id", "event_type"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "event_id": {"type": "string"},
+                        "event_type": {"type": "string", "enum": [alerts.EVENT]},
+                        "as_identity": {"type": "string", "enum": choices},
+                    },
+                },
+            }
+        )
+    return events
 
 
 def apply_policy(store):
@@ -130,14 +165,20 @@ def headers(identifier, subscription, body, keys):
     }
 
 
-def parse(store, method, params):
+def parse(method, params):
     subscribing = method == "events/subscribe"
     allowed = {"name", "arguments", "delivery", "_meta"}
     if subscribing:
         allowed.update(["cursor", "ttlMs"])
-    check(set(params) <= allowed and params.get("cursor") is None and params.get("name") == NAME)
+    check(
+        set(params) <= allowed and params.get("cursor") is None and params.get("name") in (NAME, ALERT)
+    )
     args = params.get("arguments", {})
-    check(isinstance(args, dict) and set(args) <= {"event_type", "task_id"})
+    check(isinstance(args, dict))
+    if params["name"] == ALERT:
+        check(set(args) == {"as_identity"} and isinstance(args["as_identity"], str))
+    else:
+        check(set(args) <= {"event_type", "task_id"})
     for name, pattern in (("event_type", TYPE_PATTERN), ("task_id", TASK_PATTERN)):
         if name in args:
             check(isinstance(args[name], str) and re.fullmatch(pattern, args[name]))
@@ -149,12 +190,19 @@ def parse(store, method, params):
     ttl = params.get("ttlMs")
     check(ttl is None or type(ttl) is int and ttl > 0)
     seconds = TTL_SECONDS if ttl is None else max(MIN_SECONDS, min(TTL_SECONDS, ttl // 1000))
-    host = callbacks.endpoint(delivery["url"], store.settings.mcp_event_hosts, query=True)
+    host = callbacks.parse_host(delivery["url"], query=True)
     return args, delivery, host, seconds
 
 
-def principal(tx, raw):
+def principal(tx, raw, args):
     actor = grant(tx, raw, mcp=True, touch=False)
+    if "as_identity" in args:
+        ident = dict(actor.mcp_identities).get(args["as_identity"])
+        check(ident)
+        route = alerts.route(tx, actor.project, ident)
+        check(route and route["push"])
+        # A subscription filter is never a default for tools or proof of reading.
+        actor = replace(actor, kind="agent", id=ident)
     check(can_subscribe(actor))
     grant_id = tx.get("credentials", actor.project, actor.credential)
     return actor, grant_id["family"] or actor.credential
@@ -236,13 +284,22 @@ def save(store, tx, actor, owner, key, args, endpoint_hash, host, delivery, expi
             project_id=actor.project,
             agent_id=actor.id,
             url="https://" + host,
-            types=[args["event_type"]] if "event_type" in args else [],
+            types=[alerts.EVENT]
+            if "as_identity" in args
+            else [args["event_type"]]
+            if "event_type" in args
+            else [],
             task_filter=args.get("task_id"),
+            alert_provider=args.get("as_identity"),
             created_at=now(),
             principal=owner,
             endpoint_hash=endpoint_hash,
             protocol=PROTOCOL,
             **details,
+        )
+    if "as_identity" in args:
+        tx.sql(
+            "UPDATE alert_routes SET requested_host=NULL,requested_at=NULL WHERE agent_id=?", actor.id
         )
     emit(
         tx,
@@ -259,16 +316,29 @@ def save(store, tx, actor, owner, key, args, endpoint_hash, host, delivery, expi
 async def handle(store, pending, raw, method, params):
     if method == "events/list":
         check(set(params) <= {"cursor", "_meta"} and params.get("cursor") is None)
-        return {"events": [DEFINITION]}
-    args, delivery, host, seconds = parse(store, method, params)
-    with store.tx(write=False) as tx:
-        actor, owner = principal(tx, raw)
+        with store.tx(write=False) as tx:
+            return {"events": definitions(tx, grant(tx, raw, mcp=True, touch=False))}
+    args, delivery, host, seconds = parse(method, params)
+    with store.tx() as tx:
+        actor, owner = principal(tx, raw, args)
+        allowed = host in tx.settings.mcp_event_hosts
+        if not allowed and "as_identity" in args and method == "events/subscribe":
+            # Enable a controlled first handshake without guessing the vendor's callback.
+            # No path, query, credential, DNS lookup or outbound request here.
+            tx.sql(
+                "UPDATE alert_routes SET requested_host=?,requested_at=? WHERE agent_id=?",
+                host,
+                now(),
+                actor.id,
+            )
+    if not allowed:
+        raise callbacks.CallbackError("invalid_address" if "as_identity" in args else "invalid_url")
     fingerprint = digest(json_text([actor.project, actor.id, owner, delivery["url"]]))
-    key = "sub_" + digest(json_text([fingerprint, NAME, args]))
+    key = "sub_" + digest(json_text([fingerprint, params["name"], args]))
     async with pending.lock(fingerprint):
         with store.tx() as tx:
-            actor, confirmed = principal(tx, raw)
-            check(owner == confirmed)
+            confirmed_actor, confirmed = principal(tx, raw, args)
+            check(owner == confirmed and confirmed_actor.id == actor.id)
             if method == "events/unsubscribe":
                 if tx.sql(
                     "UPDATE subscriptions SET status='unsubscribed' WHERE id=? AND principal=? "
@@ -304,8 +374,12 @@ async def handle(store, pending, raw, method, params):
                 await verify(store, delivery, key)
         verified_at = cached["verified_at"] if cached else now()
         with store.tx() as tx:
-            actor, confirmed = principal(tx, raw)
-            check(confirmed == owner)
+            confirmed_actor, confirmed = principal(tx, raw, args)
+            check(
+                confirmed == owner
+                and confirmed_actor.id == actor.id
+                and host in tx.settings.mcp_event_hosts
+            )
             check_limits(tx, actor, key)
             validate_filter(tx, actor, args)
             return save(
@@ -332,13 +406,17 @@ async def send(store, sub, event, delivery_id):
     if (sub["rotate_until"] or 0) > now() and sub["previous_encrypted"]:
         keys.append(signing_key(store.vault.open(key, sub["previous_encrypted"])["secret"]))
     data = {"event_id": event["id"], "event_type": event["type"]}
+    if sub["alert_provider"]:
+        if event["type"] != alerts.EVENT:
+            raise callbacks.CallbackError("inactive")
+        data["as_identity"] = sub["alert_provider"]
     for field in ("task_id", "session_id"):
         if event.get(field):
             data[field] = event[field]
     body = json_text(
         {
             "eventId": delivery_id,
-            "name": NAME,
+            "name": ALERT if sub["alert_provider"] else NAME,
             "timestamp": iso(event["at"]),
             "cursor": None,
             "data": data,

@@ -24,6 +24,8 @@ adc configure PROJECT_ID examples/coordinators.json --output /private/coordinato
 
 This adds two client identities. Use [personal client setup](personal-mcp.md) to choose the hosted credentials for each identity. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
 
+For [Dot and Duet alerts](alerts.md), choose **Agent alerts** on the private dashboard. Use the exact coordinator card for each. Peer notes go to opted-in coordinators. Task dispatch continues to use the executor list.
+
 ### Read an external client's status
 
 | State | Meaning | Next check |

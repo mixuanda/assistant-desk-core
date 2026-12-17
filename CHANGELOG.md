@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 · 2026-12-17
+
+- Added [Agent alerts](docs/alerts.md) with encrypted owner notes, opt-in personal coordinator messaging and recipient-specific approval, blocker and completion reminders. Shared and dedicated personal connections can fetch, acknowledge and check their own messages.
+- Added a filtered `adc.alert` [MCP event](docs/mcp-events.md) with an explicit identity, signed callbacks and an operator-approved receiver. A shared grant still cannot subscribe to the unrestricted inbox.
+- Added separate transport, fetch and receipt evidence, client instructions and optional browser notifications in an open dashboard. Verify background wake-up in each vendor app.
+- [Schema 19](docs/migration.md) starts with no routes or historical alerts and preserves existing grants. Fenced recovery disables routes and retires pending alerts.
+
 ## 0.9.0 · 2026-12-15
 
 - Added [personal OAuth choices](docs/personal-mcp.md) for Dot and Duet on the existing endpoints. Use a dedicated grant or let a trusted ChatGPT/Dot or Cowork/Duet pair select an identity on each tool call. Any holder of a shared credential can act as either approved identity.

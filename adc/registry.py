@@ -315,6 +315,10 @@ def permissions(agent_id: str, body: Grants, request: Request, actor: Actor = De
             revoke_grants(tx, actor, agent_id=agent_id)
         if "inbox" in removed:
             revoke_subscriptions(tx, agent_id)
+        if removed & {"inbox", "dispatch"}:
+            from .alerts import disable
+
+            disable(tx, agent_id)
         if removed:
             # A later grant must not silently restore privileges on an older credential.
             invalidate_mcp_codes(tx, agent_id)
@@ -351,6 +355,9 @@ def enabled(
                 item_id,
             )
             if resource == "agents":
+                from .alerts import disable
+
+                disable(tx, item_id)
                 invalidate_mcp_codes(tx, item_id)
                 tx.edit("agents", item_id, last_seen=None)
                 revoke_subscriptions(tx, item_id)

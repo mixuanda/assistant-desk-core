@@ -361,6 +361,7 @@ export type Incoming = {
 export type Subscription = {
   id: string;
   protocol: "adc-events-v1" | "mcp-events";
+  alert_provider?: string;
   task_filter?: string;
   verified_at?: number;
   url: string;

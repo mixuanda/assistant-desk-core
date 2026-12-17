@@ -134,6 +134,27 @@ class Grants(Model):
     permissions: list[AgentScope] = Field(max_length=6)
 
 
+class AlertRoute(Model):
+    enabled: bool = Field(strict=True)
+    peers: bool = Field(False, strict=True)
+    decisions: bool = Field(False, strict=True)
+    blockers: bool = Field(False, strict=True)
+    completions: bool = Field(False, strict=True)
+    push: bool = Field(False, strict=True)
+
+
+class Message(Model):
+    request_id: Identifier
+    recipient_id: Identifier
+    text: Note
+
+
+class AlertCheck(Model):
+    event_id: Identifier | None = None
+    after: int = Field(0, ge=0, le=2**63 - 1)
+    limit: int = Field(10, ge=1, le=25)
+
+
 class DeliveryPolicy(Model):
     acceptance: Literal["auto", "independent", "small", "medium", "large"] = "auto"
     criteria: Note | None = None

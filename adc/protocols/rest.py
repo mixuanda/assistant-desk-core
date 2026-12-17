@@ -2,17 +2,40 @@
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 
-from .. import continuations, queries
+from .. import alerts, continuations, queries
 from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..identity import Actor, manager, member, reader
-from ..models import Decision, Progress, Recover, Task, Workflow
+from ..models import AlertRoute, Decision, Message, Progress, Recover, Task, Workflow
 from ..orchestrator import cancel, create_task, decide, detail, recover, workflow
 from ..security import require
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}")
 key_header = Header(None, alias="Idempotency-Key", max_length=200)
 page_size = Query(50, ge=1, le=200)
+
+
+@router.get("/alerts")
+def alert_overview(
+    request: Request,
+    actor: Actor = Depends(manager),
+    before: int = Query(0, ge=0, le=2**63 - 1),
+    limit: int = Query(30, ge=1, le=100),
+):
+    with request.app.state.store.tx(write=False) as tx:
+        return alerts.dashboard(tx, actor, before, limit)
+
+
+@router.put("/alerts/routes/{agent_id}")
+def alert_route(agent_id: str, body: AlertRoute, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return alerts.configure(tx, actor, agent_id, body)
+
+
+@router.post("/alerts/messages", status_code=201)
+def send_message(body: Message, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return alerts.send(tx, actor, body)
 
 
 @router.get("/mcp/continuations")

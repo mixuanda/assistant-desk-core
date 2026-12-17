@@ -19,7 +19,7 @@ ADC has one database-backed source of state. Host settings select the installati
 | `ADC_SETUP_CODE` | Generated once | Optional high-entropy bootstrap value of at least 16 characters. The value is unusable after initialization. Remove it from the environment afterward. |
 | `ADC_LOCAL_WORKER` | `true` | Allow the managed worker for text and model APIs. Set `false` for a remote-only installation. |
 | `ADC_WEBHOOK_HOSTS` | Empty | Comma-separated, lowercase exact hostnames approved for outbound deliveries. No wildcards, schemes or ports. |
-| `ADC_MCP_EVENT_HOSTS` | Empty | Exact trusted callback hostnames for [MCP Events](mcp-events.md). Disabled when empty. Independent of the owner webhook list. |
+| `ADC_MCP_EVENT_HOSTS` | Empty | Exact trusted callback hostnames for [MCP Events](mcp-events.md). No outbound callback is allowed when empty. An owner-enabled [alert route](alerts.md) can record a requested hostname for review. Independent of the owner webhook list. |
 | `ADC_MCP_REDIRECTS` | Empty | Comma-separated exact trusted callbacks for generic OAuth clients. Empty disables generic registration. |
 | `ADC_MCP_PERSONAL_CLIENTS` | Empty | Enable `chatgpt` and/or `cowork`. Optionally add `dot` with `chatgpt` and `duet` with `cowork`, separated by commas. This offers new choices during owner consent. Existing grants keep their identities. Requires a [dedicated HTTPS origin](personal-mcp.md) and empty `ADC_MCP_REDIRECTS`. The stdio bridge uses only a loopback URL in this mode. |
 | `ADC_TOKEN_FILE` or `ADC_TOKEN` | Empty | Scoped bearer for the stdio bridge only. A private file takes precedence. |
@@ -64,6 +64,21 @@ uv run adc serve
 When unattended, pass `--password-file /run/secrets/initial-password` to `init`. Use mode 0600. `configure` consumes version 1 JSON. See [local.json](../examples/local.json). Worker names resolve only within this manifest. For an existing node supply `worker_id`. Output includes resource IDs and, for remote workers, short-lived pairing codes. Store it privately. Existing resources with duplicate names cause the transaction to fail. Use a fresh output path. Apply later changes in the dashboard or through the API.
 
 Connection entries use the same fields as `POST /connections` with `secret_env` instead of `secrets`. For instance, a webhook entry may contain `"secret_env": {"signing_secret": "STUDIO_SIGNING_SECRET"}`. Supply this variable only to the configuration command. The operator still tests or authorizes the connection and then binds any dependent agent. OAuth requires the account owner's consent.
+
+## Initialize personal alerts
+
+Prefer **Agent alerts** for ongoing changes. After setup, a local host operator can initialize new [alert routes](alerts.md) through the same `adc configure` manifest. The keys are existing agent IDs in the selected project. Use the same personal profile configuration as the running service. Existing routes cannot be overwritten by this manifest. Use the interactive dashboard for edits.
+
+```json
+{
+  "version": 1,
+  "alert_routes": {
+    "agt_example": {"enabled": true, "decisions": true, "blockers": true}
+  }
+}
+```
+
+The defaults leave peer messaging, completions and signed event discovery off. See [the route fields](api.md). Creating a route never starts a task, pre-approves a callback host or schedules work in a vendor app.
 
 ## Prepare workers before the first sign-in
 

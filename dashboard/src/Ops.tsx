@@ -1111,8 +1111,10 @@ export function Consent({ pending }: { pending: string }) {
         <>
           <div className="notice warn" role="note">
             Anyone using this connection can choose either identity on every
-            call. ADC cannot verify the active window. Use separate grants for
-            independent access or inbox subscriptions.
+            call. ADC cannot verify the active window. This includes private
+            notes and alert subscriptions on either enabled identity. Use
+            separate grants for independent access or general inbox
+            subscriptions.
           </div>
           <label className="check">
             <input
@@ -1129,7 +1131,8 @@ export function Consent({ pending }: { pending: string }) {
       {data.scopes.includes("dispatch") && (
         <small>
           Dispatch can send work to eligible executors under the current project
-          approval policy.
+          approval policy. With inbox access, opted-in personal coordinators can
+          also exchange notes.
         </small>
       )}
       <ErrorLine text={failure} />

@@ -19,7 +19,8 @@ class CallbackError(Exception):
         super().__init__(reason)
 
 
-def endpoint(url, hosts, *, query=False):
+def parse_host(url, *, query=False):
+    """Syntax only. Never connect without checking the operator allowlist in endpoint."""
     if not isinstance(url, str) or not re.fullmatch(r"[\x21-\x7e]{10,2048}", url):
         raise CallbackError("invalid_url")
     try:
@@ -27,7 +28,6 @@ def endpoint(url, hosts, *, query=False):
         host = parts.hostname or ""
         if (
             not url.startswith("https://")
-            or host not in hosts
             or parts.netloc not in (host, host + ":443")
             or not callback_host(host)
             or "\\" in url
@@ -40,6 +40,13 @@ def endpoint(url, hosts, *, query=False):
         return host
     except (ValueError, httpx.InvalidURL):
         raise CallbackError("invalid_url") from None
+
+
+def endpoint(url, hosts, *, query=False):
+    host = parse_host(url, query=query)
+    if host not in hosts:
+        raise CallbackError("invalid_url")
+    return host
 
 
 def public(address):

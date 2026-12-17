@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from .config import Settings, private_write
 from .security import Vault, digest, json_text, now, require
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 JSON_FIELDS = set(
     """policy scopes labels resources adapters config capabilities models permissions
 checkpoint source_json result evidence usage recipients data types params response payload redirects
@@ -36,8 +36,9 @@ def row_factory(cursor, row):
 
 
 class Tx:
-    def __init__(self, db: sqlite3.Connection, settings: Settings):
+    def __init__(self, db: sqlite3.Connection, settings: Settings, vault: Vault | None = None):
         self.db = db
+        self.vault = vault
         self.settings = settings
         self.lease_seconds = settings.lease_seconds
         self.mcp_resource = settings.mcp_base + "/mcp"
@@ -157,7 +158,7 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
-                yield Tx(db, self.settings)
+                yield Tx(db, self.settings, self.vault)
                 db.commit()
             except BaseException:
                 db.rollback()

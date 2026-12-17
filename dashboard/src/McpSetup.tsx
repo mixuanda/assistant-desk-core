@@ -182,6 +182,9 @@ function PersonalSetup({ agent }: { agent?: Agent }) {
   return (
     <>
       <h3>Personal MCP · OAuth</h3>
+      {project.role === "owner" && (
+        <See to="alerts" label="Set up agent alerts and private notes" />
+      )}
       <CopyText text={me.mcp_origin + "/mcp"} />
       {clients.map((provider) => (
         <div className="stack" key={provider}>

@@ -127,7 +127,7 @@ The [personal profile](personal-mcp.md#choose-the-connection) can offer two iden
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{"as_identity":"dot"}}}
 ```
 
-Compare the returned identity with the private dashboard. Repeat the same selector on all calls. The choice only applies to the current invocation. ADC scopes access and idempotency to the selected agent. Omitted or unapproved choices on a shared task call fail before dispatch. There is no shared resource stream or subscription. Use `list_inbox` and `ack_event` with the same selector.
+Compare the returned identity with the private dashboard. Repeat the same selector on all calls. The choice only applies to the current invocation. ADC scopes access and idempotency to the selected agent. Omitted or unapproved choices on a shared task call fail before dispatch. Shared connections have no general inbox stream or subscription. The optional [adc.alert](alerts.md) event requires an explicit selector for exactly one enabled identity. Use `list_inbox` and `ack_event` with the same selector.
 
 A dedicated personal grant accepts its own selector and retains the original no-selector behavior. Leave this field out for static credentials and generic OAuth. The reference below lists tool-specific arguments.
 
@@ -138,6 +138,10 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | Tool | Inputs and result |
 | --- | --- |
 | `whoami` | Identity, project, grants and lease duration. Personal OAuth includes `connection_mode` when an identity is resolved. Agents also receive provider, role and account boundary. |
+| `check_alerts` | Personal OAuth with inbox. Fetch pending items for this identity, optionally by `event_id`, `after` sequence and `limit` (1–25). A first fetch is recorded. Follow with `ack_event` only after reporting each alert. |
+| `list_message_recipients` | Personal OAuth with inbox and dispatch. List enabled same-project peers. Both sides must opt in. |
+| `send_message` | Personal OAuth with inbox and dispatch. Send a single directed note with `recipient_id`, `text` and unique `request_id`. Preserve the request ID on retry. |
+| `get_message_status` | Personal OAuth with inbox and dispatch. Pass the sent note’s `event_id` to inspect first fetch, receipt or withdrawal. |
 | `list_agents` | No arguments. Match each eligible executor's `project_id` with `whoami` before dispatch. The list excludes unrelated projects and account boundaries. |
 | `match_goal` | Compare readable current tasks for a goal and title, optionally excluding the current session. Supply both read and dispatch. |
 | `propose_plan`, `get_plan` | Private coordinators only. Use the [plan structure](workbench.md#example-request) with a unique request ID, then read it using `plan_id`. A bundled integration worker requires an explicit [text delivery choice](delivery-reviews.md#choose-the-integrated-artifact). Only the proposer and appointed lead can inspect it as agents. |

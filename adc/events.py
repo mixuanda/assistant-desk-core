@@ -19,8 +19,13 @@ def prune_mcp_events(tx):
     tx.sql(
         """UPDATE subscriptions AS s SET status='revoked'
         WHERE s.protocol='mcp-events' AND s.status='active' AND NOT EXISTS (
-         SELECT 1 FROM credentials c JOIN agents a ON a.id=c.subject
-         WHERE coalesce(c.family,c.id)=s.principal AND c.subject=s.agent_id
+         SELECT 1 FROM credentials c JOIN agents a ON a.id=s.agent_id AND a.project_id=s.project_id
+         WHERE coalesce(c.family,c.id)=s.principal
+         AND ((s.alert_provider IS NULL AND c.subject=s.agent_id AND c.alternate_subject IS NULL)
+          OR (s.alert_provider=a.provider AND c.kind IN ('mcp','refresh')
+              AND s.agent_id IN (c.subject,c.alternate_subject)
+              AND EXISTS (SELECT 1 FROM alert_routes r WHERE r.agent_id=s.agent_id
+                          AND r.project_id=s.project_id AND r.enabled=1 AND r.push=1)))
          AND c.project_id=s.project_id AND c.revoked_at IS NULL AND c.expires_at>?
          AND (c.kind='agent' OR (c.kind IN ('mcp','refresh') AND c.resource=?))
          AND a.enabled=1 AND EXISTS (SELECT 1 FROM json_each(a.permissions) WHERE value='inbox')
@@ -31,15 +36,23 @@ def prune_mcp_events(tx):
     )
     # A live OAuth family also needs a still-approved callback and matching role.
     for row in tx.all(
-        """SELECT DISTINCT s.principal,c.scopes,o.redirects,a.provider,a.role,a.adapter,
-                   a.worker_id,a.connection_id,a.boundary,a.enabled,a.permissions
-           FROM subscriptions s JOIN credentials c ON c.family=s.principal
-           JOIN agents a ON a.id=c.subject LEFT JOIN oauth_clients o ON o.id=c.client_id
+        """SELECT DISTINCT s.principal,s.project_id,c.subject,c.alternate_subject,c.scopes,o.redirects,
+                   s.alert_provider
+           FROM subscriptions s JOIN credentials c ON c.family=s.principal AND c.project_id=s.project_id
+           LEFT JOIN oauth_clients o ON o.id=c.client_id
            WHERE s.protocol='mcp-events' AND s.status='active'
            AND c.kind IN ('mcp','refresh') AND c.revoked_at IS NULL AND c.expires_at>?""",
         now(),
     ):
-        if not grant_allowed(tx.settings, row["redirects"] or [], row, row["scopes"]):
+        primary = tx.get("agents", row["project_id"], row["subject"])
+        alternate = (
+            tx.get("agents", row["project_id"], row["alternate_subject"])
+            if row["alternate_subject"]
+            else None
+        )
+        if (
+            row["alert_provider"] and row["alert_provider"] not in tx.settings.personal_clients
+        ) or not grant_allowed(tx.settings, row["redirects"] or [], primary, row["scopes"], alternate):
             revoke_mcp_events(tx, row["principal"])
     tx.sql(
         "UPDATE subscriptions SET previous_encrypted=NULL,rotate_until=NULL WHERE rotate_until<=?", now()
@@ -68,6 +81,9 @@ def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **dat
             project,
             now(),
         ):
+            # A personal alert has its own subscription, never a wildcard webhook.
+            if (event_type == "alert.created") != bool(sub["alert_provider"]):
+                continue
             if sub["task_filter"] and sub["task_filter"] != event["task_id"]:
                 continue
             if sub["agent_id"] in targets and (not sub["types"] or event_type in sub["types"]):
@@ -80,6 +96,10 @@ def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **dat
                     status="pending",
                     next_at=now(),
                 )
+    if task:
+        from .alerts import notify
+
+        notify(tx, event, task)
     return event
 
 
@@ -159,6 +179,11 @@ def feed(tx, actor, after=0, limit=50, pending=False, task_id=None, descending=F
         params.append(actor.id)
     if pending:
         where.append("r.at IS NULL")
+        where.append(
+            "NOT EXISTS (SELECT 1 FROM alerts n WHERE n.event_id=e.id AND n.retired_at IS NOT NULL)"
+        )
+    if actor.kind == "agent" and not actor.mcp_identities:
+        where.append("e.type<>'alert.created'")
     if task_id:
         where.append("e.task_id=?")
         params.append(task_id)
@@ -177,6 +202,20 @@ def acknowledge(tx, actor, event_id):
     actor.need("inbox" if actor.kind == "agent" else "read")
     event = tx.get("events", actor.project, event_id)
     require(actor.id in event["recipients"], "Not the recipient", 403)
+    if event["type"] == "alert.created":
+        from .alerts import require_client
+
+        require_client(actor)
+        require(
+            tx.one(
+                "SELECT 1 FROM alerts n LEFT JOIN receipts r ON r.event_id=n.event_id AND r.recipient=n.recipient "
+                "WHERE n.event_id=? AND n.recipient=? AND n.fetched_at IS NOT NULL "
+                "AND (n.retired_at IS NULL OR r.at IS NOT NULL)",
+                event_id,
+                actor.id,
+            ),
+            "Use check_alerts to fetch this pending alert before acknowledging it",
+        )
     if tx.sql("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", event_id, actor.id, now()).rowcount:
         emit(
             tx,

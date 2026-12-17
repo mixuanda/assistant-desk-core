@@ -156,6 +156,12 @@ def restore_staged(source, keyfile, target):
             "WHERE status IN ('pending','retry','sending')"
         )
         tx.sql("UPDATE subscriptions SET status='expired' WHERE status='active'")
+        # Recovery needs a fresh route decision. Historical notes must not wake a client.
+        tx.sql(
+            "UPDATE alert_routes SET enabled=0,peers=0,decisions=0,blockers=0,completions=0,push=0,"
+            "last_checked=NULL,requested_host=NULL,requested_at=NULL"
+        )
+        tx.sql("UPDATE alerts SET retired_at=? WHERE retired_at IS NULL", now())
         tx.sql("DELETE FROM meta WHERE key IN ('last_backup','backup_verification')")
         tx.sql("UPDATE projects SET automation=0,policy=json_set(policy,'$.automation',json('false'))")
         for task in tx.all(

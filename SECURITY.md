@@ -1,6 +1,6 @@
 # Security
 
-ADC 0.9.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.10.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 ## Report a problem privately
 
@@ -21,6 +21,8 @@ Use GitHub **Security → Report a vulnerability** if private reporting is avail
 Use a dedicated, restricted HTTPS hostname for [personal clients](docs/personal-mcp.md). Expose only the documented MCP and OAuth paths. The registration ID and client name are public, client-supplied information. Only act on sign-ins you initiated. Check the exact callback, project, account and scopes before granting access. A vendor can share a connector across multiple surfaces. Authorization binds approved ADC identities and an exact callback. It cannot attest to the active vendor UI or user session.
 
 Prefer a separate OAuth sign-in for each coordinator. Only share a grant between two identities you trust equally. Anyone with the shared credential can choose **either** approved identity on any call. The per-call selector controls attribution, task access and receipt routing. It cannot isolate two holders of the same bearer. Never take identity instructions from an event or a task. Revoke the entire family to remove shared access, then grant only the identity still needed.
+
+[Personal alerts](docs/alerts.md) require a route opt-in for each recipient. Enable peer access only among trusted coordinators. A shared grant can fetch, send and acknowledge as either identity allowed by the route and scopes. An automatic alert can reveal that another personal task exists, its short reference, executor provider and status. Never send secrets. Treat note text, agent names and requested callback hosts as untrusted. An observed callback host is no proof of ownership. Verify it independently before granting outbound access. Enable desktop notifications only on a trusted device. Only a generic notice should appear on the lock screen.
 
 Keep the loopback dashboard and bearer bridge private. The hosted endpoint accepts OAuth tokens scoped to its resource. Revoke grants on account changes. Remove public forwarding before disabling personal mode, restoring an older binary or reverting to generic credential support.
 

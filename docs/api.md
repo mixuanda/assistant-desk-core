@@ -33,6 +33,9 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /alerts` | Interactive owner. [Routes and recent metadata](alerts.md), per-recipient pending counts and separate callback, fetch, withdrawal and acknowledgment times. Use the oldest `seq` as `before`, with `limit` from 1 to 100. No message bodies. |
+| `PUT /alerts/routes/{agent_id}` | Interactive owner. Replace the settings. Required boolean `enabled` and optional booleans `peers`, `decisions`, `blockers`, `completions`, `push`. Omitted options default to false. Pass only `{"enabled":false}` to switch off. |
+| `POST /alerts/messages` | Interactive owner. Address one enabled personal coordinator with `recipient_id`, `text` (1–2,000 characters) and a unique `request_id`. Retry unchanged. Returns the inbox event ID and creation time. |
 | `GET /mcp/continuations` | Interactive owner only. Read [continuation outcomes](mcp.md#continuation-receipts) newest first. Optional `limit` or exact lowercase 16-character hexadecimal `receipt`. |
 | `GET /overview`, `GET /monitor` | Dashboard data or a reduced node, queue, alert and usage snapshot for a `monitor`-only user credential |
 | `GET /desk`, `GET /desk/capacity` | Project evidence and slot, usage and quota observations. Queue views include `open`, `progress`, `running`, `today`, `attention`, `watching`, `changes` and `all`. Use `zone`, `before`, `limit` and optional `task_id`. |

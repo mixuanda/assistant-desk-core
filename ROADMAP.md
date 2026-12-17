@@ -34,6 +34,14 @@ Plan and [review complex work](docs/workbench.md), recover blocked work and comp
 
 Carry an incoming request through an independently reviewed breakdown, integrated delivery and original-thread readback. Verify approved Linear issue creation against the saved draft and check first-activity timing on each authorized installation.
 
+## 0.9.0 · Personal coordinator selection
+
+Authorize one registered coordinator or explicitly approve two from the same vendor. Verify each tool call, project, task and receipt against the selected identity.
+
+## 0.10.0 · Personal alerts
+
+Route [private notes and new task reminders](docs/alerts.md) to selected coordinators. Track delivery, retrieval and acknowledgment separately. Qualify background checks and event subscriptions on each actual client.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

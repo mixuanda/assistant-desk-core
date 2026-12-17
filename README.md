@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.9.0](https://github.com/mixuanda/assistant-desk-core/releases/tag/v0.9.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.10.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.10.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -29,6 +29,8 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on the same machine. Use the
 The text analyst is an offline reference executor. To use your own Codex CLI, Claude Code or Antigravity profile, pair a [dedicated signed-in worker](docs/workers.md#cli-clients). For AI inference, use a [self-hosted model](docs/local-model.md) or an independently authorized API, CLI, MCP or REST client. A personal subscription grants only the capabilities made available by that client.
 
 To delegate from an existing client, choose **Agents → Add coordinator**. Register [Dot, Duet, Work or Gemini](docs/agents.md#add-a-coordinator) separately from the executors. Use [one personal MCP endpoint](docs/personal-mcp.md) for ChatGPT, Dot, Claude Cowork and Duet. Keep the dashboard private. Choose a separate grant for each coordinator or explicitly approve a pair on a shared vendor connection. Confirm each client's actual access, send a targeted probe and trace a delegated task through the executor's result and the coordinator's acknowledgment.
+
+To [send Dot or Duet a note](docs/alerts.md), open **Agent alerts** as owner. Choose who receives personal approvals, blockers and completions. Each app can check its own pending alerts. Supported clients can subscribe to signed hints. Confirm background access and notifications in the original app.
 
 Connect [Google Workspace](docs/integrations/google.md) under **Connections → Workspace**. Authorize Gmail, Drive, Calendar, Docs and Sheets operations per account. Keep personal AI sign-in and organization access separate. Use a standard Google web client for owner actions and a dedicated AI client for approved agent tools. Check a test tenant before enabling any workflow. [Microsoft Graph](docs/integrations/microsoft.md) support is experimental.
 

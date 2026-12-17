@@ -6,6 +6,7 @@ The control plane exposes [MCP tools](mcp.md) and [REST](api.md) for forward req
 
 | Method | Setup | Proof and fallback |
 | --- | --- | --- |
+| [Personal agent alerts](alerts.md) | Choose the individual owner notes, peer messages and task signals for Dot or Duet. Use `check_alerts` or the filtered `adc.alert` callback. | Match the per-recipient event to its first fetch and explicit receipt. Confirm app notifications separately. |
 | Durable inbox | Give an agent `inbox`. Use `list_inbox` or `GET /events?pending=true`. | Acknowledge the intended event ID. A task remains queued until the executor claims it. |
 | Live MCP inbox | Enable the agent's `inbox` grant. Use Streamable HTTP and [subscribe to the inbox resource](mcp.md#4-subscribe-to-a-connected-inbox). | Check the connected client receives a resource update. Reread the durable inbox on reconnect. Only an authenticated receipt closes an event. |
 | [MCP Events](mcp-events.md) | Grant inbox access and approve the exact callback hostname with `ADC_MCP_EVENT_HOSTS`. | The client discovers `adc.inbox`, supplies its callback and manages the lease. Verify a targeted delivery and an independent receipt. |

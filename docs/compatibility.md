@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.9.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.10.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -31,6 +31,7 @@ This matrix describes ADC 0.9.0. A provider may document an interface while an i
 | Connected MCP resource subscription | Verified locally | Python SDK 1.30.0 over HTTP. Subscribed an idle connected client, received the change, read and acknowledged a targeted probe, confirmed the update and unsubscribed. No closed-client wake-up inferred. |
 | MCP public-client OAuth | Protocol checks | Exact redirect, issuer identification, owner consent, S256, code exchange, refresh rotation and reuse rejection. |
 | [Personal MCP over HTTPS](personal-mcp.md) | Verified with synthetic clients | A dedicated Cloudflare Tunnel to an isolated ARM64 instance. SDK registration, private browser approval and denial, role and provider isolation, two local task results and receipts. Callback interception kept this separate from real vendor sessions. |
+| [Personal alerts](alerts.md) | Verified locally | Two SDK connections with synthetic hosted profiles, directed notes and separate approval and completion receipts. Offline signed callback fixtures, rotation, opt-out, restart, stale event suppression and fenced restore. Browser notification calls used a simulated notification API. |
 | [Shared identity choice](personal-mcp.md#choose-the-connection) | Verified locally | SDK 1.30.0, private browser consent and synthetic vendor callbacks. Dedicated and paired sign-ins, per-call selection, permission reductions, rotation, revocation and continuation diagnostics. Test actual signed-in surfaces separately. |
 | [MCP Events](mcp-events.md) | Local contract checks | Discovery, signed challenge, TLS hostname verification, filtering, restart, renewal, delivery, key rotation and revocation with isolated receivers. Test actual Work and Dot accounts separately. |
 | Signed HTTPS deliveries | Local contract checks | Durable outbox, backoff, expiry, renewal, dead queue. A controlled public receiver and client wake-up still need live proof. |
@@ -46,13 +47,13 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Client | Forward path | Live result / continuation | Reverse path to verify |
 | --- | --- | --- | --- |
 | ChatGPT personal / Pro | [Personal OAuth](personal-mcp.md) where the account supports custom MCP servers | Personal web chat confirmed on 0.8.1 for a targeted probe, owner-approved text job, original-session continuation, readback and receipts | Native MCP Events, delivery, idle wake-up and renewal separately |
-| Dot | Dedicated grant or explicit ChatGPT pair | Observed ChatGPT during the 0.8.1 identity check. Native selection on 0.9.0 needs verification. | Verify Dot identity, receipt, wake-up and renewal |
+| Dot | Dedicated grant or explicit ChatGPT pair | 0.8.1 returned ChatGPT. In 0.9.0 a native shared grant selected Dot, acknowledged its probe and completed one approved three-word task and receipt. | Test the new alert tools, event registration, idle and closed-app notifications and renewal |
 | Work | Independent external credential | Unknown | Work-only receipt, wake-up and renewal |
 | Codex CLI | Experimental read-only CLI adapter or a separate MCP coordinator | Signed-in CLI 0.177.4 on Linux ARM64. Two turns with the same thread ID and correct recall of a random sample. | Paired worker, approvals, readback and thread resume verified |
 | Codex Cloud | Official connector or authorized task host if available | Unknown | Check cloud-specific events and execution ownership |
 | Business Workspace Agent | Organization-authorized MCP where available | Unknown | Verify workspace policy and per-agent inbox |
 | Claude | Approved MCP connector where available | Unknown | Client-specific receipt and wake-up |
-| Duet | Dedicated grant or explicit Cowork pair | Observed Cowork during the 0.8.1 identity check. Native selection on 0.9.0 needs verification. | Verify Duet identity and inbox polling. Test subscriptions with a dedicated grant. |
+| Duet | Dedicated grant or explicit Cowork pair | 0.8.1 returned Cowork. In 0.9.0 a native shared grant selected Duet, acknowledged its probe and completed one approved four-word task and receipt. | Test recurring checks, notification permissions, idle and closed-app behavior and renewal |
 | Claude Code | Experimental local CLI adapter or separate MCP coordinator | Signed-in CLI 2.1.346 on Linux ARM64. Two turns with matching session ID, correct recall and reported usage. | Paired worker, approvals, readback and session resume verified |
 | Cowork | [Personal OAuth](personal-mcp.md) on an eligible hosted account | Personal mobile session confirmed on 0.8.1 for a targeted probe, owner-approved text job, original-session continuation, readback and receipts | Client-native wake-up and renewal still require a separate check |
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
@@ -67,6 +68,8 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 The [Workbench](workbench.md) has local tests for plan decisions, revisions, replacement, watches, receipts and calendar boundaries. Tests also link a signed incoming request, checked Linear creation, reviewed breakdown and final readback using synthetic responses. Thread replies and optional channel summaries use simulated provider responses. Agent capacity estimates and manually recorded quotas require separate live confirmation.
 
 Two independent personal clients passed a scoped user acceptance check on 0.5.1. Both used the same project, different coordinator identities and the read, inbox and dispatch permissions. Each observed the owner gate before any execution and one run after approval. The original client acknowledged its own completion. These operator-reported observations apply only to the tested version and path. They do not qualify a later release, other clients, delegated continuation, idle or closed-client wake-up, renewal or revocation. Repeat the [independent checks](acceptance.md) after changes.
+
+The 0.9.0 native test recorded the four intended identities under two vendor pairs. A cross-requester continuation returned a transport error without an ADC diagnostic receipt. That native refusal remains unverified. The older successful cases and offline test denials are separate evidence.
 
 ADC supports opt-in MCP event delivery. Idle wake-up depends on the connected client. ADC does not provide automatic consumer login, a hosted IDE or a generic launch API for cloud agents. Check official client documentation and your account before using a private vendor tunnel or event subscription. A signed webhook is proof of transport only. Keep unavailable subscriptions off and use [authorized polling](events.md).
 

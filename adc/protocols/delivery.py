@@ -75,7 +75,7 @@ def subscriptions(request: Request, actor: Actor = Depends(reader)):
     with request.app.state.store.tx(write=False) as tx:
         return tx.all(
             "SELECT id,agent_id,url,types,status,expires_at,created_at,last_success,last_error,protocol,"
-            "task_filter,verified_at FROM "
+            "task_filter,verified_at,alert_provider FROM "
             "subscriptions WHERE project_id=? ORDER BY created_at DESC",
             actor.project,
         )
@@ -149,6 +149,16 @@ def retry(delivery_id: str, request: Request, actor: Actor = Depends(manager)):
         )
         sub = tx.get("subscriptions", actor.project, item["subscription_id"])
         require(sub["status"] == "active" and sub["expires_at"] > now(), "Subscription is inactive")
+        if sub["alert_provider"]:
+            require(
+                tx.one(
+                    "SELECT 1 FROM alerts n LEFT JOIN receipts r ON r.event_id=n.event_id AND r.recipient=n.recipient "
+                    "WHERE n.event_id=? AND n.recipient=? AND n.retired_at IS NULL AND r.at IS NULL",
+                    item["event_id"],
+                    sub["agent_id"],
+                ),
+                "Alert is no longer pending",
+            )
         tx.edit("deliveries", delivery_id, status="pending", attempts=0, next_at=now())
         emit(tx, actor.project, actor.id, "delivery.retried", delivery_id=delivery_id)
         return {"ok": True}

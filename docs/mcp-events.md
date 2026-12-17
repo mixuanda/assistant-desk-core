@@ -2,6 +2,10 @@
 
 ADC can deliver signed inbox notifications to a compatible MCP client, including the protocol documented for [ChatGPT Work and Dot](https://developers.openai.com/plugins/build/mcp-events). This optional server capability is off by default. Verify each account, client and chat separately. A provider may limit plugin or event access.
 
+## Personal alerts
+
+For Dot and Duet start with [Agent alerts](alerts.md). An opted-in personal identity can subscribe to `adc.alert` using only the required `as_identity` argument. This also works with paired grants. Only the selected identity’s `alert.created` hints qualify. A lease covers neither ordinary inbox events nor the other identity. With no approved host, an enabled card allows discovery and hostname review only. ADC never connects until the operator approves an exact host. Use the same selector on refresh and unsubscribe. Use `check_alerts` before `ack_event`.
+
 ## Enable a test
 
 1. Create a dedicated external agent in a test project. Grant `inbox` to the agent and its credential. Use a separate identity for each client. For a hosted client, configure the protected [MCP origin](networking.md) and its exact OAuth redirect. The dashboard may stay private. The approving browser needs access to the dashboard.

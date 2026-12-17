@@ -169,7 +169,7 @@ def configure(store, tx, args):
     else:
         actor = transfer.host_owner(tx, args.project)
     require(
-        not set(data) - {"workers", "agents", "connections", "policy", "version"}
+        not set(data) - {"workers", "agents", "connections", "policy", "version", "alert_routes"}
         and data["version"] == 1,
         "Unknown manifest version or field",
     )
@@ -202,6 +202,16 @@ def configure(store, tx, args):
             )
         agent = register_agent(tx, actor, model)
         outcome["agents"][agent["name"]] = agent["id"]
+    if "alert_routes" in data:
+        from . import alerts
+        from .models import AlertRoute
+
+        require(isinstance(data["alert_routes"], dict), "Expected alert routes keyed by agent ID")
+        outcome["alert_routes"] = {}
+        for ident, settings in data["alert_routes"].items():
+            outcome["alert_routes"][ident] = alerts.configure(
+                tx, actor, ident, AlertRoute.model_validate(settings), initialize=True
+            )
     if "policy" in data:
         policy = Policy.model_validate(data["policy"])
         tx.edit("projects", actor.project, policy=policy.model_dump(), automation=policy.automation)
