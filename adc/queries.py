@@ -36,6 +36,18 @@ def tasks(tx, actor, limit=50, before=0, status=None, search=None):
 def session_detail(tx, actor, session_id):
     actor.need("read")
     session = tx.get("sessions", actor.project, session_id)
+    if actor.gateway_executor:
+        # Only project this requester's turns. The worker checkpoint is private.
+        turns = tx.all(
+            "SELECT id,title,status,created_at FROM tasks WHERE project_id=? AND "
+            "session_id=? AND agent_id=? AND requester=? ORDER BY rowid",
+            actor.project,
+            session_id,
+            actor.gateway_executor,
+            actor.id,
+        )
+        require(turns and session["agent_id"] == actor.gateway_executor, "Session unavailable", 403)
+        return {k: session[k] for k in ("id", "agent_id", "status", "updated_at")} | {"tasks": turns}
     require(
         actor.kind == "user" or actor.id == session["agent_id"],
         "Session belongs to another identity",

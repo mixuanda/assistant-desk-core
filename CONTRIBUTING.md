@@ -70,6 +70,7 @@ uv pip sync --python dist/check/bin/python --require-hashes dist/release/runtime
 uv pip install --python dist/check/bin/python --no-index --no-deps dist/release/*.whl
 uv pip check --python dist/check/bin/python
 dist/check/bin/python scripts/smoke.py
+dist/check/bin/python scripts/check_gemini.py
 ```
 
 The builder exports only the Git tree at HEAD. Pass `--staged` to test the proposed index before committing. Verify that the displayed tree ID matches `git rev-parse 'HEAD^{tree}'` before publication. The builder scans the exported tree and unpacked wheel, checks the wheel manifest, migrations, local assets and third-party notices, and emits a source archive, wheel, hashed requirements, runtime inventory and SHA-256 manifest. With `--repeat` the two builds use separate working directories and must produce identical bytes. Record tool versions because a different compiler, platform or archive library can change the bytes. A checksum alone does not authenticate the publisher.

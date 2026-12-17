@@ -42,6 +42,10 @@ Authorize one registered coordinator or explicitly approve two from the same ven
 
 Route [private notes and new task reminders](docs/alerts.md) to selected coordinators. Track delivery, retrieval and acknowledgment separately. Qualify background checks and event subscriptions on each actual client.
 
+## 0.11.0 · Gemini Team
+
+Bind [Gemini Agent](docs/gemini.md) to a dedicated organization gateway, receive private owner notes and follow the agent's own local text tasks. Verify scheduled connector access, closed-app delivery and device notifications with each intended tenant.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

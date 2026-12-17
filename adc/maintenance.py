@@ -135,6 +135,7 @@ def restore_staged(source, keyfile, target):
     with store.tx() as tx:
         tx.set_meta("fenced", True)
         tx.sql("UPDATE credentials SET revoked_at=? WHERE revoked_at IS NULL", now())
+        tx.sql("DELETE FROM gemini_bindings")
         tx.sql("DELETE FROM oauth_states")
         tx.sql("UPDATE workers SET heartbeat=NULL")
         tx.sql("UPDATE agents SET last_seen=NULL")

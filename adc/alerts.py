@@ -1,6 +1,7 @@
-"""Private reverse messages and prospective task signals for personal coordinators."""
+"""Private reverse messages and prospective task signals in separate account boundaries."""
 
 from .events import emit, record_once
+from .gemini import policy as gemini
 from .mcp_policy import eligible
 from .models import AlertRoute
 from .security import now, redact, require
@@ -20,6 +21,8 @@ EVENT = "alert.created"
 
 
 def supported(tx, agent):
+    if agent and agent["provider"] == "gemini-agent":
+        return bool(gemini.active(tx, agent))
     return bool(
         agent
         and agent["provider"] in tx.settings.personal_clients
@@ -37,11 +40,14 @@ def route(tx, project, ident):
     return row if supported(tx, row) else None
 
 
-def require_client(actor):
+def require_client(actor, *, allow_gateway=False):
     actor.need("inbox")
     require(
-        actor.kind == "agent" and actor.id in dict(actor.mcp_identities).values(),
-        "Use the selected personal MCP connection",
+        actor.kind == "agent"
+        and (
+            actor.id in dict(actor.mcp_identities).values() or (allow_gateway and actor.gateway_executor)
+        ),
+        "Use the authorized coordinator connection",
         403,
     )
 
@@ -79,7 +85,17 @@ def configure(tx, actor, ident, settings, *, initialize=False):
         owner(actor)
     agent = tx.get("agents", actor.project, ident)
     if settings.enabled:
-        require(supported(tx, agent), "Choose an enabled personal MCP coordinator with inbox", 422)
+        require(
+            supported(tx, agent),
+            "Choose a personal MCP coordinator or a bound organization Gemini Agent with inbox",
+            422,
+        )
+        if agent["boundary"] == "organization":
+            require(
+                not settings.peers and not settings.push,
+                "Gemini accepts owner notes and checks its own task alerts only",
+                422,
+            )
         require(
             not settings.peers or "dispatch" in agent["permissions"],
             "Peer messaging requires dispatch",
@@ -157,33 +173,37 @@ def notify(tx, event, task):
         or task.get("source_json") is not None
         or task.get("external_key")
         or task.get("superseded_by")
-        or not tx.settings.personal_clients
     ):
         return
     project = event["project_id"]
     kind, _ = SIGNALS[code]
-    # A provider import, enterprise identity or remote owner never contributes to the feed.
     executor = tx.get("agents", project, task["agent_id"])
-    if executor["boundary"] != "personal" or executor["connection_id"]:
+    if executor["connection_id"]:
         return
     for agent in tx.all(
         f"SELECT a.* FROM alert_routes r JOIN agents a ON a.id=r.agent_id AND a.project_id=r.project_id "
-        f"WHERE r.project_id=? AND r.enabled=1 AND r.{kind}s=1",
+        f"WHERE r.project_id=? AND r.enabled=1 AND r.{kind}s=1 AND a.boundary=?",
         project,
+        executor["boundary"],
     ):
-        if supported(tx, agent):
-            enqueue(
-                tx,
-                project,
-                agent["id"],
-                "system",
-                kind,
-                code,
-                task_id=task["id"],
-                origin_event=event["id"],
-                approval_id=event["data"].get("approval_id"),
-                followup_id=event["data"].get("item_id"),
-            )
+        if agent["boundary"] == "organization":
+            pin = gemini.active(tx, agent)
+            if not pin or agent["id"] != task["requester"] or pin["executor_id"] != task["agent_id"]:
+                continue
+        elif not supported(tx, agent):
+            continue
+        enqueue(
+            tx,
+            project,
+            agent["id"],
+            "system",
+            kind,
+            code,
+            task_id=task["id"],
+            origin_event=event["id"],
+            approval_id=event["data"].get("approval_id"),
+            followup_id=event["data"].get("item_id"),
+        )
 
 
 def peer(tx, actor):
@@ -203,7 +223,7 @@ def recipients(tx, actor):
             actor.project,
             actor.id,
         )
-        if supported(tx, a) and "dispatch" in a["permissions"]
+        if a["boundary"] == "personal" and supported(tx, a) and "dispatch" in a["permissions"]
     ]
 
 
@@ -219,7 +239,14 @@ def send(tx, actor, body):
         require(
             target
             and actor.id != target["id"]
-            and (human or (target["peers"] and "dispatch" in target["permissions"])),
+            and (
+                human
+                or (
+                    target["boundary"] == "personal"
+                    and target["peers"]
+                    and "dispatch" in target["permissions"]
+                )
+            ),
             "Choose an eligible recipient in this project",
             403,
         )
@@ -259,7 +286,7 @@ def status(tx, actor, event_id):
 
 
 def check(tx, actor, body):
-    require_client(actor)
+    require_client(actor, allow_gateway=True)
     active = route(tx, actor.project, actor.id)
     result = {
         "project_id": actor.project,
@@ -300,6 +327,8 @@ def check(tx, actor, body):
             item["untrusted_text"] = tx.vault.open(row["event_id"], row["encrypted"])["text"]
         else:
             item["summary"] = SIGNALS[row["code"]][1]
+            if actor.gateway_executor:
+                item["summary"] = item["summary"].replace("personal task", "task you requested")
             item["executor_provider"] = row["executor"]
             item["task_ref"] = row["task_id"][-8:]
             if actor.id in {row["requester"], row["agent_id"]}:
@@ -321,7 +350,9 @@ def dashboard(tx, actor, before=0, limit=30):
         (SELECT max(s.expires_at) FROM subscriptions s WHERE s.agent_id=a.id AND
          s.alert_provider=a.provider AND s.status='active' AND s.expires_at>?) AS lease_until
         FROM agents a LEFT JOIN alert_routes r ON r.agent_id=a.id
-        WHERE a.project_id=? AND a.boundary='personal' AND a.role='coordinator'
+        WHERE a.project_id=? AND (a.boundary='personal' OR EXISTS(
+          SELECT 1 FROM gemini_bindings g WHERE g.agent_id=a.id AND g.project_id=a.project_id
+        )) AND a.role='coordinator'
         AND a.adapter='external' ORDER BY a.provider,a.name""",
         now(),
         actor.project,
@@ -336,6 +367,7 @@ def dashboard(tx, actor, before=0, limit=30):
                         "id",
                         "name",
                         "provider",
+                        "boundary",
                         "pending",
                         "last_checked",
                         "requested_host",
@@ -344,7 +376,7 @@ def dashboard(tx, actor, before=0, limit=30):
                     )
                 },
                 "available": supported(tx, agent),
-                "can_send": "dispatch" in agent["permissions"],
+                "can_send": agent["boundary"] == "personal" and "dispatch" in agent["permissions"],
                 "settings": {k: bool(agent["listening" if k == "enabled" else k]) for k in FLAGS},
             }
         )

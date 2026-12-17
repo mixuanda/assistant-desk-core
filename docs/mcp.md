@@ -2,6 +2,8 @@
 
 ADC provides a Streamable HTTP endpoint at `/mcp` and an optional stdio bridge. It negotiates `2025-11-25`, `2025-06-18` or `2025-03-26`. The bridge sends JSON-RPC over HTTP and emits only newline-delimited JSON-RPC on stdout. ADC returns JSON responses to requests and HTTP 202 for notifications. Both transports expose scoped tools and, with an agent inbox grant, a readable inbox resource. Streamable HTTP clients can also subscribe to resource changes over an authenticated GET stream. ADC does not support the legacy HTTP+SSE transport.
 
+The [Gemini Team gateway](gemini.md) has a separate authorization server, fixed organization identity and restricted tool set. Omit `as_identity` on that endpoint. Use `check_alerts` for pending reminders. This gateway offers neither event subscriptions nor an inbox stream.
+
 ## 1. Register each identity
 
 Under **Agents**, register the actual client separately, even if it uses an existing provider account. Choose personal or organization boundary, account label, role and allowed scopes. Keep the client registration independent from any worker assigned to a different agent.
@@ -138,7 +140,7 @@ Use `tools/list` for authoritative input schemas and only the tools available to
 | Tool | Inputs and result |
 | --- | --- |
 | `whoami` | Identity, project, grants and lease duration. Personal OAuth includes `connection_mode` when an identity is resolved. Agents also receive provider, role and account boundary. |
-| `check_alerts` | Personal OAuth with inbox. Fetch pending items for this identity, optionally by `event_id`, `after` sequence and `limit` (1–25). A first fetch is recorded. Follow with `ack_event` only after reporting each alert. |
+| `check_alerts` | Personal OAuth or a bound Gemini gateway with inbox. Fetch pending items for this identity, optionally by `event_id`, `after` sequence and `limit` (1–25). A first fetch is recorded. Follow with `ack_event` only after reporting each alert. |
 | `list_message_recipients` | Personal OAuth with inbox and dispatch. List enabled same-project peers. Both sides must opt in. |
 | `send_message` | Personal OAuth with inbox and dispatch. Send a single directed note with `recipient_id`, `text` and unique `request_id`. Preserve the request ID on retry. |
 | `get_message_status` | Personal OAuth with inbox and dispatch. Pass the sent note’s `event_id` to inspect first fetch, receipt or withdrawal. |

@@ -3043,7 +3043,7 @@ footer.actions {
 .oauth-consent footer.actions {
   padding-top: 13px;
 }
-/* Personal coordinator alerts */
+/* Coordinator alerts */
 .alert-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr));
@@ -3061,6 +3061,13 @@ footer.actions {
 }
 .alert-card.listening {
   background: linear-gradient(145deg, #f6f8ff 0%, white 48%);
+}
+.alert-card.organization.listening {
+  background: linear-gradient(145deg, #edfaf6 0%, white 48%);
+}
+.alert-card.organization .alert-tags span {
+  color: #096253;
+  background: #e4f6f1;
 }
 .alert-tags,
 .alert-metrics > div,

@@ -263,6 +263,7 @@ export function McpSetup() {
     new URLSearchParams(location.hash.split("?")[1]).get("agent") || "";
   const agents = overview.agents.filter((a) => a.enabled);
   const agent = agents.find((a) => a.id === id);
+  const gateway = agent?.gemini_gateway;
   const personal = me.personal_clients.length > 0;
   const hosted =
     personal && (!agent || me.personal_clients.includes(agent.provider));
@@ -304,156 +305,203 @@ export function McpSetup() {
         title={agent ? "MCP setup · " + agent.name : "MCP client configuration"}
       >
         <div className="padded stack reading">
-          {agent && format !== "personal" && (
-            <small>
-              Use only {agent.name}’s own credential. Switching identities
-              resets the local configuration fields.
-            </small>
-          )}
-          {bridge && (
-            <label>
-              Client format
-              <select value={format} onChange={(e) => choose(e.target.value)}>
-                {hosted && (
-                  <option value="personal">Personal MCP · OAuth</option>
-                )}
-                <option value="json">Local stdio · MCP JSON</option>
-                <option value="codex">Codex CLI · TOML</option>
-                <option value="http">
-                  {personal
-                    ? "Private HTTP · Bearer"
-                    : "Streamable HTTP · Bearer or OAuth"}
-                </option>
-              </select>
-            </label>
-          )}
-          {format === "personal" ? (
-            <PersonalSetup agent={agent} />
-          ) : format !== "http" ? (
+          {gateway && agent ? (
             <>
-              <label>
-                Server name
-                <input
-                  value={name}
-                  maxLength={63}
-                  onChange={(e) => rename(e.target.value)}
-                  spellCheck={false}
-                />
-                <small>Use a unique name for each client identity.</small>
-              </label>
-              <label>
-                ADC executable on the client
-                <input
-                  value={command}
-                  onChange={(e) => executable(e.target.value)}
-                  spellCheck={false}
-                />
-                <small>
-                  Use the absolute path from <code>command -v adc</code>.
-                </small>
-              </label>
-              <label>
-                Private token file on the client
-                <input
-                  value={path}
-                  placeholder={key}
-                  onChange={(e) => update(e.target.value)}
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                <small>
-                  Enter a path only. Keep the token in a separate file with mode
-                  0600.
-                </small>
-              </label>
-              {valid ? (
-                <>
-                  <h3>
-                    {format === "codex"
-                      ? "Codex configuration"
-                      : "MCP server entry"}
-                  </h3>
-                  <CopyText
-                    text={snippet(format, name, command, key, origin)}
-                  />
-                  <p>
-                    {format === "codex"
-                      ? "Add this table to ~/.codex/config.toml."
-                      : "Merge this server into the client’s existing mcpServers object."}{" "}
-                    Preserve other entries and restart the client. Paths stay in
-                    this browser.
-                  </p>
-                </>
-              ) : (
-                <ErrorLine text="Use letters, digits, underscores or hyphens for the name. Provide two absolute file paths without credentials." />
-              )}
+              <h3>Gemini Team · Organization</h3>
+              <p>
+                Use the dedicated Gemini OAuth connection. Every approved
+                connection to this coordinator shares its organization inbox.
+              </p>
+              <KeyValues
+                items={{
+                  "ADC binding": gateway.available
+                    ? "Ready"
+                    : "Check credential and roles",
+                  Executor:
+                    overview.agents.find((a) => a.id === gateway.executor_id)
+                      ?.name || gateway.executor_id,
+                  Bound: fullTime(gateway.bound_at),
+                  "Core key expires": fullTime(gateway.key_expires_at),
+                }}
+              />
+              <p>
+                Confirm client access in Gemini. This binding only describes the
+                ADC side. Keep the core key on the gateway host.
+              </p>
+              <CopyText
+                text={
+                  "Use ADC in Gemini Team. Omit as_identity and call whoami. Verify " +
+                  JSON.stringify({
+                    project_id: project.id,
+                    id: agent.id,
+                    provider: agent.provider,
+                    boundary: agent.boundary,
+                    role: agent.role,
+                  }) +
+                  ". If it matches, call list_agents. Expect only " +
+                  gateway.executor_id +
+                  ". Do not dispatch, approve or acknowledge anything."
+                }
+              />
+              {manage && <See to="alerts" label="Set up Gemini reminders" />}
             </>
           ) : (
             <>
-              <h3>Streamable HTTP endpoint</h3>
-              <CopyText text={origin + "/mcp"} />
-              <h3>Connected inbox</h3>
-              <p>
-                With the inbox grant and a live HTTP session, subscribe to{" "}
-                <code>adc://inbox/pending</code>. Read the inbox again on each
-                resource update or reconnect. A closed client may need a
-                separate wake-up method.
-              </p>
-              <h3>MCP Events · {catalog.mcp_events ? "Enabled" : "Off"}</h3>
-              {catalog.mcp_events ? (
-                <p>
-                  Rescan the server with an inbox-enabled agent, subscribe to{" "}
-                  <code>adc.inbox</code> and filter by{" "}
-                  <code>connection.probe</code> to test a signed callback.
-                  Review deliveries in Subscriptions. A successful HTTP response
-                  alone cannot confirm that a chat ran.
-                </p>
-              ) : (
-                <p>
-                  To enable signed callbacks, add exact, trusted receiver
-                  hostnames to <code>ADC_MCP_EVENT_HOSTS</code> on the server
-                  and restart ADC. Keep this off until the client provides a
-                  verified endpoint.
-                </p>
+              {agent && format !== "personal" && (
+                <small>
+                  Use only {agent.name}’s own credential. Switching identities
+                  resets the local configuration fields.
+                </small>
               )}
-              <h3>Scoped bearer</h3>
-              <p>
-                Set the Authorization header through the client’s secret store.
-                Keep the token out of URLs. Check the credential’s project and
-                expiry.
-              </p>
-              {!personal && (
+              {bridge && (
+                <label>
+                  Client format
+                  <select
+                    value={format}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    {hosted && (
+                      <option value="personal">Personal MCP · OAuth</option>
+                    )}
+                    <option value="json">Local stdio · MCP JSON</option>
+                    <option value="codex">Codex CLI · TOML</option>
+                    <option value="http">
+                      {personal
+                        ? "Private HTTP · Bearer"
+                        : "Streamable HTTP · Bearer or OAuth"}
+                    </option>
+                  </select>
+                </label>
+              )}
+              {format === "personal" ? (
+                <PersonalSetup agent={agent} />
+              ) : format !== "http" ? (
                 <>
-                  <h3>Public OAuth client</h3>
+                  <label>
+                    Server name
+                    <input
+                      value={name}
+                      maxLength={63}
+                      onChange={(e) => rename(e.target.value)}
+                      spellCheck={false}
+                    />
+                    <small>Use a unique name for each client identity.</small>
+                  </label>
+                  <label>
+                    ADC executable on the client
+                    <input
+                      value={command}
+                      onChange={(e) => executable(e.target.value)}
+                      spellCheck={false}
+                    />
+                    <small>
+                      Use the absolute path from <code>command -v adc</code>.
+                    </small>
+                  </label>
+                  <label>
+                    Private token file on the client
+                    <input
+                      value={path}
+                      placeholder={key}
+                      onChange={(e) => update(e.target.value)}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                    <small>
+                      Enter a path only. Keep the token in a separate file with
+                      mode 0600.
+                    </small>
+                  </label>
+                  {valid ? (
+                    <>
+                      <h3>
+                        {format === "codex"
+                          ? "Codex configuration"
+                          : "MCP server entry"}
+                      </h3>
+                      <CopyText
+                        text={snippet(format, name, command, key, origin)}
+                      />
+                      <p>
+                        {format === "codex"
+                          ? "Add this table to ~/.codex/config.toml."
+                          : "Merge this server into the client’s existing mcpServers object."}{" "}
+                        Preserve other entries and restart the client. Paths
+                        stay in this browser.
+                      </p>
+                    </>
+                  ) : (
+                    <ErrorLine text="Use letters, digits, underscores or hyphens for the name. Provide two absolute file paths without credentials." />
+                  )}
+                </>
+              ) : (
+                <>
+                  <h3>Streamable HTTP endpoint</h3>
+                  <CopyText text={origin + "/mcp"} />
+                  <h3>Connected inbox</h3>
                   <p>
-                    Add the client’s exact redirect URI to{" "}
-                    <code>ADC_MCP_REDIRECTS</code> and restart ADC. The client
-                    needs dynamic registration, S256 PKCE and resource
-                    indicators. Review the project, identity and scopes at
-                    sign-in.
+                    With the inbox grant and a live HTTP session, subscribe to{" "}
+                    <code>adc://inbox/pending</code>. Read the inbox again on
+                    each resource update or reconnect. A closed client may need
+                    a separate wake-up method.
                   </p>
+                  <h3>MCP Events · {catalog.mcp_events ? "Enabled" : "Off"}</h3>
+                  {catalog.mcp_events ? (
+                    <p>
+                      Rescan the server with an inbox-enabled agent, subscribe
+                      to <code>adc.inbox</code> and filter by{" "}
+                      <code>connection.probe</code> to test a signed callback.
+                      Review deliveries in Subscriptions. A successful HTTP
+                      response alone cannot confirm that a chat ran.
+                    </p>
+                  ) : (
+                    <p>
+                      To enable signed callbacks, add exact, trusted receiver
+                      hostnames to <code>ADC_MCP_EVENT_HOSTS</code> on the
+                      server and restart ADC. Keep this off until the client
+                      provides a verified endpoint.
+                    </p>
+                  )}
+                  <h3>Scoped bearer</h3>
+                  <p>
+                    Set the Authorization header through the client’s secret
+                    store. Keep the token out of URLs. Check the credential’s
+                    project and expiry.
+                  </p>
+                  {!personal && (
+                    <>
+                      <h3>Public OAuth client</h3>
+                      <p>
+                        Add the client’s exact redirect URI to{" "}
+                        <code>ADC_MCP_REDIRECTS</code> and restart ADC. The
+                        client needs dynamic registration, S256 PKCE and
+                        resource indicators. Review the project, identity and
+                        scopes at sign-in.
+                      </p>
+                    </>
+                  )}
                 </>
               )}
+              {local && (
+                <div className="notice">
+                  A loopback address requires a local client or a private port
+                  forward on that client. Remote services need a reachable,
+                  protected HTTPS origin.
+                </div>
+              )}
+              {!personal && (
+                <details>
+                  <summary>Using Cloudflare Access</summary>
+                  <p>
+                    For an approved Service Auth route, supply both{" "}
+                    <code>CF_ACCESS_CLIENT_ID</code> and{" "}
+                    <code>CF_ACCESS_CLIENT_SECRET</code> through the bridge
+                    process’s secret store. Keep the ADC bearer separate. A
+                    browser login challenge will block a machine client.
+                  </p>
+                </details>
+              )}
             </>
-          )}
-          {local && (
-            <div className="notice">
-              A loopback address requires a local client or a private port
-              forward on that client. Remote services need a reachable,
-              protected HTTPS origin.
-            </div>
-          )}
-          {!personal && (
-            <details>
-              <summary>Using Cloudflare Access</summary>
-              <p>
-                For an approved Service Auth route, supply both{" "}
-                <code>CF_ACCESS_CLIENT_ID</code> and{" "}
-                <code>CF_ACCESS_CLIENT_SECRET</code> through the bridge
-                process’s secret store. Keep the ADC bearer separate. A browser
-                login challenge will block a machine client.
-              </p>
-            </details>
           )}
         </div>
       </Panel>
@@ -497,7 +545,7 @@ export function McpSetup() {
                 }}
               />
               <AccessSummary agent={agent} />
-              {manage && format !== "personal" && (
+              {manage && !gateway && format !== "personal" && (
                 <button
                   onClick={() =>
                     show(

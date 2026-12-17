@@ -94,7 +94,15 @@ export function AgentForm({
   );
   const [provider, change] = useState(() =>
       coordinator
-        ? ["dot", "duet", "chatgpt", "cowork", "work", "gemini"].find(
+        ? [
+            "dot",
+            "duet",
+            "chatgpt",
+            "cowork",
+            "work",
+            "gemini",
+            "gemini-agent",
+          ].find(
             (k) =>
               catalog.agents[k] &&
               !overview.agents.some(
@@ -103,7 +111,9 @@ export function AgentForm({
           ) || "custom"
         : "text",
     ),
-    [boundary, setBoundary] = useState("personal");
+    [boundary, setBoundary] = useState(
+      provider === "gemini-agent" ? "organization" : "personal",
+    );
   const [alias, setAlias] = useState<string>();
   const [custom, choose] = useState("external");
   const [node, setNode] = useState("");
@@ -182,6 +192,8 @@ export function AgentForm({
             value={provider}
             onChange={(e) => {
               const next = e.target.value;
+              if (next === "gemini-agent") setBoundary("organization");
+              else if (provider === "gemini-agent") setBoundary("personal");
               change(next);
               setNode("");
               if (!coordinator) {

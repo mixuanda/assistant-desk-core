@@ -29,7 +29,7 @@ The build stages read the secret from a temporary mount. Do not copy a private c
 
 ## Install a prebuilt wheel
 
-Download the five assets from the [0.10.0 distribution directory](https://github.com/mixuanda/assistant-desk-core/tree/release-assets/0.10.0) into one new directory. Include the wheel, `runtime-0.10.0.txt`, `assistant-desk-core-0.10.0-source.zip`, the CycloneDX JSON inventory and `SHA256SUMS`. GitHub also generates source archives with different filenames and digests.
+Download the five assets from the [0.11.0 distribution directory](https://github.com/mixuanda/assistant-desk-core/tree/release-assets/0.11.0) into one new directory. Include the wheel, `runtime-0.11.0.txt`, `assistant-desk-core-0.11.0-source.zip`, the CycloneDX JSON inventory and `SHA256SUMS`. GitHub also generates source archives with different filenames and digests.
 
 The wheel includes the dashboard. Use a dedicated Python 3.12 environment with [uv](https://docs.astral.sh/uv/getting-started/installation/). Node and Docker are optional. Verify the checksum manifest through a trusted channel. Run the commands from the download directory and stop if verification fails.
 
@@ -40,14 +40,16 @@ export ADC_HOME="$HOME/.local/share/adc"
 mkdir -p "$HOME/.local/share"
 uv venv --python 3.12 "$HOME/.local/share/adc-venv"
 export PATH="$HOME/.local/share/adc-venv/bin:$PATH"
-uv pip sync --require-hashes --python "$HOME/.local/share/adc-venv/bin/python" runtime-0.10.0.txt
-uv pip install --python "$HOME/.local/share/adc-venv/bin/python" --no-index --no-deps ./assistant_desk_core-0.10.0-py3-none-any.whl
+uv pip sync --require-hashes --python "$HOME/.local/share/adc-venv/bin/python" runtime-0.11.0.txt
+uv pip install --python "$HOME/.local/share/adc-venv/bin/python" --no-index --no-deps ./assistant_desk_core-0.11.0-py3-none-any.whl
 uv pip check --python "$HOME/.local/share/adc-venv/bin/python"
 adc doctor
 adc serve
 ```
 
 Use an unused environment directory. In another terminal read `$HOME/.local/share/adc/setup-code` and follow [first run](quick-start.md). Check `GET /readyz` for admission to service. It returns HTTP 503 when the installation is fenced, required background tasks stop, an active background operation fails until its next successful cycle, or the schema check fails. The container health check uses this endpoint. An unclaimed installation can be ready for setup. A healthy host alone does not verify connected providers. The wheel contains ADC, migrations, dashboard assets and license notices. The hashed runtime file installs the reviewed dependencies before the local wheel. Use the source instructions below to rebuild the dashboard.
+
+The wheel also installs `adc-gemini`. [Gemini Team](gemini.md) uses its own service account, OAuth state and HTTPS hostname. The main service starts without a Gemini connection.
 
 ## Native Linux
 

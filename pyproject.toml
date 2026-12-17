@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "assistant-desk-core"
-version = "0.10.0"
+version = "0.11.0"
 description = "Self-hosted control plane for independently authorized agents"
 readme = "README.md"
 license = "MIT"
@@ -21,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 adc = "adc.cli:main"
+adc-gemini = "adc.gemini.__main__:main"
 
 [dependency-groups]
 dev = [

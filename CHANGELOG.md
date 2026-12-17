@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 · 2026-12-17
+
+- Shipped [the Gemini Team gateway](docs/gemini.md) in the ADC wheel with its own loopback listener, operator-confirmed OAuth, rotating grants, a fixed organization coordinator and a managed text executor. The host can adopt a compatible standalone database and renew the pinned key in place.
+- Extended **Agent alerts** to sealed organization notes and reminders for that coordinator's own local tasks. The dashboard separates binding, retrieval and acknowledgment. Background checks and mobile notifications need account-specific verification in Gemini Team.
+- Added schema 20, a [migration guide](docs/migration.md), an isolated systemd example and a [two-process acceptance check](scripts/check_gemini.py). Existing personal routes and grants keep their own behavior.
+
 ## 0.10.0 · 2026-12-17
 
 - Added [Agent alerts](docs/alerts.md) with encrypted owner notes, opt-in personal coordinator messaging and recipient-specific approval, blocker and completion reminders. Shared and dedicated personal connections can fetch, acknowledge and check their own messages.

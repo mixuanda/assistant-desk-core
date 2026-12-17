@@ -205,7 +205,7 @@ def acknowledge(tx, actor, event_id):
     if event["type"] == "alert.created":
         from .alerts import require_client
 
-        require_client(actor)
+        require_client(actor, allow_gateway=True)
         require(
             tx.one(
                 "SELECT 1 FROM alerts n LEFT JOIN receipts r ON r.event_id=n.event_id AND r.recipient=n.recipient "

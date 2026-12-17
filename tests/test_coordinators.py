@@ -57,6 +57,7 @@ def test_suggestions_do_not_change_api_defaults_or_existing_grants(client):
         "cowork",
         "work",
         "gemini",
+        "gemini-agent",
     }
     agent = post(c, "/agents", {"provider": "dot", "name": "Existing client", "account": "sample"})
     assert agent["role"] == "executor" and "dispatch" not in agent["permissions"]

@@ -6,6 +6,7 @@ from .adapters.catalog import AGENTS, MANAGED
 from .agent_evidence import client_access, last_delegation
 from .events import emit
 from .execution import pulse
+from .gemini import policy as gemini
 from .identity import NODE_GRANTS, Actor, issue, manager, member, reader
 from .models import (
     Agent,
@@ -165,6 +166,13 @@ def list_agents(tx, pid, lease):
     access = client_access(tx, pid, rows, lease)
     for a in rows:
         worker = workers.get(a["worker_id"])
+        if pin := gemini.lookup(tx, a):
+            a["gemini_gateway"] = {
+                "executor_id": pin["executor_id"],
+                "available": bool(gemini.active(tx, a)),
+                "bound_at": pin["bound_at"],
+                "key_expires_at": tx.get("credentials", pid, pin["credential_id"])["expires_at"],
+            }
         if a["id"] in access:
             client = a["client_access"] = access[a["id"]]
             state = client["state"]
@@ -315,7 +323,7 @@ def permissions(agent_id: str, body: Grants, request: Request, actor: Actor = De
             revoke_grants(tx, actor, agent_id=agent_id)
         if "inbox" in removed:
             revoke_subscriptions(tx, agent_id)
-        if removed & {"inbox", "dispatch"}:
+        if removed & {"inbox", "dispatch"} or (removed and agent["provider"] == "gemini-agent"):
             from .alerts import disable
 
             disable(tx, agent_id)
@@ -407,6 +415,15 @@ def edit_agent(agent_id: str, body: AgentProfile, request: Request, actor: Actor
             ),
             "Complete or cancel work using that model first",
         )
+        if agent["role"] != body.role and agent["provider"] == "gemini-agent":
+            from .alerts import disable
+
+            disable(tx, agent_id)
+            tx.sql(
+                "UPDATE credentials SET revoked_at=? WHERE id IN (SELECT credential_id FROM gemini_bindings WHERE agent_id=?) AND revoked_at IS NULL",
+                now(),
+                agent_id,
+            )
         if agent["role"] != body.role and tx.settings.personal_clients:
             # Do not revive personal coordinator grants by changing a role back.
             invalidate_mcp_codes(tx, agent_id)

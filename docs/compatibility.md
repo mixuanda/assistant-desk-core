@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.10.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.11.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -59,7 +59,7 @@ Use [agent-specific instructions](agents.md) and [MCP setup](mcp.md). A client t
 | Gemini | Account-approved connector | Unknown | Client-specific subscription or poll |
 | Gemini CLI | Experimental local CLI adapter | Requires a compatible Code Assist account. See [Google's migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) for individual plans. | Structured output, session ID and resume |
 | Antigravity CLI | Experimental `agy` worker or separate external identity | Signed-in CLI 1.5.30 on Linux ARM64. Structured stdin, two approved turns, matching conversation ID, correct recall and reported token counts. | Worker poll verified. Client-native wake-up untested. |
-| Gemini Agent | Authorized external interface when offered | Unknown | Verify its own wake-up semantics |
+| Gemini Agent | [Dedicated Gemini Team gateway](gemini.md) with organization OAuth | An earlier standalone gateway completed a real approved text task and receipt. Packaged OAuth, discovery, offline notes, key renewal, approval and separate receipts verified with an isolated client. | Confirm custom connector access during a [scheduled run](gemini.md#receive-reminders) and test phone delivery separately. |
 | Minis | Authorized external interface when offered | Unknown | Verify availability first |
 | Workspace Agent | Organization-approved connector | Unknown | Agent permissions and events separate from office access |
 | OpenAI, Anthropic and Gemini APIs | Experimental adapters using official Responses, Messages and generateContent APIs respectively | Separate billing, model-specific test required | Local checkpoint, provider result and reported usage |

@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from .db import Tx
+from .gemini import policy as gemini
 from .mcp_policy import grant_allowed
 from .security import now
 
@@ -19,7 +20,7 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
     latest = {}
     modes = defaultdict(set)
     for row in tx.sql(
-        """SELECT c.subject,c.kind,c.scopes,c.last_used,c.alternate_subject,c.alternate_last_used,
+        """SELECT c.id,c.subject,c.kind,c.scopes,c.last_used,c.alternate_subject,c.alternate_last_used,
                   o.redirects FROM credentials c
         JOIN agents a ON a.id=c.subject AND a.project_id=c.project_id
         LEFT JOIN oauth_clients o ON o.id=c.client_id
@@ -34,6 +35,9 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
         other = row["alternate_subject"]
         if subject not in clients or (other and other not in clients):
             continue
+        if pin := gemini.lookup(tx, clients[subject]):
+            if row["id"] != pin["credential_id"] or not gemini.active(tx, clients[subject]):
+                continue
         if row["kind"] != "agent" and not grant_allowed(
             tx.settings, row["redirects"] or [], clients[subject], row["scopes"], clients.get(other)
         ):

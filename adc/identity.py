@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from fastapi import Request
 
 from .db import Tx
+from .gemini import policy as gemini
 from .mcp_policy import grant_allowed
 from .security import digest, now, require, token, uid
 
@@ -31,6 +32,7 @@ class Actor:
     interactive: bool = False
     # Ordered pairs of (provider, immutable agent ID) approved on this exact grant.
     mcp_identities: tuple[tuple[str, str], ...] = ()
+    gateway_executor: str = ""
 
     def need(self, *grants):
         require(set(grants).issubset(self.grants), "Permission denied", 403)
@@ -69,7 +71,15 @@ def issue(tx: Tx, kind, subject, project, scopes, label, ttl, family=None):
 
 
 def grant(
-    tx: Tx, raw: str, project: str = "", *, allow_cookie=False, mcp=False, touch=True, oauth_only=False
+    tx: Tx,
+    raw: str,
+    project: str = "",
+    *,
+    allow_cookie=False,
+    mcp=False,
+    touch=True,
+    oauth_only=False,
+    gateway=None,
 ):
     record = tx.one(
         "SELECT * FROM credentials WHERE hash=? AND revoked_at IS NULL AND expires_at>?",
@@ -78,6 +88,8 @@ def grant(
     )
     require(record, "Missing, revoked or expired credential", 401)
     kind, ident, cid = record["kind"], record["subject"], record["id"]
+    if gateway is not None:
+        require(kind == "agent" and gateway, "Dedicated gateway credential required", 401)
     require(not oauth_only or kind == "mcp", "An MCP OAuth credential is required", 401)
     if kind == "mcp" and mcp:
         require(record["resource"] == tx.mcp_resource, "MCP resource changed", 401)
@@ -119,6 +131,17 @@ def grant(
             kind == "session",
         )
     subject = tx.get("agents" if kind == "agent" else "workers", project, ident)
+    executor = ""
+    if gateway is not None or (kind == "agent" and gemini.lookup(tx, subject)):
+        pin = gemini.active(tx, subject)
+        require(
+            pin
+            and cid == pin["credential_id"]
+            and gateway == gemini.binding(project, ident, pin["executor_id"]),
+            "Gemini binding unavailable",
+            401,
+        )
+        executor = pin["executor_id"]
     choices = ()
     if record["kind"] == "mcp":
         client = tx.one("SELECT redirects FROM oauth_clients WHERE id=?", record["client_id"])
@@ -152,7 +175,15 @@ def grant(
         scopes.intersection_update(subject["permissions"])
         if touch and (not subject["last_seen"] or subject["last_seen"] < now() - 30):
             tx.edit("agents", ident, last_seen=now())
-    return Actor(ident, kind, project, frozenset(scopes), credential=cid, mcp_identities=choices)
+    return Actor(
+        ident,
+        kind,
+        project,
+        frozenset(scopes),
+        credential=cid,
+        mcp_identities=choices,
+        gateway_executor=executor,
+    )
 
 
 def selected_actor(tx: Tx, connection: Actor, provider: str) -> Actor:

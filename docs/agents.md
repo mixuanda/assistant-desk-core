@@ -10,7 +10,7 @@ Open **Agents**. Coordinators send work and receive updates. Executors run assig
 
 *Synthetic project. The four worker heartbeats say nothing about access from Dot or Duet.*
 
-1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work, Gemini, ChatGPT chat and Claude Cowork. Keep the matching worker under its own identity.
+1. Choose **Add coordinator**. Select the actual client, give it a unique name and check the boundary and account label. The shortcut uses the external adapter. The general form also suggests this role for Dot, Duet, Work, Gemini, Gemini Agent, ChatGPT chat and Claude Cowork. Keep the matching worker under its own identity.
 2. Review the proposed `read`, `dispatch` and `inbox` permissions. Registering an identity neither issues a credential nor connects a vendor account. Keep `execute`, `approve` and `tools` off for a coordinator that only delegates.
 3. Select **Set up** on the right card. Verify the project and agent IDs. Connect an authorized [MCP client](mcp.md) or use [REST](api.md). Prefer a dedicated grant for each client. If the vendor shares one connector, see [explicit per-call selection](personal-mcp.md#choose-the-connection). Start with inbox access for a probe. Use a single grant with all three permissions for the full delegation check.
 4. Call `whoami` in the client. Compare its provider, role, boundary, IDs and grants. Select **Send inbox probe**. The optional **Copy MCP check instructions** targets only that probe. Confirm the exact ID and receipt. Record whether a client needed to be opened manually.
@@ -23,6 +23,8 @@ adc configure PROJECT_ID examples/coordinators.json --output /private/coordinato
 ```
 
 This adds two client identities. Use [personal client setup](personal-mcp.md) to choose the hosted credentials for each identity. It leaves credentials, workers, routing, approval policy and tool access untouched. If either name is already taken, create only the missing identity in the dashboard. The pre-claim `prepare` workflow accepts worker-bound executors only.
+
+For [Gemini Agent on Gemini Team](gemini.md), use an organization coordinator with its own pinned gateway. Open **Connections → MCP** to check the bound executor and key expiry. Confirm the actual connection in Gemini Team, then enable the intended reminder categories in **Agent alerts**.
 
 For [Dot and Duet alerts](alerts.md), choose **Agent alerts** on the private dashboard. Use the exact coordinator card for each. Peer notes go to opted-in coordinators. Task dispatch continues to use the executor list.
 
@@ -66,7 +68,7 @@ Use this procedure separately for each row below. For Codex CLI, Claude Code, An
 | Gemini | Select the actual Google account and an approved client interface. | Test the Gemini client separately from Google Workspace OAuth and Gemini API billing. |
 | Gemini CLI | Use [Gemini CLI worker instructions](workers.md) for eligible Code Assist accounts. | Check stream format and supported session IDs before enabling recurring work. |
 | Antigravity CLI | For an eligible Google AI account use a dedicated [agy worker](workers.md#cli-clients) or its own MCP identity. | Check sign-in and run two text turns on one conversation. Keep the identity independent of Gemini CLI and Google Workspace. |
-| Gemini Agent | Confirm organization rollout and supported tools, then bind a separate external identity. | Verify per-agent grants and inbound delivery. Fall back to manual handling if closed. |
+| Gemini Agent | [Gemini Team gateway](gemini.md) with a dedicated organization identity and managed text executor. | Verify `whoami`, `list_agents`, `check_alerts` and one targeted receipt. Verify scheduled runs on the device separately. |
 | Minis | Enable only if the individual client provides a supported connector. | No inferred API, cloud launch or subscription entitlement. Record unavailability explicitly. |
 | Workspace Agent | Obtain admin approval and use the organization boundary. Configure [Google Workspace](integrations/google.md) separately for documents and mail. | Check actual tool readback. Workspace OAuth alone does not prove agent execution. |
 | Custom | Use a scoped HTTP/MCP client or a locally implemented `custom-*` worker adapter. | Follow [the developer contract](adapters.md). |

@@ -71,6 +71,20 @@ def arguments():
     configure.add_argument("project")
     configure.add_argument("manifest", type=Path)
     configure.add_argument("--output", type=Path, required=True)
+    bind = commands.add_parser(
+        "bind-gemini", help="Pin a dedicated organization coordinator and text executor"
+    )
+    bind.add_argument("project")
+    bind.add_argument("coordinator")
+    bind.add_argument("executor")
+    bind.add_argument("--credential-id", required=True, help="ADC credential ID, never the token")
+    bind.add_argument("--replace", help="Existing credential ID for key rotation")
+    renew = commands.add_parser("renew-gemini", help="Renew only a live, pinned Gemini core key")
+    renew.add_argument(
+        "--profile", type=Path, required=True, help="JSON with only the three binding IDs"
+    )
+    renew.add_argument("--key-dir", type=Path, required=True)
+    renew.add_argument("--now", action="store_true", help="Rotate before the 14-day renewal window")
     prepare = commands.add_parser(
         "prepare", help="Stage first-project executors before the owner sets a password"
     )
@@ -323,6 +337,10 @@ def run(args):
             )
         return maintenance.rehearse(args.snapshot, args.key, args.sha256)
     cfg = Settings.load(getattr(args, "port", 8787))
+    if cmd == "renew-gemini":
+        from .gemini.renewal import renew
+
+        return renew(cfg, args.profile, args.key_dir, force=args.now)
     if cmd in ("status", "backup", "verify-backup", "export-backup") and not cfg.database.is_file():
         raise ValueError("No ADC database found. Check ADC_HOME.")
     if cmd == "status":
@@ -398,6 +416,17 @@ def run(args):
         require(not tx.meta("fenced"), "Restored installation is fenced")
         if cmd == "token":
             return local_token(tx, args)
+        if cmd == "bind-gemini":
+            from .gemini.policy import bind
+
+            return bind(
+                tx,
+                transfer.host_owner(tx, args.project),
+                args.coordinator,
+                args.executor,
+                args.credential_id,
+                args.replace,
+            )
         if cmd in ("configure", "prepare"):
             return configure(store, tx, args)
         if cmd == "migrate":

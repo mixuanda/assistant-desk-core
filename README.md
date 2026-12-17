@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.10.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.10.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.11.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.11.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -32,6 +32,8 @@ To delegate from an existing client, choose **Agents → Add coordinator**. Regi
 
 To [send Dot or Duet a note](docs/alerts.md), open **Agent alerts** as owner. Choose who receives personal approvals, blockers and completions. Each app can check its own pending alerts. Supported clients can subscribe to signed hints. Confirm background access and notifications in the original app.
 
+Connect [Gemini Agent on Gemini Team](docs/gemini.md) through its own organization gateway. Bind one offline text executor and enable owner notes and task reminders in **Agent alerts**. Verify scheduled checks and phone notifications in Gemini Team.
+
 Connect [Google Workspace](docs/integrations/google.md) under **Connections → Workspace**. Authorize Gmail, Drive, Calendar, Docs and Sheets operations per account. Keep personal AI sign-in and organization access separate. Use a standard Google web client for owner actions and a dedicated AI client for approved agent tools. Check a test tenant before enabling any workflow. [Microsoft Graph](docs/integrations/microsoft.md) support is experimental.
 
 [Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
@@ -54,7 +56,7 @@ Open **Settings → Maintenance**, choose **Back up now**, then **Verify restore
 | Goal | Guides |
 | --- | --- |
 | Deploy and administer | [Install on Docker, a host or VPS](docs/installation.md) · [Configure the instance](docs/configuration.md) · [Tailscale and public endpoints](docs/networking.md) · [Workers and CLI adapters](docs/workers.md) |
-| Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [Personal MCP](docs/personal-mcp.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
+| Connect clients | [Agent-by-agent setup](docs/agents.md) · [Local model server](docs/local-model.md) · [Personal MCP](docs/personal-mcp.md) · [Gemini Team](docs/gemini.md) · [MCP setup and reference](docs/mcp.md) · [Optional Cloudflare Tunnel and Access](docs/cloudflare.md) |
 | Grant tool access | [Delegate exact operations to agents](docs/tools.md) |
 | Connect work tools | [Verify original replies](docs/reply-verification.md) · [Slack](docs/integrations/slack.md) · [Linear](docs/integrations/linear.md) · [Google Workspace](docs/integrations/google.md) · [GitHub](docs/integrations/github.md) · [Microsoft](docs/integrations/microsoft.md) |
 | Build extensions | [Architecture](docs/architecture.md) · [Delivery reviews](docs/delivery-reviews.md) · [REST reference](docs/api.md) · [Events and bidirectional delivery](docs/events.md) · [Adapter developer guide](docs/adapters.md) |

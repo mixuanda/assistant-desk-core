@@ -14,6 +14,8 @@ The installation administrator can open **Settings → Network**, inspect active
 
 ![Network routes, live checks and a proposed hybrid deployment](images/network.png)
 
+For [Gemini Team](gemini.md) publish a separate HTTPS hostname to the dedicated gateway on `127.0.0.1:8794`. Its private backend uses `127.0.0.1:8787`. Keep both listeners bound to loopback and keep the dashboard origin out of public ingress rules.
+
 ## Apply and verify
 
 1. Record your current configuration and keep a working SSH session. Initialize ADC privately. Decide which devices and clients may connect. Protect every configured hostname at the network edge.

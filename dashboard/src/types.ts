@@ -58,6 +58,12 @@ export type Agent = Item & {
   connection_id?: string;
   availability: string;
   client_access?: ClientAccess;
+  gemini_gateway?: {
+    executor_id: string;
+    available: boolean;
+    bound_at: number;
+    key_expires_at: number;
+  };
   enabled: boolean;
   last_seen?: number;
 };

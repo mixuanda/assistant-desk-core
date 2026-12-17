@@ -53,7 +53,11 @@ AGENTS = {
         "experimental",
         "Use agy on a dedicated node for eligible Google AI accounts. Separate from Gemini CLI and Workspace.",
     ),
-    "gemini-agent": entry("Gemini Agent"),
+    "gemini-agent": entry(
+        "Gemini Agent",
+        note="For the Gemini Team gateway, register an organization coordinator with read, dispatch and inbox. Bind one managed organization text executor on the host.",
+        suggested_role="coordinator",
+    ),
     "minis": entry("Minis"),
     "workspace-agent": entry("Workspace Agent"),
     "gemini-cli": entry(

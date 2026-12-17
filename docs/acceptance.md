@@ -75,6 +75,18 @@ Use [Agent alerts](alerts.md) in an authorized test project. Do not reuse earlie
 | A4 | Test the subscription or recurring check with the app idle, then closed. Send a new note for each test after leaving the app. Do not poll manually. Record creation, delivery if used, fetch, device notification and acknowledgment times separately. A manual check invalidates a background wake-up claim. |
 | A5 | In a disposable grant test renewal, missed checks, catch-up and revocation. Disable the route and confirm no new hints, no replay after re-enable and no access to unrelated projects. |
 
+## Gemini Team checks
+
+On Linux, run `dist/check/bin/python scripts/check_gemini.py` with the [installed wheel](../CONTRIBUTING.md#build-and-test-a-release). The disposable core and gateway use loopback and an intercepted redirect. The check covers consent, discovery, offline queueing, restart, access and core key renewal, founder approval, a single text result, three alert receipts, a distinct completion receipt and revocation. Run `tests/test_gemini.py` for isolation, replay, withdrawal, interruption and migration cases.
+
+| Check | Required evidence on the actual client |
+| --- | --- |
+| GT1 | Refresh the connector. Compare `whoami` without a selector to the [bound identity](gemini.md). Confirm one organization executor and the `check_alerts` tool. |
+| GT2 | Confirm a read-only check with matching project and recipient and no receipt. With permission, send a fresh owner note to this identity alone. Verify an exact fetch and independent receipt. |
+| GT3 | Check the plan, allowed connector, timezone and next run in Gemini Team. Send a unique harmless note while the app is idle. Record the scheduled run, event ID, notification and receipt. Repeat separately after closing the app. Do not ask the client to check during either trial. |
+| GT4 | With approval for a sample, hold a local text task for founder review. Verify zero starts, decide as owner, then check a single result. Match each reminder and the original task completion separately. Verify no personal delivery. |
+| GT5 | On disposable grants test renewal, denial, replay protection and revocation. Compare client run history with the dashboard. A transport success, a fetch, a receipt and a phone notification are distinct observations. |
+
 ## Check narrow screens
 
 Open a personal coordinator's MCP setup on a wide screen. Resize to 430, 390 and 320 CSS pixels, then return to desktop width without changing the active tab. The selected MCP tab must remain fully visible in the tab bar, with no horizontal page overflow. Repeat on Settings → Network. Verify that the account label remains readable after selecting an eligible identity in the private consent dialog. Check that choosing another agent resets setup fields and that the selected callback accepts only the matching identity.

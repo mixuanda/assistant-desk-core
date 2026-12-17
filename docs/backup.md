@@ -2,6 +2,8 @@
 
 An ADC snapshot contains task text, results, audit records, account data, password hashes and encrypted integration credentials. Encrypt backups at rest and in transit. The 32-byte master key is **not** part of the snapshot. Keep a protected key copy in a separate recovery system. Without the matching key the store refuses to start.
 
+The ADC snapshot includes the organization's sealed alerts and binding metadata. The [Gemini Team](gemini.md) gateway has separate private files and an authorization database. Quiesce the gateway and key renewal before copying them. Store verified, encrypted copies separately from general release files. A fenced restore invalidates the binding. Reconnect with fresh credentials and state after activation.
+
 ## Make a consistent snapshot
 
 Use **Settings → Maintenance → Back up now** as the installation administrator or run `adc backup` with the same ADC_HOME and key as the service. For Compose use `docker compose exec adc adc backup`. The command returns a filename, byte count, SHA-256 digest and timestamp. The file is in `$ADC_HOME/backups`. This uses the SQLite online backup API followed by integrity and foreign-key checks. Do not copy only a live WAL database file.
