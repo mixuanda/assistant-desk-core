@@ -22,6 +22,7 @@ import {
   ErrorLine,
   Form,
   fullTime,
+  go,
   Panel,
   useDesk,
   useResource,
@@ -33,32 +34,35 @@ const apps = [
     key: "gmail",
     name: "Gmail",
     Icon: Mail,
-    description: "Inspect mailbox details, search messages or request a send.",
+    description:
+      "Check the mailbox, read messages, create a draft or send mail.",
   },
   {
     key: "drive",
     name: "Drive",
     Icon: Cloud,
-    description: "Find files, inspect versions or read small text files.",
+    description:
+      "Find files, upload new text or replace a plain-text file by ID and version.",
   },
   {
     key: "calendar",
     name: "Calendar",
     Icon: CalendarDays,
-    description: "Read a time window or request an event change.",
+    description: "List events, create an event or reschedule it.",
   },
   {
     key: "docs",
     name: "Docs",
     Icon: FileText,
-    description: "Read document tabs or request an edit to a specific tab.",
+    description:
+      "Read tabs, create a document or append text. Full replacement is unavailable.",
   },
   {
     key: "sheets",
     name: "Sheets",
     Icon: Sheet,
     description:
-      "Inspect tabs, read cells or request literal values in a range.",
+      "Read cells, create a spreadsheet, append rows or update a range.",
   },
 ];
 const presets = [
@@ -201,12 +205,15 @@ export function GooglePermissions({
   spec,
   ops,
   update,
+  initialAccess = "selected",
 }: {
+  initialAccess?: "existing" | "selected";
   spec: Spec;
   ops: string[];
   update: (value: string[]) => void;
 }) {
-  const [library, setLibrary] = useState(false);
+  const { project } = useDesk();
+  const [library, setLibrary] = useState(initialAccess === "existing");
   const fileReads = ops.some((k) => spec.library_scopes?.[k]);
   const permissions = new Set([
     ...spec.base_scopes,
@@ -234,8 +241,9 @@ export function GooglePermissions({
     <fieldset className="ga-permissions">
       <legend>Google permissions</legend>
       <p>
-        Choose only what this account needs. Start with an identity check or a
-        small set of reads.
+        {project.pilots_only
+          ? "Pilot sandbox. Writes are blocked. Select reads or keep identity only."
+          : "Choose only what this account needs. Every write requires a separate approval."}
       </p>
       <div className="ga-presets">
         {presets.map((preset) => (
@@ -376,95 +384,206 @@ const automaticChecks = ["gmail.profile", "drive.list", "calendar.list"];
 const documentReads = ["docs.get", "docs.text"];
 const graphChecks = ["mail.list", "drive.list", "calendar.list"];
 
-function ReadConsent({ connection: c }: { connection: Connection }) {
-  const { catalog, p } = useDesk();
-  const [ops, choose] = useState<string[]>([]);
+type Changes = {
+  before: string[];
+  after: string[];
+  added: string[];
+  removed: string[];
+};
+type Review = {
+  review: string;
+  pilot: boolean;
+  operations: Changes;
+  scopes: Changes;
+  file_access: { before: string | null; after: string | null };
+  writes: string[];
+};
+function Difference({ title, change }: { title: string; change: Changes }) {
+  return (
+    <section className="ga-diff">
+      <h3>{title}</h3>
+      {(["added", "removed"] as const).map((key) => (
+        <div key={key}>
+          <b>{key === "added" ? "Add" : "Remove"}</b>
+          <div>
+            {change[key].length ? (
+              change[key].map((value) => <code key={value}>{value}</code>)
+            ) : (
+              <small>None</small>
+            )}
+          </div>
+        </div>
+      ))}
+      <details>
+        <summary>Full selection after consent ({change.after.length})</summary>
+        {change.after.length ? (
+          change.after.map((value) => <code key={value}>{value}</code>)
+        ) : (
+          <small>Identity only</small>
+        )}
+      </details>
+    </section>
+  );
+}
+
+function PermissionEditor({ connection: c }: { connection: Connection }) {
+  const { catalog, p, project } = useDesk();
+  const [ops, choose] = useState<string[]>(c.config.operations || []);
+  const [files, setFiles] = useState(c.config.file_access || "selected");
+  const [review, setReview] = useState<Review>();
   const spec = catalog.connections[c.provider];
-  const read = Object.fromEntries(
-    Object.entries(spec.operations).filter(([, op]) => !op.write),
+  const available = Object.fromEntries(
+    Object.entries(spec.operations).filter(
+      ([, op]) => !project.pilots_only || !op.write,
+    ),
   );
   const google = c.provider === "google";
   const vendor = google ? "Google" : "Microsoft";
+  const path = p + "/connections/" + c.id;
+  const account = (
+    <p>
+      <strong>{project.name}</strong> ·{" "}
+      {project.pilots_only
+        ? "Pilot sandbox · read only"
+        : "Standard project · each write needs approval"}
+      <br />
+      {c.name} · <strong>{c.identity}</strong> · Owner actions
+    </p>
+  );
+  if (review) {
+    return (
+      <Form
+        key="confirm"
+        label={"Continue to " + vendor}
+        submit={async () => {
+          const { url } = await api<{ url: string }>(
+            path + "/workspace-change",
+            "POST",
+            { review: review.review },
+          );
+          window.location.assign(url);
+        }}
+      >
+        {account}
+        <Difference title="ADC operations" change={review.operations} />
+        <Difference title={vendor + " OAuth scopes"} change={review.scopes} />
+        {google && (
+          <small>
+            File access ·{" "}
+            {review.file_access.before === "existing"
+              ? "Existing files"
+              : "App files"}{" "}
+            →{" "}
+            {review.file_access.after === "existing"
+              ? "Existing files"
+              : "App files"}
+          </small>
+        )}
+        {google &&
+          review.file_access.after === "existing" &&
+          review.file_access.before !== "existing" && (
+            <div className="notice warn">
+              Expanded reads can cover existing files visible to your account.
+              Review the listed scopes carefully.
+            </div>
+          )}
+        {review.writes.length > 0 && (
+          <div className="notice warn">
+            <span>
+              Every write requires a separate owner approval. This includes{" "}
+              {review.writes.join(", ")}.
+            </span>
+          </div>
+        )}
+        <p>
+          Choose the same work account at {vendor}. ADC keeps the current
+          connection until the account and permissions are verified. Run service
+          checks again after consent.
+        </p>
+        <small>
+          Removing an operation limits ADC. Review existing app grants at{" "}
+          {vendor} separately. This change grants no access to agents.
+        </small>
+        <button type="button" onClick={() => setReview(undefined)}>
+          Edit selection
+        </button>
+      </Form>
+    );
+  }
   return (
     <Form
-      label={"Continue to " + vendor}
-      disabled={!ops.length}
+      key="select"
+      label="Review changes"
       submit={async (form) => {
-        const { url } = await api<{ url: string }>(
-          p + "/connections/" + c.id + "/workspace-consent",
-          "POST",
-          {
+        const file_access =
+          val(form, "file_access") === "existing" ? "existing" : "selected";
+        setFiles(file_access);
+        setReview(
+          await api<Review>(path + "/workspace-preview", "POST", {
             operations: ops,
-            file_access: val(form, "file_access") || "selected",
-          },
+            file_access,
+          }),
         );
-        window.location.assign(url);
       }}
     >
-      <p>
-        Request read access for <b>{c.identity}</b> on <b>{c.name}</b>. Choose
-        the same work account at {vendor}. ADC keeps the current connection
-        until the account and all requested permissions match.
-      </p>
+      {account}
       {google ? (
         <GooglePermissions
-          spec={{ ...spec, operations: read }}
+          spec={{ ...spec, operations: available }}
           ops={ops}
           update={choose}
+          initialAccess={files}
         />
       ) : (
-        <>
-          <fieldset className="ga-permissions">
-            <legend>Microsoft Graph read permissions</legend>
-            <div className="ga-options">
-              {Object.entries(read).map(([name, op]) => (
-                <label key={name} className="check">
-                  <input
-                    type="checkbox"
-                    name="operations"
-                    value={name}
-                    checked={ops.includes(name)}
-                    onChange={(e) =>
-                      choose(
-                        e.target.checked
-                          ? [...ops, name]
-                          : ops.filter((v) => v !== name),
-                      )
-                    }
-                  />
-                  <span>
-                    {op.description}
-                    <small>
-                      {name} · {op.scopes.join(", ")}
-                    </small>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <small>
-              {Array.from(
-                new Set([
-                  ...spec.base_scopes,
-                  ...ops.flatMap((k) => read[k].scopes),
-                ]),
-              ).join(" · ")}
-            </small>
-          </fieldset>
+        <fieldset className="ga-permissions">
+          <legend>Microsoft Graph permissions</legend>
+          <div className="ga-options">
+            {Object.entries(available).map(([name, op]) => (
+              <label key={name} className="check">
+                <input
+                  type="checkbox"
+                  name="operations"
+                  value={name}
+                  checked={ops.includes(name)}
+                  onChange={(e) =>
+                    choose(
+                      e.target.checked
+                        ? [...ops, name]
+                        : ops.filter((k) => k !== name),
+                    )
+                  }
+                />
+                <span>
+                  {op.description}
+                  <small>
+                    {name} · {op.scopes.join(", ")}
+                  </small>
+                </span>
+                {op.write && <small className="ga-write">Write</small>}
+              </label>
+            ))}
+          </div>
           <small>
-            Mail.Read also grants access to message bodies at Microsoft. Choose
-            only the operations ADC should offer.
+            Mail.Read can include message bodies. Clear all operations to keep
+            only account verification.
           </small>
-        </>
+        </fieldset>
       )}
       <div className="notice">
-        Only you can request these reads. Agent access requires a separate
-        application and explicit grants.
+        Review additions and removals before authorizing. Agent access requires
+        a separate application and explicit grants.
       </div>
     </Form>
   );
 }
 
-export function OfficeAccess({ connection: c }: { connection: Connection }) {
+export function OfficeAccess({
+  connection: c,
+  compact = false,
+}: {
+  connection: Connection;
+  compact?: boolean;
+}) {
   const { show, manage } = useDesk();
   if (
     !manage ||
@@ -474,31 +593,38 @@ export function OfficeAccess({ connection: c }: { connection: Connection }) {
   )
     return null;
   const ops = c.config.operations || [];
-  if (!ops.length && c.boundary === "organization") {
-    return (
-      <button
-        className="primary"
-        onClick={() =>
-          show("Choose read access", <ReadConsent connection={c} />, true)
-        }
-      >
-        <ShieldCheck /> Choose read access
-      </button>
-    );
-  }
   const checks =
     c.provider === "google"
-      ? [...automaticChecks, ...documentReads, "sheets.info"]
+      ? [...automaticChecks, ...documentReads, "sheets.info", "drive.get"]
       : graphChecks;
-  return ops.some((k) => checks.includes(k)) ? (
-    <button
-      onClick={() =>
-        show("Check service access", <ServiceCheck connection={c} />)
-      }
-    >
-      <ShieldQuestion /> Check service access
-    </button>
-  ) : null;
+  return (
+    <>
+      {c.boundary === "organization" && (
+        <button
+          className={!ops.length ? "primary" : undefined}
+          onClick={() =>
+            show(
+              "Review account permissions",
+              <PermissionEditor connection={c} />,
+              true,
+            )
+          }
+        >
+          <ShieldCheck />{" "}
+          {ops.length ? "Change permissions" : "Choose permissions"}
+        </button>
+      )}
+      {ops.some((k) => checks.includes(k)) && (
+        <button
+          onClick={() =>
+            show("Check service access", <ServiceCheck connection={c} />)
+          }
+        >
+          <ShieldQuestion /> {compact ? "Check access" : "Check service access"}
+        </button>
+      )}
+    </>
+  );
 }
 
 function ServiceCheck({ connection }: { connection: Connection }) {
@@ -508,20 +634,22 @@ function ServiceCheck({ connection }: { connection: Connection }) {
   const checks = (graph ? graphChecks : automaticChecks).filter((k) =>
     enabled.includes(k),
   );
+  const drive = !graph && enabled.includes("drive.get");
   const docs = documentReads.some((k) => enabled.includes(k));
   const sheets = enabled.includes("sheets.info");
   return (
     <Form
       label="Run read-only checks"
       submit={async (form) => {
+        const file_id = val(form, "file_id") || undefined;
         const document_id = val(form, "document_id") || undefined;
         const spreadsheet_id = val(form, "spreadsheet_id") || undefined;
-        if (!checks.length && !document_id && !spreadsheet_id)
+        if (!checks.length && !file_id && !document_id && !spreadsheet_id)
           throw new Error("Enter a test file ID to check access.");
         const report = await api<CheckReport>(
           p + "/connections/" + connection.id + "/workspace-check",
           "POST",
-          { document_id, spreadsheet_id },
+          { file_id, document_id, spreadsheet_id },
         );
         refresh();
         if (graph) {
@@ -575,6 +703,22 @@ function ServiceCheck({ connection }: { connection: Connection }) {
           <span>{checks.join(" · ")}</span>
         </div>
       )}
+      {drive && (
+        <label>
+          Test Drive file ID
+          <input
+            name="file_id"
+            placeholder="Optional Drive file ID"
+            autoComplete="off"
+          />
+          <small>
+            Checks access to this file ID only. A list check cannot verify
+            access to an individual file. For an existing file under drive.file,
+            use the optional Google Picker companion in the source package with
+            the same Google Cloud project first.
+          </small>
+        </label>
+      )}
       {docs && (
         <label>
           Test document ID
@@ -595,7 +739,7 @@ function ServiceCheck({ connection }: { connection: Connection }) {
           />
         </label>
       )}
-      {(docs || sheets) && (
+      {(drive || docs || sheets) && (
         <small>
           Use an accessible test file. Leave its ID empty to skip that check.
         </small>
@@ -610,7 +754,10 @@ type Props = {
   operate: (c: Connection, operation: string) => void;
 };
 export function Workspace({ items, create, inspect, operate }: Props) {
-  const { p, catalog, show } = useDesk();
+  const { p, catalog, project, me, choose } = useDesk();
+  const standard = me.projects.filter(
+    (x) => x.pilots_only === false && x.role === "owner",
+  );
   const [selected, select] = useState(
     new URLSearchParams(location.hash.split("?")[1]).get("connection") || "",
   );
@@ -622,13 +769,11 @@ export function Workspace({ items, create, inspect, operate }: Props) {
   const { data: proof, error } = useResource<{
     operation_activity: Activity[];
     service_check?: CheckReport;
+    renew_by?: number;
   }>(c ? p + "/connections/" + c.id + "/diagnostics" : null);
   const enabled = c?.config.operations || [];
   const agentOnly = c?.config.oauth_use === "agent";
   const writes = enabled.filter((k) => spec.operations[k]?.write);
-  const checkable = [...automaticChecks, ...documentReads, "sheets.info"].some(
-    (k) => enabled.includes(k),
-  );
   return (
     <div className="workspace-layout">
       <Panel
@@ -641,6 +786,48 @@ export function Workspace({ items, create, inspect, operate }: Props) {
         }
       >
         <div className="ws-account">
+          <div className="ws-policy">
+            <strong>{project.name}</strong>
+            {project.pilots_only ? (
+              <>
+                <b>Pilot sandbox · Writes blocked</b>
+                <p>
+                  To request writes, open a separate standard project as owner,
+                  connect an organization account and select individual
+                  operations. Pilot grants stay here.
+                </p>
+                {standard.length ? (
+                  <div className="ws-status">
+                    {standard.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          choose(item.id);
+                          go("connections?tab=Workspace");
+                        }}
+                      >
+                        Open {item.name} <ArrowUpRight />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <small>
+                    No standard project available to you as owner on this
+                    installation.
+                  </small>
+                )}
+              </>
+            ) : (
+              <>
+                <b>Standard project · Owner approval for every write</b>
+                <p>
+                  Connect an organization account for work. Select a write
+                  operation, then review the exact request in Approvals.
+                </p>
+              </>
+            )}
+          </div>
           {c ? (
             <>
               <label>
@@ -680,11 +867,8 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                     Identity verified. No mail or file operations are enabled.{" "}
                     {agentOnly || c.boundary !== "organization"
                       ? "Add a separate connection to select operations."
-                      : "Choose read access to enable services for this work account."}
+                      : "Choose permissions to enable services for this work account."}
                   </p>
-                  <div className="ws-status">
-                    <OfficeAccess connection={c} />
-                  </div>
                 </>
               )}
               {agentOnly && c.status === "connected" && enabled.length > 0 && (
@@ -693,23 +877,20 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                   a separate owner decision.
                 </p>
               )}
-              {c.status === "connected" && !agentOnly && checkable && (
-                <div className="ws-status">
-                  <button
-                    onClick={() =>
-                      show(
-                        "Check Workspace access",
-                        <ServiceCheck connection={c} />,
-                      )
-                    }
-                  >
-                    <ShieldQuestion /> Check access
-                  </button>
+              {c.status === "connected" && !agentOnly && (
+                <div className="ws-status ws-permissions">
+                  <OfficeAccess connection={c} compact />
                   {proof?.service_check && (
                     <small>
                       Last check · {fullTime(proof.service_check.at)}
                     </small>
                   )}
+                </div>
+              )}
+              {proof?.renew_by && (
+                <div className="notice warn">
+                  Google reported a time-limited offline grant. Review access
+                  before {fullTime(proof.renew_by)}.
                 </div>
               )}
               <ErrorLine text={c.diagnostic || error} />
@@ -728,8 +909,18 @@ export function Workspace({ items, create, inspect, operate }: Props) {
             .filter((row) => ops.includes(row.operation) && row.last_success)
             .sort((a, b) => (b.last_success || 0) - (a.last_success || 0))[0];
           const first = ops.find((k) => !spec.operations[k]?.write) || ops[0];
-          const check = proof?.service_check?.checks.find((row) =>
-            ops.includes(row.operation),
+          const checks =
+            proof?.service_check?.checks.filter((row) =>
+              ops.includes(row.operation),
+            ) || [];
+          const unchecked = ops.filter(
+            (k) =>
+              [
+                ...automaticChecks,
+                ...documentReads,
+                "sheets.info",
+                "drive.get",
+              ].includes(k) && !checks.some((row) => row.operation === k),
           );
           return (
             <section key={key} className={"ws-row service-" + key}>
@@ -740,24 +931,41 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                 <h3>{name}</h3>
                 <p>{description}</p>
                 {ops.length > 0 && <small>{ops.join(" · ")}</small>}
-                {check?.ok && (
-                  <small className="ga-pass">
-                    <CheckCircle2 size={14} /> {check.operation} · Access check
-                    passed
-                  </small>
+                {checks.map((check) =>
+                  check.ok ? (
+                    <small className="ga-pass" key={check.operation}>
+                      <CheckCircle2 size={14} /> {check.operation} · Access
+                      check passed
+                    </small>
+                  ) : (
+                    <ErrorLine
+                      key={check.operation}
+                      text={
+                        check.operation +
+                        " · Check failed · " +
+                        (check.detail || "Review API and account permissions.")
+                      }
+                    />
+                  ),
                 )}
-                {check && !check.ok && (
-                  <ErrorLine text={check.operation + " · " + check.detail} />
-                )}
+                {c?.status === "connected" &&
+                  !agentOnly &&
+                  !!unchecked.length && (
+                    <small>{unchecked.join(" · ")} · Selected, unchecked</small>
+                  )}
                 {successful?.last_success && (
                   <small className="ga-pass">
-                    <CheckCircle2 size={14} /> {successful.operation} succeeded
-                    · {fullTime(successful.last_success)}
+                    <CheckCircle2 size={14} /> Past result ·{" "}
+                    {successful.operation} succeeded ·{" "}
+                    {fullTime(successful.last_success)}
                   </small>
                 )}
-                {c && ops.length > 0 && !successful && !check && proof && (
-                  <small>No successful operations recorded</small>
-                )}
+                {c &&
+                  ops.length > 0 &&
+                  !successful &&
+                  !checks.length &&
+                  !unchecked.length &&
+                  proof && <small>No successful operations recorded</small>}
               </div>
               {c?.status === "connected" && first && !agentOnly ? (
                 <button
@@ -811,7 +1019,9 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                 >
                   Drive API
                 </a>{" "}
-                in that project.
+                in that project. Calendar, Docs and Sheets each need their own
+                API enabled and operations selected. A service marked “Not
+                selected” has no operations on this connection.
               </p>
             </li>
             <li>
@@ -848,6 +1058,21 @@ export function Workspace({ items, create, inspect, operate }: Props) {
               </p>
             </li>
           </ol>
+          <div className="ws-timing">
+            <strong>Long-term access</strong>
+            <p>
+              External Google apps in Testing usually issue seven-day refresh
+              tokens for Workspace data. Review the app audience and publishing
+              status before relying on unattended access.
+            </p>
+            <a
+              href="https://developers.google.com/identity/protocols/oauth2#expiration"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Google token lifetime
+            </a>
+          </div>
           <a
             className="see"
             href="https://support.google.com/cloud/answer/15549257"
@@ -869,8 +1094,9 @@ export function Workspace({ items, create, inspect, operate }: Props) {
           <div className="notice">
             <KeyRound />
             <span>
-              To change permissions, create a new connection and verify it
-              before retiring the old grant.
+              {c.boundary === "organization" && !agentOnly
+                ? "Use Change permissions to review additions and removals for this account. Use a new connection for a different identity."
+                : "Use a separate connection to change the operations for this client."}
             </span>
           </div>
         )}

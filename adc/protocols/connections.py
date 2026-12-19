@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .. import drafts, intake, replies, tool_access
+from .. import drafts, intake, replies, tool_access, workspace
 from .. import integrations as service
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
@@ -27,6 +27,8 @@ from ..models import (
     ToolGrant,
     WorkspaceCheck,
     WorkspaceConsent,
+    WorkspaceReview,
+    WorkspaceSelection,
 )
 from ..orchestrator import cancel, decide
 from ..security import now, redact, require, uid
@@ -99,18 +101,24 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
             key,
         )
         check = (
+            workspace.last_check(tx, actor.project, key)
+            if record["provider"] in {"google", "microsoft"}
+            else None
+        )
+        verified = (
             tx.one(
-                "SELECT data FROM events WHERE project_id=? AND type='connection.services_checked' "
-                "AND json_extract(data,'$.connection_id')=? ORDER BY seq DESC LIMIT 1",
+                """SELECT data FROM events WHERE project_id=? AND type='connection.verified'
+               AND json_extract(data,'$.connection_id')=? ORDER BY seq DESC LIMIT 1""",
                 actor.project,
                 key,
             )
-            if record["provider"] in {"google", "microsoft"}
+            if record["provider"] == "google" and record["status"] == "connected"
             else None
         )
         return {
             "as_of": now(),
-            "service_check": check["data"]["report"] if check else None,
+            "renew_by": verified["data"].get("renew_by") if verified else None,
+            "service_check": check,
             "status": record["status"],
             "last_signed_event": latest,
             "last_successful_operation": success,
@@ -135,6 +143,22 @@ async def check_workspace(
 ):
     require(actor.interactive, "Use the owner dashboard to check Workspace services", 403)
     return await service.check_workspace(request.app.state.store, actor, key, body)
+
+
+@router.post(P + "/connections/{key}/workspace-preview")
+def workspace_preview(
+    key: str, body: WorkspaceSelection, request: Request, actor: Actor = Depends(manager)
+):
+    store = request.app.state.store
+    with store.tx() as tx:
+        return service.workspace_preview(store, tx, actor, key, body)
+
+
+@router.post(P + "/connections/{key}/workspace-change")
+def workspace_change(key: str, body: WorkspaceReview, request: Request, actor: Actor = Depends(manager)):
+    store = request.app.state.store
+    with store.tx() as tx:
+        return service.start_oauth(store, tx, actor, key, review=body.review)
 
 
 @router.post(P + "/connections/{key}/workspace-consent")

@@ -1,6 +1,6 @@
 # Security
 
-ADC 0.12.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.13.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 Run [Gemini Team](docs/gemini.md) under a separate account with no control database, vault or worker access. Restrict its dedicated hostname to the gateway listener. Verify each incoming consent against a trusted user. Approved connections share one organization identity and inbox. Keep OAuth client material, authorization state, renewal files and the pinned ADC key private. Exclude query strings, request bodies and authorization headers from logs. Revoke both layers after suspected compromise.
 

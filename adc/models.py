@@ -323,7 +323,17 @@ class WorkspaceConsent(Model):
     file_access: Literal["existing", "selected"]
 
 
+class WorkspaceSelection(Model):
+    operations: list[Identifier] = Field(max_length=32)
+    file_access: Literal["existing", "selected"] = "selected"
+
+
+class WorkspaceReview(Model):
+    review: str = Field(min_length=16, max_length=256)
+
+
 class WorkspaceCheck(Model):
+    file_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$")
     document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$")
     spreadsheet_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$")
 

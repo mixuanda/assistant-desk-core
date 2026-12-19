@@ -76,7 +76,7 @@ def component(value):
     return quote(value, safe="")
 
 
-async def request(method, url, *, headers=None, plain_text=False, **kwargs):
+async def request(method, url, *, headers=None, plain_text=False, with_etag=False, **kwargs):
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             async with client.stream(method, url, headers=headers, **kwargs) as response:
@@ -86,6 +86,7 @@ async def request(method, url, *, headers=None, plain_text=False, **kwargs):
                         401: "Verify or renew the credential",
                         403: "Check account and scopes",
                         404: "Verify the remote object and access",
+                        412: "The provider precondition failed. Review the current version",
                         429: "Retry after the provider rate limit",
                     }.get(code, "Inspect the provider and parameters")
                     raise AdapterError(
@@ -106,9 +107,10 @@ async def request(method, url, *, headers=None, plain_text=False, **kwargs):
                         raise AdapterError("Response exceeds 4 MiB. Narrow the request.", uncertain=True)
                 if plain_text:
                     return {"text": data.decode("utf-8-sig")}
-                if not data:
-                    return {}
-                return json.loads(data)
+                body = json.loads(data) if data else {}
+                if with_etag:
+                    return body, response.headers.get("etag")
+                return body
     except httpx.HTTPError as exc:
         raise AdapterError(
             f"Connection problem ({type(exc).__name__}). Check DNS, TLS and egress.", uncertain=True

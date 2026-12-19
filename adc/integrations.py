@@ -8,11 +8,12 @@ from urllib.parse import urlencode
 from cryptography.exceptions import InvalidTag
 
 from . import drafts
+from . import workspace as permissions
 from .adapters import ADAPTERS, OFFICE, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
 from .events import emit
 from .orchestrator import request_approval
-from .protocols.authorization import pkce, put_state
+from .protocols.authorization import pkce, put_state, read_state
 from .security import digest, json_text, now, redact, require, uid
 from .tool_access import revoke_grants
 
@@ -180,48 +181,62 @@ def matches_consent(record, consent):
     return consent is None or consent["version"] == office_version(record)
 
 
-def workspace_candidate(store, record, change):
-    require(
-        record["provider"] in OFFICE
-        and record["status"] == "connected"
-        and record["boundary"] == "organization"
-        and record["identity"]
-        and record["config"].get("domain" if record["provider"] == "google" else "tenant")
-        and not record["config"].get("operations")
-        and allows_operation_source(record, delegated=False),
-        "Select a verified, identity-only Workspace owner connection",
-        409,
+def workspace_preview(store, tx, actor, key, body):
+    require(actor.interactive, "Use the owner dashboard to review permissions", 403)
+    record = tx.get("connections", actor.project, key)
+    selection = body.model_dump()
+    _, report = permissions.candidate(store, tx, record, selection, reviewed=True)
+    review = put_state(
+        tx,
+        "workspace-review",
+        {
+            "project": actor.project,
+            "connection": key,
+            "actor": actor.id,
+            "session": actor.credential,
+            "version": office_version(record),
+            "workspace": selection,
+            "reviewed": permissions.fingerprint(report),
+        },
     )
-    operations = change["operations"]
-    allowed = ADAPTERS[record["provider"]].operations
-    require(
-        len(set(operations)) == len(operations)
-        and all(op in allowed and not allowed[op].write for op in operations),
-        "Choose only distinct Workspace read operations",
-        422,
-    )
-    # Keep the durable connection untouched while the owner visits the provider.
-    if record["provider"] == "microsoft":
-        change = {"operations": operations}
-    candidate = {**record, "config": {**record["config"], **change}}
-    require(
-        adapter(store, candidate).secrets.get(record["provider"] + "_subject"),
-        "Verify the account first",
-    )
-    return candidate
+    return {"review": review, **report}
 
 
-def start_oauth(store, tx, actor, key, *, workspace=None):
+def workspace_candidate(store, tx, record, consent):
+    expected = consent.get("reviewed")
+    proposed, report = permissions.candidate(
+        store, tx, record, consent["workspace"], reviewed=bool(expected)
+    )
+    require(
+        not expected or expected == permissions.fingerprint(report),
+        "Review the updated permissions again.",
+    )
+    return proposed, report
+
+
+def start_oauth(store, tx, actor, key, *, workspace=None, review=None):
     record = tx.get("connections", actor.project, key)
     require(record["auth"] == "oauth" and record["status"] != "revoked", "OAuth unavailable")
     consent = {}
     if record["provider"] in OFFICE:
         consent = {"version": office_version(record), "session": actor.credential}
-    if workspace:
+    if workspace or review:
         require(actor.interactive, "Interactive owner required", 403)
-        require(not tx.meta("fenced"), "Restored installation is fenced", 423)
-        consent["workspace"] = workspace.model_dump()
-        record = workspace_candidate(store, record, consent["workspace"])
+        if review:
+            item = read_state(tx, "workspace-review", review, True)
+            require(
+                item["project"] == actor.project
+                and item["connection"] == key
+                and item["actor"] == actor.id
+                and item["session"] == actor.credential,
+                "Permission review belongs to another session or connection",
+                403,
+            )
+            require(matches_consent(record, item), "Connection changed. Review permissions again.")
+            consent.update(workspace=item["workspace"], reviewed=item["reviewed"])
+        else:
+            consent["workspace"] = workspace.model_dump()
+        record, _ = workspace_candidate(store, tx, record, consent)
     client = adapter(store, record)
     verifier = secrets.token_urlsafe(56)
     state = put_state(
@@ -282,8 +297,10 @@ async def oauth_token(store, client, **values):
                 "Offline access was not granted. Review the app grant and authorize again.",
                 auth=True,
             )
-        for key in ("access_token", "refresh_token", "expires_in", "scope"):
+        for key in ("access_token", "refresh_token", "expires_in", "scope", "renew_by"):
             client.secrets.pop(key, None)
+    elif client.record["provider"] == "google" and new.get("refresh_token"):
+        client.secrets.pop("renew_by", None)
     client.secrets.update(new)
     client.record["expires_at"] = now() + int(new["expires_in"]) if new.get("expires_in") else None
 
@@ -324,7 +341,8 @@ async def verify(store, client, actor, *, consent=None):
                 403,
             )
             if "workspace" in consent:
-                require(not tx.meta("fenced"), "Restored installation is fenced", 423)
+                proposed, report = workspace_candidate(store, tx, current, consent)
+                require(proposed["config"] == record["config"], "Authorization settings changed")
                 tx.edit("connections", key, config=record["config"])
                 emit(
                     tx,
@@ -334,6 +352,7 @@ async def verify(store, client, actor, *, consent=None):
                     connection_id=key,
                     operations=record["config"]["operations"],
                     file_access=record["config"].get("file_access"),
+                    changes=report,
                 )
         drafts.check_binding(tx, record, ident)
         # GitHub installation tokens are ephemeral and are never saved.
@@ -349,7 +368,19 @@ async def verify(store, client, actor, *, consent=None):
             encrypted=store.vault.seal(key, client.secrets),
             expires_at=record.get("expires_at"),
         )
-        emit(tx, pid, actor, "connection.verified", connection_id=key, provider=record["provider"])
+        emit(
+            tx,
+            pid,
+            actor,
+            "connection.verified",
+            connection_id=key,
+            provider=record["provider"],
+            **(
+                {"renew_by": client.secrets["renew_by"]}
+                if record["provider"] == "google" and client.secrets.get("renew_by")
+                else {}
+            ),
+        )
         client.record = tx.get("connections", pid, key)
     return client
 
@@ -373,11 +404,11 @@ async def connected(store, pid, key, *, test=False, actor="system", authorizatio
     async with _locks[key]:
         with store.tx(write=False) as tx:
             record = tx.get("connections", pid, key)
-        if record["status"] == "revoked" or not test and record["status"] != "connected":
-            raise AdapterError("Authorize and test this connection first", auth=True)
-        require(matches_consent(record, consent), "Connection changed. Start authorization again.")
-        if consent and "workspace" in consent:
-            record = workspace_candidate(store, record, consent["workspace"])
+            if record["status"] == "revoked" or not test and record["status"] != "connected":
+                raise AdapterError("Authorize and test this connection first", auth=True)
+            require(matches_consent(record, consent), "Connection changed. Start authorization again.")
+            if consent and "workspace" in consent:
+                record, _ = workspace_candidate(store, tx, record, consent)
         client = adapter(store, record)
         try:
             if record["provider"] in OFFICE and not client.secrets.get(record["provider"] + "_subject"):
@@ -478,7 +509,8 @@ def revoke(store, tx, actor, key):
         if not remember_office_client(store, tx, record):
             emit(tx, actor.project, actor.id, "connection.client_unreadable", connection_id=key)
     tx.sql(
-        "DELETE FROM oauth_states WHERE purpose='provider' AND json_extract(payload,'$.connection')=?",
+        "DELETE FROM oauth_states WHERE purpose IN ('provider','workspace-review') "
+        "AND json_extract(payload,'$.connection')=?",
         key,
     )
     revoke_grants(tx, actor, connection_id=key)
@@ -573,6 +605,13 @@ def queue_action(
     )
     if gated:
         reason = f"Review {op} as {connection['identity']} via {connection['name']}."
+        if op == "drive.update" and connection["provider"] == "google":
+            reason += (
+                f" Replace the full text of file {params['id']} at version {params['expected_version']}."
+                " Approve only with exclusive editing. Drive cannot guarantee atomic conflict detection."
+            )
+            if params.get("conflict_mode") == "single_writer":
+                reason += " Update allowed without a strong ETag."
         if grant_id:
             reason += f" Share the result with {agent_name} ({actor.id})."
         request_approval(tx, actor, "founder", reason, task, item["id"])
@@ -663,7 +702,10 @@ async def execute_one(store):
             return False
         read_only = read_action(tx, action)
         conn = tx.get("connections", action["project_id"], action["connection_id"])
+        from .pilots import restricted
+
         allowed = allows_operation_source(conn, delegated=bool(action["grant_id"]))
+        pilot_write = not read_only and restricted(tx, action["project_id"])
         from .daily import valid_channel
         from .threads import may_send
 
@@ -692,6 +734,8 @@ async def execute_one(store):
     result, error, client = None, None, None
     try:
         async with asyncio.timeout(120):
+            if pilot_write:
+                raise AdapterError("External writes are disabled in a pilot sandbox. No operation sent.")
             if not allowed:
                 raise AdapterError("Use a dedicated office client for this request. No operation sent.")
             client = await connected(store, pid, action["connection_id"])

@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.12.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.13.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -13,7 +13,9 @@ This matrix describes ADC 0.12.0. A provider may document an interface while an 
 
 ## Organization deployment evidence
 
-0.12.0 adds a [pilot-only project](enterprise.md), read-only comparisons, explicit per-item custody and independent review checks. Isolated tests exercised disabled role preparation, original requester, single submission under concurrency, two real local text turns with synthetic reviewers, restarts, return receipt matching and recovery holds. An upgrade rehearsal compared all 42 previous tables from schema 20 with schema 21 and verified rollback against the old state. Private source interoperability and live business authorization must be proven for each deployment.
+0.13.0 adds on-connection permission reviews, a specific Drive ID probe and an exclusive-editor text replacement. Local tests use synthetic accounts and responses. The optional Picker has separate browser and project requirements. Verify the real file grant, provider behavior, rejection, original-ID readback, conflict handling and renewal on disposable files before deployment. Google does not promise atomic version preconditions on this upload. It can omit strong ETags.
+
+0.12.0 added a [pilot-only project](enterprise.md), read-only comparisons, explicit per-item custody and independent review checks. Isolated tests exercised disabled role preparation, original requester, single submission under concurrency, two real local text turns with synthetic reviewers, restarts, return receipt matching and recovery holds. An upgrade rehearsal compared all 42 previous tables from schema 20 with schema 21 and verified rollback against the old state. Private source interoperability and live business authorization must be proven for each deployment.
 
 The following matrix also includes earlier platform evidence. A result stays limited to the tested build and setup. Repeat affected paths after each change.
 
@@ -87,7 +89,7 @@ Each row uses an official interface and is experimental until a live account com
 | --- | --- | --- |
 | [Linear](integrations/linear.md) | App-actor OAuth, projects, issues, delegation and state, native session callbacks, progress, response, comment and stop signal | All 12 operations, app OAuth, signed routing, comments, continuation, stop, issue drafts, creation readback and reply checks passed offline. Live Agent Session timing, identity, original issue, independent author, response and continuation |
 | [Slack](integrations/slack.md) | Bot token or OAuth, channel and thread operations, mentions, review buttons, replies and deduplication | All five operations, original timestamp, button identity and reply checks passed offline. Verify workspace installation, actual bot author, thread permissions and interactive callback. |
-| [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities and distinct OAuth clients for owners and agents | Browser setup and 27 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
+| [Google](integrations/google.md) | Gmail, Drive, Calendar, Docs and Sheets with separate personal and hosted identities and distinct OAuth clients for owners and agents | Browser setup and 28 synthetic operation contracts verified locally. Verify tenant OAuth, each approved scope and readback with test data before enabling a workflow |
 | [GitHub](integrations/github.md) | Pinned GitHub App installation, one repository, issue, pull, checks, workflow runs, comments and events | All six operations, App JWT, signed event, original issue, bot and readback checked offline. Verify installation scope, webhook, delivery evidence, bot author and repository policy. |
 | [Microsoft](integrations/microsoft.md) | Delegated Outlook mail, calendar listing, OneDrive metadata and folder creation | Seven operation contracts, separate apps, identity, scope and list probes checked offline. Verify the real tenant, selected reads and each permitted write. |
 | [Custom webhook](events.md) | Configured HMAC, replay controls and optional reviewed route | Local signed probe, duplicate detection and invalid signature refusal passed. Verify a remote producer and an authenticated consumer separately. |

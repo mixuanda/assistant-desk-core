@@ -9,7 +9,7 @@ from email.message import EmailMessage
 from email.utils import parseaddr
 from urllib.parse import quote
 
-from ..security import json_text
+from ..security import digest, json_text, now
 from .base import Adapter, AdapterError, component, read, request, write
 
 GOOGLE = "https://www.googleapis.com/auth/"
@@ -136,6 +136,12 @@ class Google(Adapter):
         "drive.revisions": read("List available file revisions", "id", "page", DRIVE),
         "drive.text": read("Read a small UTF-8 text file", "id", "", DRIVE),
         "drive.upload": write("Upload a new plain-text file", "name text", "parent", DRIVE),
+        "drive.update": write(
+            "Replace an existing plain-text file by ID and version (exclusive editing only)",
+            "id expected_version text",
+            "conflict_mode",
+            DRIVE,
+        ),
         "drive.create": write("Create a file or folder", "name", "parent mime", DRIVE),
         "calendar.list": read(
             "List events in a time window", "", "calendar after before page", CAL + ".readonly"
@@ -207,6 +213,17 @@ class Google(Adapter):
         for key in ("id", "calendar", "parent", "tab"):
             if key in params:
                 component(params[key])
+        if operation == "drive.update":
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,512}", params["id"]) or not re.fullmatch(
+                r"[1-9][0-9]{0,19}", params["expected_version"]
+            ):
+                raise AdapterError(
+                    "Supply the original Drive file ID and decimal version from drive.get"
+                )
+            if params.get("conflict_mode", "require_etag") not in {"require_etag", "single_writer"}:
+                raise AdapterError("Choose require_etag or single_writer")
+            if "\x00" in params["text"] or len(params["text"].encode()) > 128 * 1024:
+                raise AdapterError("Provide up to 128 KiB of UTF-8 text without NUL bytes")
         if operation in {"gmail.send", "gmail.draft"}:
             recipient(params["to"])
             if any(c in params["subject"] for c in "\r\n"):
@@ -260,6 +277,13 @@ class Google(Adapter):
         new = super().oauth_data(data)
         if not new.get("expires_in") or int(new["expires_in"]) <= 0:
             raise AdapterError("Google did not return a valid token lifetime.", auth=True)
+        # Google only reports this for some time-limited grants. The access
+        # token lifetime is independent and is never an estimate of this date.
+        if "refresh_token_expires_in" in data:
+            seconds = data["refresh_token_expires_in"]
+            if not re.fullmatch(r"[1-9][0-9]{0,9}", str(seconds)):
+                raise AdapterError("Google returned an invalid offline grant lifetime.", auth=True)
+            new["renew_by"] = now() + int(seconds)
         if "scope" in new:
             self.check_scopes(new["scope"])
         return new
@@ -335,6 +359,16 @@ class Google(Adapter):
                 q=marker,
                 maxResults=1,
             )
+        if samples.file_id:
+            if "drive.get" not in grants:
+                raise AdapterError("Choose a connection with Drive metadata access")
+            add(
+                "drive.get",
+                "https://www.googleapis.com/drive/v3/files/" + component(samples.file_id),
+                "id",
+                samples.file_id,
+                supportsAllDrives=True,
+            )
         if samples.document_id:
             op = next((s for s in ("docs.get", "docs.text") if s in grants), None)
             if not op:
@@ -367,6 +401,94 @@ class Google(Adapter):
                 raise AdapterError("Mailbox differs from the connected Google account", auth=True)
         elif actual != expected:
             raise AdapterError("Unexpected response. Check API availability and the test file.")
+
+    async def replace_file(self, p):
+        """Preflight only metadata. A provider receipt alone cannot confirm the result."""
+        key = p["id"]
+        path = "/drive/v3/files/" + component(key)
+        url = "https://www.googleapis.com" + path
+        fields = "id,mimeType,version,size,trashed,sha256Checksum"
+        version = p["expected_version"]
+        content = p["text"].encode()
+        checksum = digest(content)
+        try:
+            current, etag = await self.api(
+                "GET",
+                url,
+                params={
+                    "fields": fields + ",capabilities(canEdit,canModifyContent)",
+                    "supportsAllDrives": True,
+                },
+                with_etag=True,
+            )
+        except AdapterError as exc:
+            raise AdapterError(
+                "Drive preflight failed. No update sent. " + str(exc), auth=exc.auth
+            ) from None
+        if (
+            not isinstance(current, dict)
+            or current.get("id") != key
+            or current.get("version") != version
+        ):
+            raise AdapterError(
+                "Drive file or version changed. Read the file metadata and request fresh approval."
+            )
+        caps = current.get("capabilities")
+        if (
+            current.get("mimeType") != "text/plain"
+            or current.get("trashed") is not False
+            or not isinstance(caps, dict)
+            or caps.get("canEdit") is not True
+            or caps.get("canModifyContent") is not True
+            or not re.fullmatch(r"[0-9]{1,20}", str(current.get("size")))
+            or int(current["size"]) > 128 * 1024
+        ):
+            raise AdapterError("Choose an editable, untrashed plain-text file of at most 128 KiB.")
+        # Drive v3 does not promise atomic compare-and-swap. Never silently
+        # weaken a requested condition or retry a failed conditional request.
+        headers = {**self.headers(), "Content-Type": "text/plain; charset=UTF-8"}
+        if isinstance(etag, str) and re.fullmatch(r'"[!#-~]{1,512}"', etag):
+            headers["If-Match"] = etag
+        elif p.get("conflict_mode") != "single_writer":
+            raise AdapterError(
+                "Drive returned no strong ETag. No update sent. Review exclusive editing first."
+            )
+        receipt = await request(
+            "PATCH",
+            "https://www.googleapis.com/upload" + path,
+            params={"uploadType": "media", "supportsAllDrives": True, "fields": fields},
+            headers=headers,
+            content=content,
+        )
+        message = "Drive update could not be confirmed. Reconcile the original file before trying again."
+        try:
+            actual = await self.api("GET", url, params={"fields": fields, "supportsAllDrives": True})
+        except AdapterError as exc:
+            raise AdapterError(message, auth=exc.auth, uncertain=True) from None
+        if (
+            not isinstance(receipt, dict)
+            or not isinstance(actual, dict)
+            or receipt.get("id") != key
+            or actual.get("id") != key
+            or receipt.get("version") != actual.get("version")
+            or not isinstance(actual.get("version"), str)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", actual["version"])
+            or int(actual["version"]) <= int(version)
+            or actual.get("trashed") is not False
+            or actual.get("mimeType") != "text/plain"
+            or actual.get("sha256Checksum") != checksum
+            or receipt.get("sha256Checksum", checksum) != checksum
+            or str(actual.get("size")) != str(len(content))
+        ):
+            raise AdapterError(message, uncertain=True)
+        return {
+            "id": key,
+            "previous_version": version,
+            "version": actual["version"],
+            "sha256Checksum": checksum,
+            "verified": True,
+            "if_match_sent": "If-Match" in headers,
+        }
 
     async def perform(self, op, p):
         self.check_operation(op, p)
@@ -416,6 +538,8 @@ class Google(Adapter):
                     json={"message": {"raw": raw}},
                 )
             return await self.api("POST", path + "/send", json={"raw": raw})
+        if op == "drive.update":
+            return await self.replace_file(p)
         if op.startswith("drive."):
             path = "https://www.googleapis.com/drive/v3/files"
             fields = "id,name,mimeType,webViewLink,modifiedTime,parents,driveId,version"
@@ -653,7 +777,7 @@ class Microsoft(Adapter):
         return recipient(user.get("mail") or user["userPrincipalName"])
 
     def service_checks(self, samples):
-        if samples.document_id or samples.spreadsheet_id:
+        if samples.file_id or samples.document_id or samples.spreadsheet_id:
             raise AdapterError("Microsoft list checks do not take sample file IDs")
         endpoints = {
             "mail.list": "/messages",

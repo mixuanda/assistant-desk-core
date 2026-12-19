@@ -2404,6 +2404,46 @@ footer.actions {
   display: flex;
   gap: 6px;
 }
+.ws-policy,
+.ga-diff {
+  display: grid;
+  gap: 6px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.ws-policy {
+  background: #f8faff;
+}
+.ws-policy b {
+  font-size: 13px;
+  color: var(--accent-dark);
+}
+.ws-permissions button {
+  margin-left: 0;
+}
+.ws-timing {
+  margin: 0 22px 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.ga-diff > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 6px;
+}
+.ga-diff code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 2px 0;
+}
+.ga-diff summary {
+  font-size: 13px;
+  color: var(--accent-dark);
+}
 .ws-icon {
   display: grid;
   place-items: center;

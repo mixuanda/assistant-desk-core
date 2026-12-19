@@ -525,7 +525,12 @@ function Projects() {
         >
           <span>
             <b>{p.name}</b>
-            <small>{p.role}</small>
+            <small>
+              {p.role} ·{" "}
+              {p.pilots_only
+                ? "Pilot sandbox · Writes blocked"
+                : "Standard project"}
+            </small>
           </span>
           {p.id === project.id && <Check />}
         </button>

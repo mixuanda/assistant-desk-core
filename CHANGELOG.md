@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 · 2026-12-20
+
+- Added [reviewed permission changes](docs/integrations/google.md#review-organization-permissions) for the same Google Workspace or Microsoft 365 organization owner connection. Preview operations, scopes and file access. A fresh owner session, verified account and complete consent must match before replacement. Resolve pending actions first.
+- Distinguished blocked pilot writes, unselected services, individual service checks and historical operation results. Added a low-content Drive ID check. Google access token expiry and any reported time limit on the offline grant are shown separately.
+- Added approval-gated [plain-text replacement](docs/integrations/google.md#replace-a-plain-text-file) with preflight, an original-ID check and checksum readback. It requires exclusive editing. Google does not guarantee an atomic version check for this upload. An optional [Google Picker companion](examples/google_picker/README.md) runs outside ADC.
+- Retained schema 21, the original first-read consent route, separate agent clients and pilot write restrictions. An upgrade alone enables no new operation. Tenant authorization, Picker access, provider writes and renewal require independent acceptance.
+
 ## 0.12.0 · 2026-12-19
 
 - Added an owner-only [Enterprise](docs/enterprise.md) view of organization connections, operation evidence, review access, source differences and pilot custody. Owners can prepare disabled identities without copying credentials.

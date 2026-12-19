@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.12.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.12.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.13.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.13.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -40,7 +40,7 @@ Connect [Google Workspace](docs/integrations/google.md) under **Connections → 
 
 ## Organization deployments
 
-Use **[Enterprise](docs/enterprise.md)** to inspect organization connections and evidence, prepare disabled roles and check independent review coverage. An existing identity-only Google Workspace or Microsoft 365 owner connection can request a first set of read operations with fresh consent.
+Use **[Enterprise](docs/enterprise.md)** to inspect organization connections and evidence, prepare disabled roles and check independent review coverage. Review operation and scope changes on a verified Google Workspace or Microsoft 365 owner connection before granting fresh consent. Pilot projects block writes. A standard project requires a separate owner approval for each write.
 
 Run a private, isolated pilot project to compare source records without queuing work. Begin with one explicitly released, new read-only request. Verify its original coordinator, pre-run owner gate, reviewed delivery, receipt and durable return before expanding the scope. The source-specific adapter and credentials stay with the operator.
 

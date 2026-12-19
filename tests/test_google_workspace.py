@@ -349,6 +349,11 @@ CASES = {
     "gmail.send": (MAIL, "POST", "/messages/send"),
     "drive.list": ({"query": "trashed = false", "page": "after"}, "GET", "/drive/v3/files"),
     "drive.get": ({"id": "abc"}, "GET", "/files/abc"),
+    "drive.update": (
+        {"id": "abc", "expected_version": "7", "text": "Hello"},
+        "PATCH",
+        "/upload/drive/v3/files/abc",
+    ),
     "drive.revisions": ({"id": "abc", "page": "after"}, "GET", "/files/abc/revisions"),
     "drive.text": ({"id": "abc"}, "GET", "/files/abc"),
     "drive.create": (
@@ -383,6 +388,19 @@ def test_google_operation_contract(op, monkeypatch):
     calls = []
 
     async def api(method, url, **kw):
+        if op == "drive.update" and method == "GET":
+            assert url == "https://www.googleapis.com/drive/v3/files/abc"
+            assert kw["headers"]["Authorization"] == "Bearer example-access"
+            assert kw["params"]["supportsAllDrives"]
+            info = {"id": "abc", "mimeType": "text/plain", "size": "5", "trashed": False}
+            if not calls:
+                assert kw["with_etag"]
+                return {
+                    **info,
+                    "version": "7",
+                    "capabilities": {"canEdit": True, "canModifyContent": True},
+                }, '"etag7"'
+            return {**info, "version": "8", "sha256Checksum": hashlib.sha256(b"Hello").hexdigest()}
         assert method == verb and url.endswith(ending)
         assert urlsplit(url).hostname in {
             "gmail.googleapis.com",
@@ -392,6 +410,8 @@ def test_google_operation_contract(op, monkeypatch):
         }
         assert kw["headers"]["Authorization"] == "Bearer example-access"
         calls.append(kw)
+        if op == "drive.update":
+            return {"id": "abc", "version": "8"}
         return {
             "gmail.profile": {"emailAddress": EMAIL},
             "gmail.text": MESSAGE,
@@ -424,6 +444,10 @@ def test_google_operation_contract(op, monkeypatch):
         assert msg["Subject"] == MAIL["subject"] and msg.get_content().strip() == MAIL["text"]
     if op == "drive.text":
         assert call["plain_text"] and params["alt"] == "media"
+    if op == "drive.update":
+        assert call["headers"]["If-Match"] == '"etag7"'
+        assert call["content"] == b"Hello" and params["uploadType"] == "media"
+        assert output["verified"] and output["version"] == "8" and output["id"] == "abc"
     if op == "drive.upload":
         assert b"Hello" in call["content"] and b'"parents":["p001"]' in call["content"]
         assert call["headers"]["Content-Type"].startswith("multipart/related;")

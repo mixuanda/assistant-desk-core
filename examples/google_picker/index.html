@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Choose an existing Drive file · ADC</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f6f8fc;
+        color: #19223b;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 38rem;
+        margin: 4vh auto;
+        padding: clamp(16px, 4vw, 34px);
+        background: white;
+        border: 1px solid #e0e5ee;
+        border-radius: 14px;
+      }
+      b {
+        color: #293ebf;
+        font-size: 13px;
+      }
+      h1 {
+        color: #151e36;
+        letter-spacing: -0.03em;
+        font-size: 1.6rem;
+        margin: 6px 0;
+      }
+      p,
+      small {
+        color: #516079;
+      }
+      form,
+      label,
+      section {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+      form {
+        gap: 16px;
+      }
+      label {
+        font-weight: 600;
+      }
+      input,
+      button {
+        width: 100%;
+        min-width: 0;
+        padding: 11px;
+        border: 1px solid #b8c4da;
+        border-radius: 8px;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: none;
+        background: #4357d8;
+        color: white;
+        font-weight: 600;
+      }
+      button:disabled {
+        background: #64738a;
+        cursor: default;
+      }
+      [hidden] {
+        display: none;
+      }
+      output {
+        color: #293ebf;
+        display: block;
+        margin: 14px 0;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <b>ADC · Owner file selection</b>
+      <h1>Choose an existing Drive file</h1>
+      <p>
+        Use the same Google Cloud project and work account as your owner
+        connection. Selection grants the app access to that file, including
+        edits allowed by Google. This tool never requests an ADC action.
+      </p>
+      <form id="account" autocomplete="off">
+        <label
+          >Google web client ID<input
+            id="client"
+            required
+            placeholder="…apps.googleusercontent.com"
+        /></label>
+        <label
+          >Google Cloud project number<input
+            id="project"
+            required
+            inputmode="numeric"
+            pattern="[0-9]{1,24}"
+        /></label>
+        <label
+          >Browser key restricted to Google Picker<input
+            id="key"
+            type="password"
+            required
+            autocomplete="off"
+        /></label>
+        <small
+          >Use a website-restricted browser key. Keep client secrets, ADC
+          credentials and tokens out of this form.</small
+        >
+        <label
+          >Primary work email<input id="email" type="email" required
+        /></label>
+        <label
+          >Workspace domain<input
+            id="domain"
+            placeholder="example.org"
+            required
+        /></label>
+        <button disabled id="start">Continue to Google</button>
+      </form>
+      <output id="status" role="status">Loading Google Picker…</output>
+      <section id="result" hidden>
+        <label>Selected file ID<input id="file" readonly /></label>
+        <p>
+          Copy the ID to Workspace → Check access → Test Drive file ID on the
+          matching account. Verify the file and version with drive.get before
+          requesting a change.
+        </p>
+        <button id="clear" type="button">Clear selection</button>
+      </section>
+    </main>
+    <script src="/picker.js" defer></script>
+  </body>
+</html>

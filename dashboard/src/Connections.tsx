@@ -404,6 +404,7 @@ export function Connect({ initial }: { initial: Connection }) {
     [busy, setBusy] = useState(false);
   const path = p + "/connections/" + c.id;
   const { data: proof } = useResource<{
+    renew_by?: number;
     last_signed_event?: { at: number; kind: string };
     last_successful_operation?: { updated_at: number; operation: string };
     last_writeback?: { status: string };
@@ -454,7 +455,18 @@ export function Connect({ initial }: { initial: Connection }) {
             : {}),
           Protocol: spec.protocol,
           "Last check": fullTime(c.tested_at),
-          "Credential expiry": fullTime(c.expires_at),
+          ...(c.provider === "google" || c.provider === "microsoft"
+            ? {
+                "Access token expiry": fullTime(c.expires_at),
+                ...(c.provider === "google"
+                  ? {
+                      "Offline grant expiry": proof?.renew_by
+                        ? fullTime(proof.renew_by)
+                        : "Not reported by Google",
+                    }
+                  : {}),
+              }
+            : { "Credential expiry": fullTime(c.expires_at) }),
           "Outbound operations": c.config.operations?.join(", ") || "None",
           ...(c.config.author_agent
             ? {
@@ -471,6 +483,12 @@ export function Connect({ initial }: { initial: Connection }) {
         }}
       />
       <div className="notice">{spec.note}</div>
+      {["google", "microsoft"].includes(c.provider) && (
+        <small>
+          ADC attempts renewal on use before the access token expires. An
+          expired or revoked offline grant requires a new sign-in.
+        </small>
+      )}
       {c.callback && (
         <div>
           <small>Signed event callback</small>
@@ -689,12 +707,36 @@ function OperationForm({
         {spec.description} ·{" "}
         {spec.write ? "Requires owner approval" : "Read only"} · {c.identity}
       </div>
+      {op === "drive.update" && (
+        <div className="notice warn">
+          <span>
+            Replace the full contents of one existing text/plain file (up to 128
+            KiB). Use the ID and version from drive.get. Only proceed with
+            exclusive editing. Drive cannot guarantee atomic conflict detection.
+            ADC checks the version before upload and verifies the original ID,
+            new version and content checksum afterwards.
+          </span>
+        </div>
+      )}
       <div className="stack" key={op}>
         {[...spec.required, ...spec.optional].map((k) => (
           <label key={k}>
-            {titleCase(k)}
-            {spec.optional.includes(k) && " (optional)"}
-            {["text", "values", "description"].includes(k) ? (
+            {op === "drive.update" && k === "text"
+              ? "Full replacement text"
+              : titleCase(k)}
+            {spec.optional.includes(k) &&
+              k !== "conflict_mode" &&
+              " (optional)"}
+            {k === "conflict_mode" ? (
+              <select name="conflict_mode" defaultValue="require_etag">
+                <option value="require_etag">
+                  Stop if Drive omits a strong ETag
+                </option>
+                <option value="single_writer">
+                  Exclusive editing confirmed · allow missing ETag
+                </option>
+              </select>
+            ) : ["text", "values", "description"].includes(k) ? (
               <textarea
                 name={k}
                 rows={4}
@@ -770,7 +812,9 @@ export function ActionData({
             connection={connection}
             open={(operation, params) =>
               show(
-                "Review read request",
+                operation === "drive.update"
+                  ? "Review file replacement"
+                  : "Review read request",
                 <OperationForm
                   connection={connection}
                   initial={operation}

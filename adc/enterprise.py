@@ -3,7 +3,7 @@
 from collections import defaultdict
 from typing import Literal
 
-from . import replies, reviews, shadow
+from . import replies, reviews, shadow, workspace
 from .adapters import ADAPTERS, OFFICE, allows_operation_source
 from .events import emit
 from .models import Agent, Identifier, Model, Policy, Project
@@ -285,13 +285,7 @@ def platforms(tx, pid, grants):
             pid,
             key,
         )
-        probe = tx.one(
-            """SELECT data FROM events WHERE project_id=? AND type='connection.services_checked'
-                        AND json_extract(data,'$.connection_id')=? ORDER BY seq DESC LIMIT 1""",
-            pid,
-            key,
-        )
-        checks = probe["data"].get("report", {}) if probe else {}
+        checks = workspace.last_check(tx, pid, key) or {}
         tested = {
             p["operation"]: bool(p["ok"])
             for p in checks.get("checks", [])

@@ -24,6 +24,12 @@ On an existing instance, `adc enterprise "$PROJECT" sandbox --name "Organization
 
 Both setup paths give the new project six disabled organization identities. They create no provider authorizations. The project requires owner approval for each pilot turn, keeps automatic dispatch off and refuses unrelated task submissions, imported execution, personal agents, connection writes and automatic routes. It allows external organization agents and local text execution. Verify the actual external runner's permissions independently. Review memberships before adding any provider data. Project administrators still control their own infrastructure and can create other projects.
 
+## Choose the correct project for office access
+
+The project picker identifies **Pilot sandbox** and **Standard project**. Each pilot permits organization reads only. Keep its source controls and credentials isolated. For office writes, open the intended standard project as owner and verify the organization connection there. A host administrator can create a separate standard project with **New project**. When trust domains differ, use a separate installation, key and service account. Review permissions, authorize, then approve each exact write in **Approvals**. A granted write, a successful identity check and a prior approval are distinct evidence.
+
+See [Google](integrations/google.md#review-organization-permissions) and [Microsoft](integrations/microsoft.md#organization-verification). An unselected operation has no grant in ADC. Untested operations have no matching check under the current selection. A failed check reports only the attempted endpoint. The application cannot infer API enablement from an unchecked operation.
+
 ## Verify organization access
 
 ```sh

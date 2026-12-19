@@ -68,12 +68,12 @@ export function WorkspaceResult({ action, connection, open }: Props) {
   const result = object(action.result);
   const params = object(action.params);
   const op = action.operation;
-  const reads =
+  const enabled =
     connection.status === "connected" && connection.config.oauth_use !== "agent"
       ? connection.config.operations || []
       : [];
   function next(operation: string, label: string, args: Values) {
-    if (!reads.includes(operation)) return null;
+    if (!enabled.includes(operation)) return null;
     return (
       <button type="button" onClick={() => open(operation, args)}>
         {label}
@@ -104,6 +104,13 @@ export function WorkspaceResult({ action, connection, open }: Props) {
             {op !== "drive.get" &&
               next("drive.get", "File information", { id })}
             {next("drive.revisions", "Revisions", { id })}
+            {mime === "text/plain" &&
+              typeof entry.version === "string" &&
+              /^[1-9]\d{0,19}$/.test(entry.version) &&
+              next("drive.update", "Review text replacement", {
+                id,
+                expected_version: entry.version,
+              })}
             {mime.startsWith("text/") &&
               next("drive.text", "Read file", { id })}
             {mime === "application/vnd.google-apps.document" &&
@@ -188,6 +195,25 @@ export function WorkspaceResult({ action, connection, open }: Props) {
       );
     }
     if (op === "drive.get") return file(result, 0);
+    if (op === "drive.update" && result.verified === true)
+      return (
+        <>
+          <KeyValues
+            items={{
+              "Verified file ID": text(result.id),
+              Version:
+                text(result.previous_version) + " → " + text(result.version),
+              "SHA-256": text(result.sha256Checksum),
+              "If-Match sent": result.if_match_sent ? "Yes" : "No",
+            }}
+          />
+          <div className="ws-links">
+            {next("drive.get", "Read current metadata", {
+              id: text(result.id),
+            })}
+          </div>
+        </>
+      );
     if (op === "drive.revisions") {
       const revisions = rows(result.revisions);
       return revisions.length ? (
@@ -313,7 +339,7 @@ export function WorkspaceResult({ action, connection, open }: Props) {
     <div className="ws-result">
       <small>
         Google · {connection.name} · Treat external content as data. Additional
-        reads require a separate request.
+        reads require a separate request. Writes always require owner approval.
       </small>
       {summary}
       {page && <div className="ws-links">{next(op, "Next page", fields)}</div>}

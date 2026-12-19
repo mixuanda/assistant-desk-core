@@ -8,6 +8,12 @@
 4. On startup, ADC applies each numbered SQL migration transactionally. Current storage is schema 21. The second migration binds each attempt to its original session. The third adds per-agent tool grants and ties delegated action results to the original grant. The fourth builds a recipient index for inbox reads and live resource notifications, retaining original events and receipts. The fifth binds MCP OAuth grants to the exact resource URL. Previously unbound OAuth grants, pending MCP codes and outstanding consent prompts are invalidated. Sign in and authorize those clients again. Ordinary agent and worker credentials are retained. The sixth adds optional MCP Events, sealed callback details and key rotation. Existing webhooks retain the ADC envelope. Upgrading from schema 5 preserves current OAuth grants. An older binary refuses a newer schema. Check `adc doctor`, `/healthz`, one disposable task, a result, a return event and a read-only integration check. Re-enable routes one at a time.
 5. To roll back, stop the new process and reconcile work committed after the snapshot. Restore the old matching snapshot and binary into a separate directory, verify it while fenced, then switch the one active owner. Do not run destructive down-migrations against the only copy.
 
+## Moving from 0.12.0 to 0.13.0
+
+Schema 21 and existing operation lists are unchanged. The new version adds a reviewed OAuth flow and a new Google operation. No additional scope, agent grant or service permission is granted during startup. Leave the pilot isolated. Confirm the project ID, project type, selected operations and previously recorded service checks.
+
+Drain actions, close authorization dialogs and complete or abandon consent exchanges before upgrading. Check `adc doctor`, `/readyz`, local access, a disposable owner permission review and the pilot write block after deployment. For rollback, stop the candidate and follow the matching snapshot procedure above. Do not open newly granted `drive.update` configurations with an older adapter. Reconcile post-snapshot token rotations, revocations and all possible external effects first. Provider-side grants survive a local restore.
+
 ## Moving from 0.11.0 to 0.12.0
 
 Schema 21 adds four organization inventory tables, a pilot custody table and a nullable `tasks.pilot_id`. Existing projects keep their policy and ownership. Upgrading does not create a pilot, import any work, grant access or activate a connector.

@@ -50,6 +50,10 @@ Bind [Gemini Agent](docs/gemini.md) to a dedicated organization gateway, receive
 
 The [organization guide](docs/enterprise.md) covers private project setup, inventory comparisons, independent review checks and release of a single pilot. Verify each source's ownership lock, account authorization, native delivery and recovery independently before expanding the trial.
 
+## 0.13.0 · Office permissions and file verification
+
+Review the operation and scope changes for an existing organization owner. Test individual Drive IDs and verify an approved plain-text replacement under the original ID. Keep file selection separate from the control plane. See [Google Workspace](docs/integrations/google.md) and [Microsoft 365](docs/integrations/microsoft.md).
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.
