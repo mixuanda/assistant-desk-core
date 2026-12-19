@@ -59,6 +59,14 @@ def pairing_code(tx, worker):
 
 
 def register_agent(tx, actor, body):
+    from .pilots import restricted
+
+    if restricted(tx, actor.project):
+        require(
+            body.boundary == "organization" and body.adapter in {"text", "external"},
+            "Use an organization identity with an external client or a text executor in this sandbox",
+            403,
+        )
     require(body.provider in AGENTS, "Select a known provider or custom", 422)
     if body.service_id:
         require(

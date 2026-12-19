@@ -769,6 +769,9 @@ function Policy() {
       submit={async (f) => {
         await api(p + "/policy", "PUT", {
           ...Object.fromEntries(Object.keys(choices).map((k) => [k, f.has(k)])),
+          ...(project.pilots_only
+            ? { automation: false, approve_all: true }
+            : {}),
           max_timeout: Number(val(f, "timeout")),
         });
         await reload();
@@ -783,6 +786,9 @@ function Policy() {
             type="checkbox"
             name={k}
             defaultChecked={!!project.policy[k as keyof typeof choices]}
+            disabled={
+              !!project.pilots_only && ["automation", "approve_all"].includes(k)
+            }
           />
           {label}
         </label>

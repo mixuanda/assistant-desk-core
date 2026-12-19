@@ -31,5 +31,21 @@ export default defineConfig({
       },
     },
   ],
-  build: { outDir: "../adc/static", emptyOutDir: true, sourcemap: false },
+  build: {
+    outDir: "../adc/static",
+    emptyOutDir: true,
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "react",
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

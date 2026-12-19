@@ -134,6 +134,9 @@ def restore_staged(source, keyfile, target):
     store = Store(Settings(target))
     with store.tx() as tx:
         tx.set_meta("fenced", True)
+        # A snapshot may predate a return to the source. Global activation must
+        # never restore ownership of an open reservation by itself.
+        tx.sql("UPDATE pilots SET paused_at=? WHERE status IN ('reserved','active')", now())
         tx.sql("UPDATE credentials SET revoked_at=? WHERE revoked_at IS NULL", now())
         tx.sql("DELETE FROM gemini_bindings")
         tx.sql("DELETE FROM oauth_states")
@@ -257,6 +260,7 @@ def rehearse(source, keyfile, sha256, *, directory=None):
                 "SELECT 1 FROM oauth_states",
                 "SELECT 1 FROM workers WHERE heartbeat IS NOT NULL",
                 "SELECT 1 FROM projects WHERE automation=1",
+                "SELECT 1 FROM pilots WHERE status IN ('reserved','active') AND paused_at IS NULL",
                 "SELECT 1 FROM subscriptions WHERE status='active'",
                 "SELECT 1 FROM deliveries WHERE status IN ('pending','retry','sending')",
                 "SELECT 1 FROM actions WHERE status IN ('queued','sending','awaiting_approval')",

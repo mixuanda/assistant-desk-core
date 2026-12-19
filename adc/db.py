@@ -12,11 +12,11 @@ from tempfile import TemporaryDirectory
 from .config import Settings, private_write
 from .security import Vault, digest, json_text, now, require
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 JSON_FIELDS = set(
     """policy scopes labels resources adapters config capabilities models permissions
 checkpoint source_json result evidence usage recipients data types params response payload redirects
-snapshot operations material estimate""".split()
+snapshot operations material estimate bindings""".split()
 )
 
 

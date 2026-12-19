@@ -1,7 +1,12 @@
 import { DeliveryPolicy } from "./DeliveryPolicy";
 import { useState } from "react";
 import { McpSetup } from "./McpSetup";
-import { GoogleClient, GooglePermissions, Workspace } from "./Workspace";
+import {
+  GoogleClient,
+  GooglePermissions,
+  Workspace,
+  OfficeAccess,
+} from "./Workspace";
 import { WorkspaceResult } from "./WorkspaceResult";
 import { ReplyCheck } from "./ReplyCheck";
 import {
@@ -58,12 +63,25 @@ export function ConnectionForm({
 }: {
   initialProvider?: string;
 }) {
-  const { catalog, p, overview, refresh, show, notify } = useDesk();
+  const { catalog, p, overview, refresh, show, notify, project } = useDesk();
+  const pilot = project.pilots_only;
   const [provider, change] = useState(initialProvider),
-    [auth, authenticate] = useState("oauth"),
+    [auth, authenticate] = useState(
+      catalog.connections[initialProvider].auth[0],
+    ),
     [boundary, setBoundary] = useState("organization");
   const [ops, update] = useState<string[]>([]);
-  const spec = catalog.connections[provider];
+  const selected = catalog.connections[provider];
+  const spec = pilot
+    ? {
+        ...selected,
+        operations: Object.fromEntries(
+          Object.entries(selected.operations).filter(
+            ([, entry]) => !entry.write,
+          ),
+        ),
+      }
+    : selected;
   const scopes = Array.from(
     new Set([
       ...spec.base_scopes,
@@ -144,7 +162,7 @@ export function ConnectionForm({
             onChange={(e) => setBoundary(e.target.value)}
           >
             <option>organization</option>
-            <option>personal</option>
+            {!pilot && <option>personal</option>}
           </select>
         </label>
         <label>
@@ -190,6 +208,19 @@ export function ConnectionForm({
               )}
             </label>
           ))
+        )}
+        {provider === "microsoft" && (
+          <label className="span">
+            Microsoft application use
+            <select name="oauth_use">
+              <option value="interactive">Owner actions only</option>
+              <option value="agent">Agent tools only</option>
+            </select>
+            <small>
+              Use a separate Entra application ID for each purpose. Agent access
+              requires a separate grant and owner approval.
+            </small>
+          </label>
         )}
         {spec.config_fields
           .filter((k) => k !== "file_access" && k !== "oauth_use")
@@ -324,7 +355,7 @@ export function ConnectionForm({
           </fieldset>
         )
       )}
-      {spec.inbound && (
+      {spec.inbound && !pilot && (
         <fieldset>
           <legend>Native events</legend>
           <label>
@@ -364,7 +395,7 @@ export function ConnectionForm({
     </Form>
   );
 }
-function Connect({ initial }: { initial: Connection }) {
+export function Connect({ initial }: { initial: Connection }) {
   const { catalog, p, refresh, show, notify, overview } = useDesk();
   const { data } = useResource<Connection[]>(p + "/connections");
   const c = data?.find((x) => x.id === initial.id) || initial;
@@ -407,14 +438,15 @@ function Connect({ initial }: { initial: Connection }) {
         <Badge value={c.status} />
       </div>
       <CopyText text={c.id} />
+      <OfficeAccess connection={c} />
       <KeyValues
         items={{
           Identity: c.identity,
           Boundary: c.boundary,
           Authentication: c.auth,
-          ...(c.provider === "google"
+          ...(["google", "microsoft"].includes(c.provider)
             ? {
-                "Google client use":
+                "OAuth client use":
                   c.config.oauth_use === "agent"
                     ? "Agent tools only"
                     : "Owner actions only",
@@ -1419,6 +1451,7 @@ export function Connections() {
                     "Last check": age(c.tested_at),
                   }}
                 />
+                <OfficeAccess connection={c} />
                 <ErrorLine text={c.diagnostic} />
                 {manage && (
                   <button

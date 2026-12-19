@@ -4,7 +4,7 @@
 
 Assistant Desk Core (ADC) is a self-hosted control plane for solo founders, AI-native startups and small teams. Register independent agents, assign work, review sensitive actions and follow a result back to the worker and session that produced it. Run it on one Linux machine or connect additional outbound-only workers.
 
-**[0.11.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.11.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
+**[0.12.0](https://github.com/mixuanda/assistant-desk-core/tree/v0.12.0)** runs on a single private Linux control plane. The dashboard, local analysis worker, remote worker protocol, REST API and MCP gateway run without a vendor account. Start with [Docker](#start-locally) or [install the wheel](docs/installation.md#install-a-prebuilt-wheel). Check the [compatibility matrix](docs/compatibility.md) for the exact platform and provider evidence.
 
 ![ADC dashboard with two agents, an online worker and a pending approval](docs/images/overview.png)
 
@@ -37,6 +37,12 @@ Connect [Gemini Agent on Gemini Team](docs/gemini.md) through its own organizati
 Connect [Google Workspace](docs/integrations/google.md) under **Connections → Workspace**. Authorize Gmail, Drive, Calendar, Docs and Sheets operations per account. Keep personal AI sign-in and organization access separate. Use a standard Google web client for owner actions and a dedicated AI client for approved agent tools. Check a test tenant before enabling any workflow. [Microsoft Graph](docs/integrations/microsoft.md) support is experimental.
 
 [Quick start](docs/quick-start.md) · [Installation](docs/installation.md) · [Choose a network layout](docs/networking.md) · [Configuration](docs/configuration.md) · [Operator guide for AI assistants](docs/ai-setup.md)
+
+## Organization deployments
+
+Use **[Enterprise](docs/enterprise.md)** to inspect organization connections and evidence, prepare disabled roles and check independent review coverage. An existing identity-only Google Workspace or Microsoft 365 owner connection can request a first set of read operations with fresh consent.
+
+Run a private, isolated pilot project to compare source records without queuing work. Begin with one explicitly released, new read-only request. Verify its original coordinator, pre-run owner gate, reviewed delivery, receipt and durable return before expanding the scope. The source-specific adapter and credentials stay with the operator.
 
 ## How work moves
 

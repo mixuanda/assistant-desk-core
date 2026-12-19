@@ -73,7 +73,7 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `GET /connections`, `POST /connections`, `DELETE /connections/{id}` | Inspect redacted records, create a connector or revoke local credentials. For Google, `config.oauth_use` is `interactive` (default) for owner actions or `agent` for delegated tools. Use distinct OAuth client IDs. |
 | `GET /connections/{id}/diagnostics`, `PUT /connections/{id}/routing` | Inspect real directional activity or replace `route_agent` and `writeback` as an interactive owner |
 | `POST /connections/{id}/authorize`, `POST /connections/{id}/test` | Get the provider OAuth URL for the current browser session or verify the account |
-| `POST /connections/{id}/workspace-check` | Interactive owner checks permitted Google Workspace read endpoints on a standard client. Send `{}` or include `document_id` and `spreadsheet_id` for test objects. The response and diagnostics contain service status without file or message content. |
+| `POST /connections/{id}/workspace-check` | Interactive owner checks enabled Google Workspace read endpoints or Microsoft Graph lists on a standard client. Send `{}` or, for Google only, include `document_id` and `spreadsheet_id` for test objects. The response and diagnostics contain service status without file or message content. |
 | `POST /connections/{id}/actions` | Queue an approved operation name and `params` object. `Idempotency-Key` required. Google requires an owner connection. |
 | `GET /agents/{agent_id}/tools`, `PUT /agents/{agent_id}/tools/{connection_id}` | Inspect grants or, as a signed-in owner, replace the grant with an `operations` array. Google requires a dedicated agent connection. An empty array revokes a grant, including a retired one. |
 | `GET /tools` | Agent-only list of explicitly granted connectors and operation parameters |
@@ -92,6 +92,23 @@ Prefix each path below with `/api/v1/projects/{project_id}`. A scoped token for 
 | `GET /credentials`, `POST /credentials`, `DELETE /credentials/{id}` | List metadata, issue a scoped credential once or revoke it. Use an interactive dashboard session to issue. |
 
 The interactive catalog describes each client's primary `adapter`. A provider with `external_client: true` also accepts `adapter: "external"` without a worker. Keep a calling coordinator separate from a runner. For `local-model`, provide a non-managed `worker_id` and exactly one model ID. The paired worker reports `resources.local_model` and lists the adapter only when its server advertises that ID.
+
+## Organization projects
+
+The following routes use the same `/api/v1/projects/{project_id}` prefix. The enterprise report, inspections and setup require an interactive project owner. Reports and selection checks never initiate a provider request. See the [organization guide](enterprise.md).
+
+| Route | Contract |
+| --- | --- |
+| `GET /enterprise` | Report private organization roles, operation evidence, current inventories and the latest 100 handoffs. |
+| `POST /enterprise/prepare` | Submit `{"confirm":"disabled-only"}` to add missing disabled roles. No credentials issued. |
+| `POST /enterprise/check` | Check `requester_id`, `executor_id`, `lead_id` and `acceptance`. A pilot requires medium or large. |
+| `GET /enterprise/shadow/{source}` | Inspect records with optional `limit` (1–200), `after`, `state`, `present` and hexadecimal `prefix` (8–64). Missing records remain visible. |
+| `GET /enterprise/shadow/{source}/{ref}` | Read up to 25 historical changes with optional `before` and up to 100 related references from the same exporter. |
+| `GET /enterprise/cases/{prefix}` | Resolve an unambiguous case prefix and list 100 records per page. Pass `next` as `offset`. |
+| `POST /enterprise/pilots/{pilot_id}/start` | Original private coordinator only. The exact `title` and `prompt` must match a previously reserved host offer. A successful replay returns the original task. |
+| `POST /connections/{id}/workspace-consent` | Interactive owner requests a nonempty list of distinct read `operations` on an identity-only organization connection. Google accepts `file_access`. Continue at the returned provider URL in the same browser session. |
+
+`GET /api/v1/me` includes a boolean `pilots_only` on each visible project. A task's optional `pilot_id` identifies a held request. Authorization, ingestion of inventories, release, export and confirmation of custody stay on the host.
 
 ## Agent access and evidence
 

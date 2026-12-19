@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from cryptography.exceptions import InvalidTag
 
 from . import drafts
-from .adapters import ADAPTERS, allows_operation_source, read_action
+from .adapters import ADAPTERS, OFFICE, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
 from .events import emit
 from .orchestrator import request_approval
@@ -36,6 +36,9 @@ def present(store, record):
 def validate_route(tx, actor, client):
     config = client.config
     if config.get("route_agent"):
+        from .pilots import restricted
+
+        require(not restricted(tx, actor.project), "Pilot sandboxes cannot enable automatic routes", 403)
         require(client.inbound, "No inbound events for this connector", 422)
         agent = tx.get("agents", actor.project, config["route_agent"])
         require(
@@ -72,11 +75,11 @@ def update_routing(store, tx, actor, key, body):
     return present(store, conn)
 
 
-def google_client_key(client_id):
-    return "google.client." + digest(client_id.strip().casefold())
+def office_client_key(provider, client_id):
+    return provider + ".client." + digest(client_id.strip().casefold())
 
 
-def remember_google_client(store, tx, record):
+def remember_office_client(store, tx, record):
     """A corrupt credential must not prevent local revocation."""
     try:
         creds = store.vault.open(record["id"], record["encrypted"])
@@ -85,7 +88,7 @@ def remember_google_client(store, tx, record):
     client_id = creds.get("client_id") if isinstance(creds, dict) else None
     if not isinstance(client_id, str) or not client_id.strip():
         return False
-    key = google_client_key(client_id)
+    key = office_client_key(record["provider"], client_id)
     purpose = record["config"].get("oauth_use", "interactive")
     if tx.meta(key, purpose) != purpose:
         return False
@@ -93,23 +96,26 @@ def remember_google_client(store, tx, record):
     return True
 
 
-def reserve_google_client(store, tx, client):
+def reserve_office_client(store, tx, client):
     """Remember the purpose of each client across projects and local revocations."""
-    if not tx.meta("google.clients_indexed"):
+    provider = client.record["provider"]
+    index = provider + ".clients_indexed"
+    if not tx.meta(index):
         # Connections created before client separation default to owner access only.
         for previous in tx.all(
-            "SELECT id, config, encrypted FROM connections WHERE provider='google' AND encrypted IS NOT NULL"
+            "SELECT id, provider, config, encrypted FROM connections WHERE provider=? AND encrypted IS NOT NULL",
+            provider,
         ):
             require(
-                remember_google_client(store, tx, previous),
-                "Cannot verify an earlier Google client. Review existing connections with the host owner.",
+                remember_office_client(store, tx, previous),
+                "Cannot verify an earlier office client. Review existing connections with the host owner.",
             )
-        tx.set_meta("google.clients_indexed", True)
-    key = google_client_key(client.secrets["client_id"])
+        tx.set_meta(index, True)
+    key = office_client_key(provider, client.secrets["client_id"])
     purpose = client.config.get("oauth_use", "interactive")
     require(
         tx.meta(key, purpose) == purpose,
-        "Use different Google OAuth client IDs for owner actions and agent tools.",
+        f"Use different {OFFICE[provider]} OAuth client IDs for owner actions and agent tools.",
     )
     tx.set_meta(key, purpose)
 
@@ -127,11 +133,20 @@ def setup_connection(store, tx, actor, body):
     }
     client = adapter(store, record)
     client.validate()
+    from .pilots import restricted
+
+    if restricted(tx, actor.project):
+        require(
+            body.boundary == "organization"
+            and not any(client.operations[k].write for k in body.config.get("operations", [])),
+            "Pilot sandbox connections require an organization account and read operations only",
+            403,
+        )
     if body.provider == "linear":
         drafts.check_setup(tx, actor.project, record["config"], record["boundary"])
-    if body.provider == "google":
+    if body.provider in OFFICE:
         record["config"].setdefault("oauth_use", "interactive")
-        reserve_google_client(store, tx, client)
+        reserve_office_client(store, tx, client)
     validate_route(tx, actor, client)
     if body.config.get("reviewer_user"):
         require(
@@ -157,9 +172,56 @@ def setup_connection(store, tx, actor, body):
     return present(store, tx.get("connections", actor.project, key))
 
 
-def start_oauth(store, tx, actor, key):
+def office_version(record):
+    return digest(json_text([record["config"], record["identity"], record["encrypted"]]))
+
+
+def matches_consent(record, consent):
+    return consent is None or consent["version"] == office_version(record)
+
+
+def workspace_candidate(store, record, change):
+    require(
+        record["provider"] in OFFICE
+        and record["status"] == "connected"
+        and record["boundary"] == "organization"
+        and record["identity"]
+        and record["config"].get("domain" if record["provider"] == "google" else "tenant")
+        and not record["config"].get("operations")
+        and allows_operation_source(record, delegated=False),
+        "Select a verified, identity-only Workspace owner connection",
+        409,
+    )
+    operations = change["operations"]
+    allowed = ADAPTERS[record["provider"]].operations
+    require(
+        len(set(operations)) == len(operations)
+        and all(op in allowed and not allowed[op].write for op in operations),
+        "Choose only distinct Workspace read operations",
+        422,
+    )
+    # Keep the durable connection untouched while the owner visits the provider.
+    if record["provider"] == "microsoft":
+        change = {"operations": operations}
+    candidate = {**record, "config": {**record["config"], **change}}
+    require(
+        adapter(store, candidate).secrets.get(record["provider"] + "_subject"),
+        "Verify the account first",
+    )
+    return candidate
+
+
+def start_oauth(store, tx, actor, key, *, workspace=None):
     record = tx.get("connections", actor.project, key)
     require(record["auth"] == "oauth" and record["status"] != "revoked", "OAuth unavailable")
+    consent = {}
+    if record["provider"] in OFFICE:
+        consent = {"version": office_version(record), "session": actor.credential}
+    if workspace:
+        require(actor.interactive, "Interactive owner required", 403)
+        require(not tx.meta("fenced"), "Restored installation is fenced", 423)
+        consent["workspace"] = workspace.model_dump()
+        record = workspace_candidate(store, record, consent["workspace"])
     client = adapter(store, record)
     verifier = secrets.token_urlsafe(56)
     state = put_state(
@@ -171,6 +233,7 @@ def start_oauth(store, tx, actor, key):
             "connection": key,
             "project": actor.project,
             "verifier": verifier,
+            **({"consent": consent} if consent else {}),
         },
     )
     values = {
@@ -214,9 +277,9 @@ async def oauth_token(store, client, **values):
     )
     new = client.oauth_data(data)
     if values.get("grant_type") == "authorization_code":
-        if client.record["provider"] == "google" and not new.get("refresh_token"):
+        if client.record["provider"] in OFFICE and not new.get("refresh_token"):
             raise AdapterError(
-                "Offline access was not granted. Review the Google app grant and authorize again.",
+                "Offline access was not granted. Review the app grant and authorize again.",
                 auth=True,
             )
         for key in ("access_token", "refresh_token", "expires_in", "scope"):
@@ -225,12 +288,12 @@ async def oauth_token(store, client, **values):
     client.record["expires_at"] = now() + int(new["expires_in"]) if new.get("expires_in") else None
 
 
-async def verify(store, client, actor):
+async def verify(store, client, actor, *, consent=None):
     record = client.record
     ident = await client.probe()
 
     def canonical(value):
-        return value.casefold() if record["provider"] == "google" else value
+        return value.casefold() if record["provider"] in OFFICE else value
 
     if not ident or any(
         expected and canonical(expected) != canonical(ident)
@@ -241,9 +304,37 @@ async def verify(store, client, actor):
     with store.tx() as tx:
         current = tx.get("connections", pid, key)
         require(
-            current["status"] != "revoked" and current["encrypted"] == record["encrypted"],
+            current["status"] != "revoked"
+            and current["encrypted"] == record["encrypted"]
+            and matches_consent(current, consent),
             "Connection changed. Retry the operation.",
         )
+        if consent:
+            require(
+                tx.one(
+                    """SELECT 1 FROM credentials c JOIN members m ON m.user_id=c.subject
+                    WHERE c.kind='session' AND c.id=? AND c.subject=? AND c.expires_at>?
+                    AND c.revoked_at IS NULL AND m.project_id=? AND m.role='owner'""",
+                    consent["session"],
+                    actor,
+                    now(),
+                    pid,
+                ),
+                "Sign in again to authorize this account",
+                403,
+            )
+            if "workspace" in consent:
+                require(not tx.meta("fenced"), "Restored installation is fenced", 423)
+                tx.edit("connections", key, config=record["config"])
+                emit(
+                    tx,
+                    pid,
+                    actor,
+                    "connection.workspace_consent",
+                    connection_id=key,
+                    operations=record["config"]["operations"],
+                    file_access=record["config"].get("file_access"),
+                )
         drafts.check_binding(tx, record, ident)
         # GitHub installation tokens are ephemeral and are never saved.
         if record["auth"] == "installation":
@@ -263,15 +354,33 @@ async def verify(store, client, actor):
     return client
 
 
-async def connected(store, pid, key, *, test=False, actor="system", authorization=None):
+def consent_failure(store, record, message, actor, status, consent):
+    if not consent or "workspace" not in consent:
+        failure(store, record, message, status, actor)
+        return
+    with store.tx() as tx:
+        current = tx.get("connections", record["project_id"], record["id"])
+        if current["status"] == "connected" and matches_consent(current, consent):
+            tx.edit(
+                "connections", record["id"], diagnostic=message + " ADC kept the previous authorization."
+            )
+            emit(
+                tx, record["project_id"], actor, "connection.consent_failed", connection_id=record["id"]
+            )
+
+
+async def connected(store, pid, key, *, test=False, actor="system", authorization=None, consent=None):
     async with _locks[key]:
         with store.tx(write=False) as tx:
             record = tx.get("connections", pid, key)
         if record["status"] == "revoked" or not test and record["status"] != "connected":
             raise AdapterError("Authorize and test this connection first", auth=True)
+        require(matches_consent(record, consent), "Connection changed. Start authorization again.")
+        if consent and "workspace" in consent:
+            record = workspace_candidate(store, record, consent["workspace"])
         client = adapter(store, record)
         try:
-            if record["provider"] == "google" and not client.secrets.get("google_subject"):
+            if record["provider"] in OFFICE and not client.secrets.get(record["provider"] + "_subject"):
                 test = True
             if authorization:
                 code, verifier = authorization
@@ -295,12 +404,19 @@ async def connected(store, pid, key, *, test=False, actor="system", authorizatio
                     refresh_token=client.secrets["refresh_token"],
                 )
                 test = True
-            return await verify(store, client, actor) if test else client
+            return await verify(store, client, actor, consent=consent) if test else client
         except AdapterError as exc:
-            failure(store, record, str(exc), "expired" if exc.auth else "error", actor)
+            consent_failure(store, record, str(exc), actor, "expired" if exc.auth else "error", consent)
             raise
         except (KeyError, TypeError, ValueError, IndexError):
-            failure(store, record, "Provider returned an unexpected identity or token response.")
+            consent_failure(
+                store,
+                record,
+                "Provider returned an unexpected identity or token response.",
+                actor,
+                "error",
+                consent,
+            )
             raise AdapterError(
                 "Unexpected provider response. Check credentials and API version."
             ) from None
@@ -311,12 +427,12 @@ async def check_workspace(store, actor, key, samples):
     with store.tx(write=False) as tx:
         record = tx.get("connections", actor.project, key)
         require(
-            record["provider"] == "google" and record["status"] == "connected",
-            "Connect and verify a Google account first",
+            record["provider"] in OFFICE and record["status"] == "connected",
+            "Connect and verify an office account first",
         )
         require(
             allows_operation_source(record, delegated=False),
-            "Use a standard Google client for owner-initiated service checks",
+            "Use a standard office client for owner-initiated service checks",
             403,
         )
         require(not tx.meta("fenced"), "Restored installation is fenced", 423)
@@ -354,8 +470,12 @@ async def check_workspace(store, actor, key, samples):
 
 def revoke(store, tx, actor, key):
     record = tx.get("connections", actor.project, key)
-    if record["provider"] == "google" and record["encrypted"] and not tx.meta("google.clients_indexed"):
-        if not remember_google_client(store, tx, record):
+    if (
+        record["provider"] in OFFICE
+        and record["encrypted"]
+        and not tx.meta(record["provider"] + ".clients_indexed")
+    ):
+        if not remember_office_client(store, tx, record):
             emit(tx, actor.project, actor.id, "connection.client_unreadable", connection_id=key)
     tx.sql(
         "DELETE FROM oauth_states WHERE purpose='provider' AND json_extract(payload,'$.connection')=?",
@@ -400,7 +520,7 @@ def queue_action(
     require(connection["status"] == "connected", "Connection must be tested first")
     require(
         allows_operation_source(connection, delegated=bool(grant_id)),
-        "Choose the correct Google client for owner actions or agent tools",
+        "Choose the correct office client for owner actions or agent tools",
         403,
     )
     provider = ADAPTERS[connection["provider"]](connection, {})
@@ -415,6 +535,12 @@ def queue_action(
             403,
         )
     spec = provider.check_operation(op, params)
+    if spec.write:
+        from .pilots import restricted
+
+        require(
+            not restricted(tx, actor.project), "External writes are disabled in a pilot sandbox", 403
+        )
     if op == "review.notify":
         gate = tx.get("approvals", actor.project, params["approval_id"])
         require(
@@ -567,7 +693,7 @@ async def execute_one(store):
     try:
         async with asyncio.timeout(120):
             if not allowed:
-                raise AdapterError("Use a dedicated Google client for this request. No operation sent.")
+                raise AdapterError("Use a dedicated office client for this request. No operation sent.")
             client = await connected(store, pid, action["connection_id"])
             output = await client.perform(action["operation"], action["params"])
             result = redact(output)

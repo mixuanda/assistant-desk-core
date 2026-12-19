@@ -88,9 +88,12 @@ export function AgentForm({
   local?: boolean;
   coordinator?: boolean;
 }) {
-  const { catalog, p, overview, refresh, close, notify } = useDesk();
+  const { catalog, p, overview, refresh, close, notify, project } = useDesk();
+  const pilot = project.pilots_only;
   const choices = Object.entries(catalog.agents).filter(
-    ([, client]) => !coordinator || client.external_client,
+    ([, client]) =>
+      (!coordinator || client.external_client) &&
+      (!pilot || client.external_client || client.adapter === "text"),
   );
   const [provider, change] = useState(() =>
       coordinator
@@ -112,13 +115,13 @@ export function AgentForm({
         : "text",
     ),
     [boundary, setBoundary] = useState(
-      provider === "gemini-agent" ? "organization" : "personal",
+      pilot || provider === "gemini-agent" ? "organization" : "personal",
     );
   const [alias, setAlias] = useState<string>();
   const [custom, choose] = useState("external");
   const [node, setNode] = useState("");
   const [clientMode, setClientMode] = useState(
-    coordinator ? "external" : "worker",
+    coordinator || pilot ? "external" : "worker",
   );
   const spec = catalog.agents[provider];
   const [role, setRole] = useState(coordinator ? "coordinator" : "executor");
@@ -192,13 +195,13 @@ export function AgentForm({
             value={provider}
             onChange={(e) => {
               const next = e.target.value;
-              if (next === "gemini-agent") setBoundary("organization");
+              if (pilot || next === "gemini-agent") setBoundary("organization");
               else if (provider === "gemini-agent") setBoundary("personal");
               change(next);
               setNode("");
               if (!coordinator) {
                 setRole(catalog.agents[next].suggested_role || "executor");
-                setClientMode("worker");
+                setClientMode(pilot ? "external" : "worker");
                 choose("external");
               }
             }}
@@ -232,7 +235,7 @@ export function AgentForm({
             : spec.note}
         </span>
       </div>
-      {!coordinator && cliClient && (
+      {!pilot && !coordinator && cliClient && (
         <label>
           Connection method
           <select
@@ -244,7 +247,7 @@ export function AgentForm({
           </select>
         </label>
       )}
-      {!coordinator && provider === "custom" && (
+      {!pilot && !coordinator && provider === "custom" && (
         <label>
           Execution method
           <select value={custom} onChange={(e) => choose(e.target.value)}>
@@ -285,7 +288,7 @@ export function AgentForm({
             value={boundary}
             onChange={(e) => setBoundary(e.target.value)}
           >
-            <option>personal</option>
+            {!pilot && <option>personal</option>}
             <option>organization</option>
           </select>
         </label>
@@ -448,14 +451,15 @@ function ToolAccess({ agent }: { agent: Agent }) {
       c.boundary === agent.boundary &&
       ((c.status === "connected" &&
         c.config.operations?.length &&
-        (c.provider !== "google" || c.config.oauth_use === "agent")) ||
+        (!["google", "microsoft"].includes(c.provider) ||
+          c.config.oauth_use === "agent")) ||
         grants.some((g) => g.connection_id === c.id)),
   );
   if (!options.length)
     return (
       <Empty
         title="No matching connection"
-        body="Verify a connector in the same account boundary and select its operations. Google requires a dedicated agent client."
+        body="Verify a connector in the same account boundary and select its operations. Google and Microsoft require a dedicated agent client."
         action={
           <a className="button" href="#/connections" onClick={close}>
             Open connections
@@ -466,7 +470,8 @@ function ToolAccess({ agent }: { agent: Agent }) {
   const conn = options.find((c) => c.id === selected) || options[0];
   const current = grants.find((g) => g.connection_id === conn.id);
   const ownerOnly =
-    conn.provider === "google" && conn.config.oauth_use !== "agent";
+    ["google", "microsoft"].includes(conn.provider) &&
+    conn.config.oauth_use !== "agent";
   return (
     <Form
       label={ownerOnly ? "Revoke previous grant" : "Save tool access"}
@@ -497,7 +502,7 @@ function ToolAccess({ agent }: { agent: Agent }) {
       />
       <div className="notice">
         {ownerOnly
-          ? "This older Google grant is inactive. Revoke it and connect a dedicated AI client to issue a new grant."
+          ? "This older grant is inactive. Revoke it and connect a dedicated agent client to issue a new grant."
           : "Only a credential with the tools scope can request these operations. Each request needs an owner decision before the provider is contacted."}
       </div>
       <fieldset key={conn.id}>
@@ -753,6 +758,7 @@ function Observations({ agent }: { agent: Agent }) {
 
 function AgentActions({ agent: initial }: { agent: Agent }) {
   const {
+    project,
     p,
     show,
     notify,
@@ -809,17 +815,20 @@ function AgentActions({ agent: initial }: { agent: Agent }) {
         <RadioTower />
         Evidence & diagnostics
       </button>
-      {dispatch && agent.enabled && agent.permissions.includes("execute") && (
-        <button
-          className="primary"
-          onClick={() =>
-            show("New task", <TaskForm initialAgent={agent.id} />, true)
-          }
-        >
-          <Plus />
-          Assign task
-        </button>
-      )}
+      {dispatch &&
+        !project.pilots_only &&
+        agent.enabled &&
+        agent.permissions.includes("execute") && (
+          <button
+            className="primary"
+            onClick={() =>
+              show("New task", <TaskForm initialAgent={agent.id} />, true)
+            }
+          >
+            <Plus />
+            Assign task
+          </button>
+        )}
       {manage && (
         <>
           {current.enabled && current.permissions.includes("tools") && (
@@ -1409,7 +1418,7 @@ export function WorkerList({ brief = false }: { brief?: boolean }) {
   );
 }
 function SessionData({ id }: { id: string }) {
-  const { p, dispatch, show, close } = useDesk();
+  const { p, dispatch, show, close, project } = useDesk();
   const { data: s, error } = useResource<Session>(p + "/sessions/" + id);
   if (!s) return <Wait error={error} />;
   return (
@@ -1443,7 +1452,8 @@ function SessionData({ id }: { id: string }) {
       )}
       {s.status === "succeeded" &&
         (s.external_id || s.checkpoint) &&
-        dispatch && (
+        dispatch &&
+        !project.pilots_only && (
           <button
             className="primary"
             onClick={() =>

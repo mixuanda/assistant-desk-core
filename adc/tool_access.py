@@ -60,7 +60,7 @@ def set_grant(tx, actor, agent_id, connection_id, operations):
         require(agent["boundary"] == conn["boundary"], "Account boundary mismatch", 403)
         require(
             allows_operation_source(conn, delegated=True),
-            "Use a separate Google client registered for AI agents",
+            "Use a separate office client registered for AI agents",
             403,
         )
         require(conn["status"] == "connected", "Verify the connector first")

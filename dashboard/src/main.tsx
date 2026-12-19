@@ -4,6 +4,7 @@ import {
   Activity,
   Bell,
   Bot,
+  Building2,
   Check,
   ChevronRight,
   ChevronsUpDown,
@@ -29,6 +30,7 @@ import { Auth } from "./Auth";
 import { Alerts, useBrowserAlerts } from "./Alerts";
 import { OverviewPage, Guide } from "./Overview";
 import { Workboard } from "./Workboard";
+import { Enterprise } from "./Enterprise";
 import { TaskPage, TaskDetail } from "./Tasks";
 import { Agents, Workers } from "./Registry";
 import { Connections } from "./Connections";
@@ -74,6 +76,7 @@ const nav = [
   {
     section: "Administration",
     items: [
+      { name: "Enterprise", key: "enterprise", icon: Building2 },
       { name: "Logs & usage", key: "logs", icon: Activity },
       { name: "Settings", key: "settings", icon: Cog },
     ],
@@ -258,7 +261,10 @@ function Workspace({
       return () => clearTimeout(t);
     }
   }, [notice]);
-  const current = all.find((i) => i.key === page) ?? all[0];
+  const visible = (item: { key: string }) =>
+    (item.key !== "alerts" || showAlerts) &&
+    (item.key !== "enterprise" || manage);
+  const current = all.find((i) => i.key === page && visible(i)) ?? all[0];
   useEffect(() => {
     document.title = current.name + " · " + project.name + " · ADC";
   }, [current, project]);
@@ -280,6 +286,7 @@ function Workspace({
     ),
     agents: <Agents />,
     connections: <Connections />,
+    enterprise: manage ? <Enterprise /> : null,
     workers: <Workers />,
     approvals: <Approvals />,
     alerts: showAlerts ? <Alerts browser={browser} /> : null,
@@ -343,20 +350,18 @@ function Workspace({
           {nav.map((group) => (
             <section key={group.section}>
               <div className="nav-label">{group.section}</div>
-              {group.items
-                .filter((item) => item.key !== "alerts" || showAlerts)
-                .map(({ name, key, icon: Icon }) => (
-                  <a
-                    href={"#/" + key}
-                    className={page === key ? "active" : ""}
-                    key={key}
-                    onClick={() => open(false)}
-                  >
-                    <Icon />
-                    {name}
-                    {key === "approvals" && count > 0 && <em>{count}</em>}
-                  </a>
-                ))}
+              {group.items.filter(visible).map(({ name, key, icon: Icon }) => (
+                <a
+                  href={"#/" + key}
+                  className={page === key ? "active" : ""}
+                  key={key}
+                  onClick={() => open(false)}
+                >
+                  <Icon />
+                  {name}
+                  {key === "approvals" && count > 0 && <em>{count}</em>}
+                </a>
+              ))}
             </section>
           ))}
           <div className="nav-bottom">

@@ -46,7 +46,8 @@ import {
 import type { AuditEvent, Log, Run, Session, Task } from "./types";
 
 export function AddTask() {
-  const { dispatch, show } = useDesk();
+  const { dispatch, show, project } = useDesk();
+  if (project.pilots_only) return null;
   return dispatch ? (
     <button
       className="primary"
@@ -702,7 +703,8 @@ function Attempt({ run }: { run: Run }) {
   );
 }
 export function TaskDetail({ id }: { id: string }) {
-  const { p, me, overview, show, dispatch, approve, manage } = useDesk();
+  const { p, me, overview, show, dispatch, approve, manage, project } =
+    useDesk();
   const { data: t, error } = useResource<Task>(
     p + "/tasks/" + encodeURIComponent(id),
   );
@@ -740,7 +742,7 @@ export function TaskDetail({ id }: { id: string }) {
             : short(t.id)
         }
       >
-        {canAct && t.status === "succeeded" && (
+        {canAct && !project.pilots_only && t.status === "succeeded" && (
           <>
             <button
               onClick={() =>

@@ -26,6 +26,7 @@ from ..models import (
     Routing,
     ToolGrant,
     WorkspaceCheck,
+    WorkspaceConsent,
 )
 from ..orchestrator import cancel, decide
 from ..security import now, redact, require, uid
@@ -104,7 +105,7 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
                 actor.project,
                 key,
             )
-            if record["provider"] == "google"
+            if record["provider"] in {"google", "microsoft"}
             else None
         )
         return {
@@ -134,6 +135,16 @@ async def check_workspace(
 ):
     require(actor.interactive, "Use the owner dashboard to check Workspace services", 403)
     return await service.check_workspace(request.app.state.store, actor, key, body)
+
+
+@router.post(P + "/connections/{key}/workspace-consent")
+def workspace_consent(
+    key: str, body: WorkspaceConsent, request: Request, actor: Actor = Depends(manager)
+):
+    require(actor.interactive, "Use the owner dashboard to change Workspace permissions", 403)
+    store = request.app.state.store
+    with store.tx() as tx:
+        return service.start_oauth(store, tx, actor, key, workspace=body)
 
 
 @router.post(P + "/connections/{key}/authorize")
@@ -180,13 +191,14 @@ async def callback(
                 test=True,
                 actor=actor.id,
                 authorization=(code, item["verifier"]),
+                consent=item.get("consent"),
             )
         except AdapterError:
             pass
     else:
         with store.tx() as tx:
             current = tx.get("connections", item["project"], item["connection"])
-            if current["status"] != "revoked":
+            if current["status"] != "revoked" and service.matches_consent(current, item.get("consent")):
                 hint = ADAPTERS[current["provider"]].oauth_declined(request.query_params.get("error"))
                 if current["status"] == "connected":
                     hint += " ADC kept the previous authorization."

@@ -19,6 +19,15 @@ Under **Agents**, register the actual client separately, even if it uses an exis
 
 The client needs only the intersection of its credential and current agent grants. A CLI-bound agent executes through its paired worker. A tool call cannot claim a worker-bound task. Do not expose browser sessions, shell access or provider keys to MCP.
 
+### Receive a held request on a private project
+
+Use the loopback control origin and a dedicated short-lived organization agent key. Verify the expected project, agent ID, `pilots_only: true` and `read inbox dispatch` using `whoami`. Only the original external coordinator can start a [reserved pilot](enterprise.md#hand-over-one-new-request). Personal OAuth clients and the Gemini Team gateway do not receive this access.
+
+1. Inspect `list_inbox` for `pilot.reserved`. It includes the pilot ID and the offer expiry. Cross-check the ID using `list_assigned_pilots`. Use the returned `before` cursor to page through additional assignments. These tools omit the original work, source references and acceptance text.
+2. Acknowledge only the matching notice with `ack_event`. This records receipt. It does not start the work. ADC queues the notice in the private ledger without a remote callback. A client must poll or listen for inbox changes.
+3. Submit the exact original `title` and `prompt` from the trusted source with the `pilot_id` to `start_pilot`. Identical retries while active return the same initial task across HTTP and MCP. Stop if the offer is missing, expired, paused, returned or different. Check the owner approval and run count.
+4. Use `get_task`, verify the result and acknowledge only its matching completion. Use `continue_session` with a fresh request ID for a new turn. Each turn needs owner approval, independent review and lead signoff. Ordinary `submit_task` and workflow submissions are unavailable in this project.
+
 ### Generate a client configuration
 
 In **Connections → MCP**, select **MCP JSON**, **Codex CLI** or **Streamable HTTP**. The generator uses the running instance's canonical origin. For a local bridge, enter a unique server name, the absolute ADC executable path on the client and a private file path. The browser generates the configuration locally. Never enter a token into the path field. Copy only the new entry into the intended client, preserving existing servers. A path on the control plane may differ from the path on the client.

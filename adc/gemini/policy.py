@@ -102,8 +102,12 @@ def active(tx, agent):
 
 def bind(tx, actor, coordinator, executor, credential, replace=None):
     from ..events import emit
+    from ..pilots import restricted
 
     require(actor.id == "host", "Only the host can bind a Gemini gateway", 403)
+    require(
+        not restricted(tx, actor.project), "Keep gateway access separate from the pilot sandbox", 403
+    )
     pid = actor.project
     agent = tx.get("agents", pid, coordinator)
     target = tx.get("agents", pid, executor)

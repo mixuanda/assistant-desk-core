@@ -743,3 +743,130 @@ def test_legacy_google_grant_cannot_send_queued_work_or_show_prior_results(clien
         == 403
     )
     assert c.put(path, json={"operations": []}).is_success
+
+
+def upgrade(c, key, ops=None, file_access="existing"):
+    url = post(
+        c,
+        f"/connections/{key}/workspace-consent",
+        {"operations": ops or ["gmail.profile", "drive.list"], "file_access": file_access},
+    )["url"]
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def signed_in(c, **extra):
+    key = post(c, "/connections", config([], **extra))["id"]
+    assert finish(c, authorize(c, key)).status_code == 303
+    assert record(c, key)["status"] == "connected"
+    return key
+
+
+def stored(c, key):
+    with c.store.tx(write=False) as tx:
+        row = tx.get("connections", c.pid, key)
+        return row["encrypted"], row["tested_at"], row["config"], row["status"]
+
+
+def test_upgrade_workspace_permissions_requires_matching_fresh_consent(client, provider):
+    c = client
+    key = signed_in(c)
+    before = stored(c, key)
+    stale = upgrade(c, key)
+    old = authorize(c, key)
+    params = upgrade(c, key)
+    assert params["code_challenge_method"] == "S256"
+    assert params["hd"] == "example.org"
+    assert set(params["scope"].split()) == {"openid", "email", META, GOOGLE + "drive.metadata.readonly"}
+    assert stored(c, key) == before
+    provider["token"]["scope"] = params["scope"]
+    assert finish(c, params).status_code == 303
+    assert finish(c, params).status_code == 400
+    saved = stored(c, key)
+    assert saved[2]["operations"] == ["gmail.profile", "drive.list"]
+    assert saved[2]["file_access"] == "existing" and saved[2]["oauth_use"] == "interactive"
+    assert saved[0] != before[0]
+    assert saved[3] == "connected"
+    assert finish(c, stale).status_code == 409
+    assert finish(c, old).status_code == 409
+    assert len(provider["calls"]) == 2
+    assert stored(c, key) == saved
+    assert (
+        c.post(
+            c.p + f"/connections/{key}/workspace-consent",
+            json={"operations": ["gmail.get"], "file_access": "selected"},
+        ).status_code
+        == 409
+    )
+    with c.store.tx(write=False) as tx:
+        assert tx.one("SELECT COUNT(*) AS n FROM tool_grants")["n"] == 0
+        assert tx.one("SELECT COUNT(*) AS n FROM actions")["n"] == 0
+        assert (
+            tx.one("SELECT COUNT(*) AS n FROM events WHERE type='connection.workspace_consent'")["n"]
+            == 1
+        )
+
+
+@pytest.mark.parametrize("result", ["denied", "short", "domain", "subject", "email", "offline", "token"])
+def test_workspace_upgrade_failure_keeps_original_credential(client, provider, result):
+    c = client
+    key = signed_in(c)
+    before = stored(c, key)
+    params = upgrade(c, key, file_access="selected")
+    assert DRIVE in params["scope"]
+    if result == "denied":
+        assert (
+            c.get(
+                "/oauth/callback",
+                params={"state": params["state"], "error": "access_denied"},
+                follow_redirects=False,
+            ).status_code
+            == 303
+        )
+    else:
+        if result == "short":
+            provider["token"]["scope"] = "openid email"
+        elif result == "offline":
+            del provider["token"]["refresh_token"]
+        elif result == "token":
+            provider["token"]["expires_in"] = "invalid"
+        else:
+            field = {"domain": "hd", "subject": "sub", "email": "email"}[result]
+            provider["user"][field] = "other@example.org"
+        assert finish(c, params).status_code == 303
+    assert "kept the previous" in record(c, key)["diagnostic"]
+    assert stored(c, key) == before
+    assert finish(c, params).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "ops", [[], ["gmail.send"], ["drive.create", "drive.list"], ["bad"], ["gmail.profile"] * 2]
+)
+def test_upgrade_blocks_writes_and_unknown_operations(client, provider, ops):
+    c = client
+    key = signed_in(c)
+    assert (
+        c.post(
+            c.p + f"/connections/{key}/workspace-consent",
+            json={"operations": ops, "file_access": "existing"},
+        ).status_code
+        == 422
+    )
+    assert not record(c, key)["config"]["operations"]
+
+
+def test_upgrade_cannot_repurpose_agent_or_revoked_client(client, provider):
+    c = client
+    key = signed_in(c, oauth_use="agent")
+    body = {"operations": ["drive.list"], "file_access": "existing"}
+    assert c.post(c.p + f"/connections/{key}/workspace-consent", json=body).status_code == 409
+    profile = config([])
+    profile["secrets"]["client_id"] = "another.apps.googleusercontent.com"
+    profile["name"] = "Another connection"
+    key = post(c, "/connections", profile)["id"]
+    assert c.post(c.p + f"/connections/{key}/workspace-consent", json=body).status_code == 409
+    assert finish(c, authorize(c, key)).status_code == 303
+    params = upgrade(c, key)
+    assert c.delete(c.p + f"/connections/{key}").is_success
+    # Revocation also invalidates all unconsumed provider states.
+    assert finish(c, params).status_code == 400
+    assert record(c, key)["status"] == "revoked"

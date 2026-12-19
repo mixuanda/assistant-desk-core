@@ -207,3 +207,41 @@ def test_account_binding_and_private_checkpoints(client, monkeypatch):
 def test_secret_markers_in_external_text_are_suppressed():
     for marker in ("whsec_", "GOCSPX-", "1//"):
         assert redact("note " + marker + "private" * 5) == "note [redacted]"
+
+
+def test_import_plan_identifies_silent_policy_and_evidence_loss(client):
+    c = client
+    agent, _ = external(c)
+    row = transfer.Record(
+        external_key="history",
+        owner="previous",
+        agent_id=agent,
+        boundary="personal",
+        account="example",
+        permissions=["read", "inbox", "execute"],
+        title="Rehearsal",
+        prompt="Sample only",
+        status="queued",
+        history=[],
+        evidence=[],
+        notifications=[{"target": "owner"}],
+        source={"review": "independent"},
+    )
+    with c.store.tx() as tx:
+        owner = transfer.host_owner(tx, c.pid)
+        staged = transfer.inventory(tx, owner, transfer.Bundle(version=1, tasks=[row]), stage=True)[0]
+        assert staged["differences"] == ["unmapped_source_policy"]
+        assert staged["warnings"] == ["host_requester", "archived_notifications_only"]
+        with pytest.raises(HTTPException, match="Require evidence"):
+            transfer.adopt(tx, owner, row.external_key, staged["fingerprint"], "source released")
+        closed = row.model_copy(update={"status": "succeeded", "dependencies": ["not-adopted"]})
+        assert transfer.inspect(tx, c.pid, closed)["differences"] == [
+            "missing_result",
+            "missing_evidence",
+            "unmapped_dependencies",
+        ]
+        row = row.model_copy(update={"session": {"external_id": "same"}, "source": {}})
+        other = row.model_copy(update={"external_key": "second"})
+        with pytest.raises(HTTPException, match="Duplicate external session"):
+            transfer.inventory(tx, owner, transfer.Bundle(version=1, tasks=[row, other]))
+        assert tx.one("SELECT 1 FROM tasks") is None

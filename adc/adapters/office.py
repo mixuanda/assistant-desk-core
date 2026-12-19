@@ -559,7 +559,7 @@ class Google(Adapter):
 class Microsoft(Adapter):
     name = "Microsoft Outlook / OneDrive"
     api_base = "https://graph.microsoft.com/v1.0/me"
-    config_fields = ("tenant",)
+    config_fields = ("tenant", "oauth_use")
     base_scopes = ("offline_access", "User.Read")
     note = "Delegated Microsoft Graph access. Pin an organization tenant or select consumers."
     operations = {
@@ -574,13 +574,29 @@ class Microsoft(Adapter):
 
     def validate(self):
         super().validate()
-        if self.record["boundary"] == "organization" and self.config.get("tenant", "").lower() in (
-            "",
-            "common",
-            "organizations",
-            "consumers",
+        if self.config.get("oauth_use", "interactive") not in {"interactive", "agent"}:
+            raise AdapterError("Select an owner or agent application")
+        if not self.secrets["client_id"].strip() or not self.secrets["client_secret"].strip():
+            raise AdapterError("Enter the Microsoft web application ID and secret")
+        tenant = self.config.get("tenant", "").lower()
+        if self.record["boundary"] == "personal" and tenant:
+            raise AdapterError("Personal Microsoft accounts use the consumers authority")
+        if self.record["boundary"] == "organization" and not (
+            re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", tenant)
+            or (
+                len(tenant) <= 253
+                and "." in tenant
+                and all(
+                    re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                    for label in tenant.split(".")
+                )
+            )
         ):
             raise AdapterError("Pin a specific Microsoft tenant ID or domain")
+        if tenant == "9188040d-6c67-4c5b-b112-36a304b66dad":
+            raise AdapterError("The Microsoft consumer tenant cannot be used for an organization")
+        if pin := self.config.get("expected_identity"):
+            recipient(pin)
 
     @property
     def authority(self):
@@ -599,9 +615,74 @@ class Microsoft(Adapter):
     def token_url(self):
         return self.authority + "token"
 
+    def authorization(self):
+        hint = self.config.get("expected_identity")
+        return {"login_hint": hint} if hint else {"prompt": "select_account"}
+
+    def check_scopes(self, scope):
+        granted = {k.removeprefix("https://graph.microsoft.com/").lower() for k in (scope or "").split()}
+        for broad, narrow in (
+            ("files.readwrite", "files.read"),
+            ("mail.readwrite", "mail.read"),
+            ("calendars.readwrite", "calendars.read"),
+        ):
+            if broad in granted:
+                granted.add(narrow)
+        expected = {s.lower() for s in self.scopes() if s != "offline_access"}
+        if not expected <= granted:
+            raise AdapterError("Microsoft did not grant all required delegated permissions.", auth=True)
+
+    def oauth_data(self, data):
+        new = super().oauth_data(data)
+        if not new.get("expires_in") or int(new["expires_in"]) <= 0:
+            raise AdapterError("Microsoft did not return a valid token lifetime.", auth=True)
+        self.check_scopes(new.get("scope"))
+        return new
+
     async def probe(self):
+        self.check_scopes(self.secrets.get("scope"))
         user = await self.api("GET", "", params={"$select": "id,mail,userPrincipalName"})
-        return user.get("mail") or user["userPrincipalName"]
+        subject = user.get("id")
+        if not isinstance(subject, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", subject):
+            raise AdapterError("Microsoft returned no stable account identifier", auth=True)
+        if self.secrets.get("microsoft_subject", subject) != subject:
+            raise AdapterError(
+                "Microsoft account identifier changed. Use a separate connection.", auth=True
+            )
+        self.secrets["microsoft_subject"] = subject
+        return recipient(user.get("mail") or user["userPrincipalName"])
+
+    def service_checks(self, samples):
+        if samples.document_id or samples.spreadsheet_id:
+            raise AdapterError("Microsoft list checks do not take sample file IDs")
+        endpoints = {
+            "mail.list": "/messages",
+            "calendar.list": "/events",
+            "drive.list": "/drive/root/children",
+        }
+        return [(op, path) for op, path in endpoints.items() if op in self.config.get("operations", [])]
+
+    async def check_service(self, probe):
+        op, path = probe
+        self.check_operation(op, {})
+        result = await self.api("GET", path, params={"$select": "id", "$top": 1})
+        if not isinstance(result, dict) or not isinstance(result.get("value"), list):
+            raise AdapterError("Microsoft returned an unexpected list response")
+
+    def check_operation(self, operation, params):
+        spec = super().check_operation(operation, params)
+        if "id" in params:
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._~+=-]{0,1023}", params["id"]):
+                raise AdapterError("Enter a valid Microsoft object ID")
+        if operation == "mail.send":
+            recipient(params["to"])
+            if any(c in params["subject"] for c in "\r\n"):
+                raise AdapterError("Use a single-line subject")
+        if operation == "drive.folder" and (
+            params["name"] in {".", ".."} or any(c in params["name"] for c in '<>:"/\\|?*\r\n')
+        ):
+            raise AdapterError("Enter a single folder name")
+        return spec
 
     async def perform(self, op, p):
         self.check_operation(op, p)
@@ -632,5 +713,5 @@ class Microsoft(Adapter):
             "drive.get": "/drive/items/",
         }[op]
         if "id" in p:
-            path += component(p["id"])
+            path += quote(p["id"], safe="")
         return await self.api("GET", path)

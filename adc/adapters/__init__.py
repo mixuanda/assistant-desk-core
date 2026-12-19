@@ -62,9 +62,12 @@ ADAPTERS = {
 }
 
 
+OFFICE = {"google": "Google", "microsoft": "Microsoft"}
+
+
 def allows_operation_source(connection, *, delegated):
-    """A Google OAuth client is dedicated to owner operations or approved agent tools."""
-    if connection["provider"] != "google":
+    """An office OAuth client is dedicated to owner operations or approved agent tools."""
+    if connection["provider"] not in OFFICE:
         return True
     return connection["config"].get("oauth_use", "interactive") == (
         "agent" if delegated else "interactive"

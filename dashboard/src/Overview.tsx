@@ -285,13 +285,29 @@ export function OverviewPage() {
           "Last updated " +
           fullTime(o.as_of) +
           " · " +
-          (project.automation ? "Automation on" : "Manual dispatch")
+          (project.pilots_only
+            ? "Pilot sandbox"
+            : project.automation
+              ? "Automation on"
+              : "Manual dispatch")
         }
       >
         <AddTask />
       </Heading>
       <div className="stack page-stack">
-        {manage && !o.checks.completed && <SetupBanner />}
+        {project.pilots_only ? (
+          <div className="notice">
+            <span>
+              Only the designated coordinator can start reserved work or
+              continue a pilot session.{" "}
+              {manage && (
+                <a href="#/enterprise">Open enterprise access and handoffs</a>
+              )}
+            </span>
+          </div>
+        ) : (
+          manage && !o.checks.completed && <SetupBanner />
+        )}
         <OverviewMetrics />
         <div className="two-col">
           <div className="stack page-stack">

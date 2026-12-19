@@ -66,7 +66,7 @@ def new_project(tx: Tx, user_id, name, *, prepared=None):
     return project
 
 
-def bootstrap(store, body):
+def bootstrap(store, body, *, pilots_only=False):
     with store.tx() as tx:
         require(not tx.one("SELECT 1 FROM users"), "Instance already initialized")
         require(
@@ -82,7 +82,13 @@ def bootstrap(store, body):
             admin=True,
             created_at=now(),
         )
+        if pilots_only:
+            require(not tx.one("SELECT 1 FROM projects"), "Use a fresh installation for a pilot sandbox")
         project = new_project(tx, user["id"], body.project, prepared=tx.meta("setup_project"))
+        if pilots_only:
+            from .enterprise import initialize_sandbox
+
+            initialize_sandbox(tx, project["id"])
     store.setup_file.unlink(missing_ok=True)
     return user["id"], project["id"]
 
@@ -171,13 +177,18 @@ def change_password(body: Password, request: Request, user: Actor = Depends(curr
 def me(request: Request, user: Actor = Depends(current_user)):
     with request.app.state.store.tx(write=False) as tx:
         settings = request.app.state.store.settings
+        projects = tx.all(
+            """SELECT p.*,m.role,EXISTS(SELECT 1 FROM meta
+                       WHERE key='enterprise.pilots_only.'||p.id AND value='true') AS pilots_only
+               FROM projects p JOIN members m ON p.id=m.project_id
+               WHERE m.user_id=? ORDER BY p.created_at,p.name""",
+            user.id,
+        )
+        for project in projects:
+            project["pilots_only"] = bool(project["pilots_only"])
         return {
             **tx.one("SELECT id,name,admin FROM users WHERE id=?", user.id),
-            "projects": tx.all(
-                "SELECT p.*,m.role FROM projects p JOIN members m ON p.id=m.project_id "
-                "WHERE m.user_id=? ORDER BY p.created_at,p.name",
-                user.id,
-            ),
+            "projects": projects,
             "origin": settings.origin,
             "mcp_origin": settings.mcp_base,
             "personal_clients": settings.personal_clients,
@@ -199,6 +210,9 @@ def add_project(body: Project, request: Request, user: Actor = Depends(current_u
 def update_policy(body: Policy, request: Request, user: Actor = Depends(manager)):
     require(user.interactive, "Use an interactive owner login to modify policy", 403)
     with request.app.state.store.tx() as tx:
+        from .pilots import check_policy
+
+        check_policy(tx, user.project, body)
         tx.edit("projects", user.project, policy=body.model_dump(), automation=body.automation)
         emit(tx, user.project, user.id, "policy.updated", settings=body.model_dump())
     return body

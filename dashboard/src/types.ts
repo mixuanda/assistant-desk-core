@@ -8,6 +8,7 @@ export type Policy = {
 };
 export type Project = Item & {
   role: string;
+  pilots_only?: boolean;
   automation: boolean;
   policy: Policy;
 };

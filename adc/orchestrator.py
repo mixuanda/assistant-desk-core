@@ -257,9 +257,22 @@ def delegated_turn(tx, actor, agent, session, body):
 
 
 def create_task(
-    tx: Tx, actor: Actor, body: Task, *, workflow=None, stage=None, source=None, writeback=False
+    tx: Tx,
+    actor: Actor,
+    body: Task,
+    *,
+    workflow=None,
+    stage=None,
+    source=None,
+    writeback=False,
+    pilot_id=None,
 ):
     actor.need("dispatch")
+    from .pilots import lineage
+
+    pilot_id = lineage(
+        tx, actor, body, initial=pilot_id, standalone=not (source or workflow or writeback)
+    )
     project = tx.one("SELECT * FROM projects WHERE id=?", actor.project)
     policy = project["policy"]
     require(body.timeout <= policy.get("max_timeout", 86400), "Timeout exceeds project limit", 422)
@@ -337,6 +350,7 @@ def create_task(
         requester=actor.id,
         workflow_id=workflow,
         stage=stage,
+        pilot_id=pilot_id,
         source_json=source,
         writeback=writeback,
         created_at=now(),
@@ -437,6 +451,10 @@ def decide(tx: Tx, actor: Actor, approval_id, body: Decision):
     actor.need("approve")
     gate = tx.get("approvals", actor.project, approval_id)
     require(gate["status"] == "pending", "Approval already resolved")
+    if gate["task_id"] and body.approve:
+        from .pilots import unpaused
+
+        unpaused(tx, actor.project, tx.get("tasks", actor.project, gate["task_id"])["pilot_id"])
     if gate["kind"] == "issue_draft":
         return drafts.decide(tx, actor, gate, body)
     require(not body.existing_issue and not body.distinct_from, "Unexpected issue comparison")
@@ -572,6 +590,10 @@ def recover(tx, actor, task_id, body: Recover):
     actor.human()
     actor.need("dispatch")
     task = tx.get("tasks", actor.project, task_id)
+    if task["pilot_id"]:
+        from .pilots import unpaused
+
+        unpaused(tx, actor.project, task["pilot_id"])
     require(task["ownership"] == "local", "A different system owns this task")
     require(
         task["status"] in {"interrupted", "timed_out", "failed", "cancelled", "changes_requested"},

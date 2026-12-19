@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 · 2026-12-19
+
+- Added an owner-only [Enterprise](docs/enterprise.md) view of organization connections, operation evidence, review access, source differences and pilot custody. Owners can prepare disabled identities without copying credentials.
+- Added host commands for atomic inventory comparisons, case and revision lookup and explicitly held new requests. A pilot project enforces the coordinator, organization boundary, owner gate, independent delivery review and return procedure. Assigned coordinators can discover and start held requests through private MCP and acknowledge a targeted reservation. Restored pilots stay paused until reconciled individually.
+- Added fresh read consent on verified identity-only Google Workspace and Microsoft 365 organization connections. Microsoft Graph now separates owner and agent clients, validates the delegated scopes, pins the user object and supports three list checks. Existing Microsoft clients default to owner access.
+- Improved transfer checks for missing evidence, dependencies and unmapped review policy. Release now preserves attempt, approval, session and receipt history and blocks unresolved effects. See the [schema 21 migration procedure](docs/migration.md#moving-from-0110-to-0120).
+- The release includes generic interfaces. Real tenant permissions, production adapters, external execution and end-user notification behavior require independent verification.
+
 ## 0.11.0 · 2026-12-17
 
 - Shipped [the Gemini Team gateway](docs/gemini.md) in the ADC wheel with its own loopback listener, operator-confirmed OAuth, rotating grants, a fixed organization coordinator and a managed text executor. The host can adopt a compatible standalone database and renew the pinned key in place.

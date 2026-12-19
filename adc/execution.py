@@ -77,6 +77,11 @@ def claim(tx: Tx, actor: Actor, lease: int):
     )
     if not task:
         return None
+    if task["pilot_id"]:
+        from .pilots import can_run
+
+        if not can_run(tx, task):
+            return None
     attempt = tx.one("SELECT COUNT(*)+1 AS n FROM runs WHERE task_id=?", task["id"])["n"]
     run = tx.add(
         "runs",
@@ -162,6 +167,10 @@ def report(tx: Tx, actor: Actor, run_id: str, body: Progress, lease: int):
 def _report(tx, actor, key, body, lease):
     run, task = live_run(tx, actor, key)
     kind = body.kind
+    if task["pilot_id"] and kind in ("accept", "start"):
+        from .pilots import can_run
+
+        require(can_run(tx, task), "Verify pilot ownership and review access before starting", 423)
     before = run["status"]
     if kind == "heartbeat":
         return pulse(tx, actor, [key], lease)

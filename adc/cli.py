@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import sqlite3
+import stat
 import sys
 from pathlib import Path
 
@@ -43,6 +44,11 @@ def arguments():
     init.add_argument("--name", default="admin")
     init.add_argument("--project", required=True)
     init.add_argument("--password-file", type=Path)
+    init.add_argument(
+        "--pilot-only",
+        action="store_true",
+        help="Start with an isolated organization sandbox and disabled identities",
+    )
     commands.add_parser("projects")
     commands.add_parser("doctor")
     status = commands.add_parser("status", help="Read installation-wide maintenance signals")
@@ -136,6 +142,62 @@ def arguments():
     worker.add_argument("--local-model", help="Exact model ID for the local-model adapter")
     worker.add_argument("--local-port", type=int, help="Loopback model server port, default 11434")
     worker.add_argument("--local-key-file", type=Path, help="Optional private model-server credential")
+    org = commands.add_parser("enterprise", help="Inspect organization access or prepare disabled roles")
+    org.add_argument("project")
+    modes = org.add_subparsers(dest="mode", required=True)
+    modes.add_parser("report")
+    modes.add_parser("prepare").add_argument("--disabled-only", action="store_true", required=True)
+    sandbox = modes.add_parser("sandbox", help="Create an isolated project for the same sole owner")
+    sandbox.add_argument("--name", required=True)
+    sandbox.add_argument("--disabled-only", action="store_true", required=True)
+    check = modes.add_parser("check")
+    for role in ("requester", "executor", "lead"):
+        check.add_argument("--" + role, required=True)
+    check.add_argument("--acceptance", choices=("small", "medium", "large"), required=True)
+    shadow = commands.add_parser("shadow", help="Compare organization metadata without scheduling work")
+    shadow.add_argument("project")
+    actions = shadow.add_subparsers(dest="mode", required=True)
+    for mode in ("diff", "stage", "batch"):
+        scan = actions.add_parser(mode)
+        scan.add_argument("inventory", help="Snapshot file or - for stdin")
+        if mode == "stage":
+            scan.add_argument("--allow-empty", action="store_true")
+        if mode == "batch":
+            scan.add_argument(
+                "--stage", action="store_true", help="Commit all listed inventories together"
+            )
+    actions.add_parser("report")
+    review = actions.add_parser("items")
+    review.add_argument("source")
+    review.add_argument("--after")
+    review.add_argument("--prefix")
+    review.add_argument("--state")
+    review.add_argument("--presence", choices=("current", "missing"))
+    case = actions.add_parser("case")
+    case.add_argument("prefix")
+    case.add_argument("--offset", type=int, default=0)
+    trace = actions.add_parser("trace")
+    trace.add_argument("source")
+    trace.add_argument("ref")
+    trace.add_argument("--before", type=int)
+    pilot = commands.add_parser("pilot", help="Hold, export or confirm one new organization handoff")
+    pilot.add_argument("project")
+    custody = pilot.add_subparsers(dest="mode", required=True)
+    hold = custody.add_parser("reserve")
+    hold.add_argument("file", type=Path)
+    hold.add_argument("--source-stopped", action="store_true", required=True)
+    reconcile = custody.add_parser("reconcile", help="Verify custody for one restored offer")
+    reconcile.add_argument("file", type=Path)
+    reconcile.add_argument("--source-stopped", action="store_true", required=True)
+    reconcile.add_argument("--evidence", required=True)
+    release = custody.add_parser("release")
+    release.add_argument("id")
+    release.add_argument("--evidence", required=True)
+    release.add_argument("--confirmed-stopped", action="store_true")
+    export = custody.add_parser("export")
+    export.add_argument("id")
+    export.add_argument("--output", type=Path, required=True)
+    custody.add_parser("confirm").add_argument("file", type=Path)
     migrate = commands.add_parser("migrate")
     migrate.add_argument("project")
     sub = migrate.add_subparsers(dest="mode", required=True)
@@ -227,7 +289,10 @@ def configure(store, tx, args):
                 tx, actor, ident, AlertRoute.model_validate(settings), initialize=True
             )
     if "policy" in data:
+        from .pilots import check_policy
+
         policy = Policy.model_validate(data["policy"])
+        check_policy(tx, actor.project, policy)
         tx.edit("projects", actor.project, policy=policy.model_dump(), automation=policy.automation)
         emit(tx, actor.project, actor.id, "policy.updated", settings=policy.model_dump())
     private_write(args.output, json_text(outcome).encode())
@@ -370,6 +435,117 @@ def run(args):
             timeout_graceful_shutdown=10,
         )
         return
+    if cmd == "pilot":
+        from . import pilots
+        from .operations import offline_tx
+
+        require(cfg.database.is_file(), "No ADC database found. Check ADC_HOME.")
+        with offline_tx(cfg) as tx:
+            actor = transfer.host_owner(tx, args.project)
+            if args.mode == "export":
+                record = pilots.export(tx, actor, args.id)
+                private_write(args.output, json_text(record).encode())
+                return {"output": str(args.output), "return_hash": record["return_hash"]}
+        if args.mode in {"reserve", "confirm", "reconcile"}:
+            message = "Use a private regular file owned by this user with mode 0600"
+            require(stat.S_ISREG(args.file.lstat().st_mode), message)
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(args.file, flags), "rb") as f:
+                info = os.fstat(f.fileno())
+                require(
+                    stat.S_ISREG(info.st_mode)
+                    and not info.st_mode & 0o077
+                    and (not hasattr(os, "geteuid") or info.st_uid == os.geteuid()),
+                    message,
+                )
+                body = pilots.parse(
+                    f.read(65537), pilots.Receipt if args.mode == "confirm" else pilots.Offer
+                )
+        with Store(cfg).tx() as tx:
+            actor = transfer.host_owner(tx, args.project)
+            if args.mode == "reserve":
+                return pilots.reserve(tx, actor, body, source_stopped=args.source_stopped)
+            if args.mode == "reconcile":
+                return pilots.reconcile(
+                    tx, actor, body, args.evidence, source_stopped=args.source_stopped
+                )
+            if args.mode == "release":
+                return pilots.release(
+                    tx, actor, args.id, args.evidence, confirmed_stopped=args.confirmed_stopped
+                )
+            return pilots.confirm(tx, actor, body)
+    if cmd == "enterprise":
+        from . import enterprise
+        from .operations import offline_tx
+
+        require(cfg.database.is_file(), "No ADC database found. Check ADC_HOME.")
+        with offline_tx(cfg) as tx:
+            actor = transfer.host_owner(tx, args.project)
+            if args.mode == "report":
+                return enterprise.report(tx, actor)
+            if args.mode == "check":
+                selection = enterprise.Selection(
+                    requester_id=args.requester,
+                    executor_id=args.executor,
+                    lead_id=args.lead,
+                    acceptance=args.acceptance,
+                )
+                return enterprise.evaluate(tx, args.project, selection)
+        require(
+            args.mode in {"prepare", "sandbox"} and args.disabled_only, "Confirm disabled identities"
+        )
+        with Store(cfg).tx() as tx:
+            actor = transfer.host_owner(tx, args.project)
+            if args.mode == "sandbox":
+                return enterprise.sandbox(tx, actor, args.name)
+            return enterprise.templates(tx, actor, create=True)
+    if cmd == "shadow":
+        from . import shadow
+        from .operations import offline_tx
+
+        require(cfg.database.is_file(), "No ADC database found. Check ADC_HOME.")
+        if args.mode in {"diff", "stage", "batch"}:
+            if args.inventory == "-":
+                raw = sys.stdin.buffer.read(shadow.MAX_BYTES + 1)
+            else:
+                with Path(args.inventory).open("rb") as f:
+                    raw = f.read(shadow.MAX_BYTES + 1)
+            snapshot = shadow.parse(raw, batch=args.mode == "batch")
+        with offline_tx(cfg) as tx:
+            actor = transfer.host_owner(tx, args.project)
+            if args.mode == "report":
+                return shadow.reports(tx, args.project)
+            if args.mode == "items":
+                from pydantic import TypeAdapter
+
+                return shadow.details(
+                    tx,
+                    args.project,
+                    args.source,
+                    args.after,
+                    state=TypeAdapter(shadow.State | None).validate_python(args.state),
+                    prefix=TypeAdapter(shadow.Prefix | None).validate_python(args.prefix),
+                    present={"current": True, "missing": False, None: None}[args.presence],
+                )
+            if args.mode == "case":
+                return shadow.case_records(tx, args.project, args.prefix, args.offset)
+            if args.mode == "trace":
+                return shadow.trace(tx, args.project, args.source, args.ref, args.before)
+            if args.mode == "batch" and not args.stage:
+                return [shadow.compare(tx, actor, item) for item in snapshot]
+            if args.mode == "diff":
+                return shadow.compare(tx, actor, snapshot)
+        with Store(cfg).tx() as tx:
+            if args.mode == "batch":
+                actor = transfer.host_owner(tx, args.project)
+                return [shadow.compare(tx, actor, item, stage=True) for item in snapshot]
+            return shadow.compare(
+                tx,
+                transfer.host_owner(tx, args.project),
+                snapshot,
+                stage=True,
+                allow_empty=args.allow_empty,
+            )
     store = Store(cfg)
     if cmd == "check-workspace":
         with store.tx(write=False) as tx:
@@ -382,6 +558,7 @@ def run(args):
         user, pid = bootstrap(
             store,
             Setup(name=args.name, password=password, project=args.project, code=store.setup_code()),
+            pilots_only=getattr(args, "pilot_only", False),
         )
         return {"user_id": user, "project_id": pid}
     if cmd == "backup":

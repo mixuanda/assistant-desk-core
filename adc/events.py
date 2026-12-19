@@ -59,9 +59,9 @@ def prune_mcp_events(tx):
     )
 
 
-def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **data):
+def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), ledger_only=False, **data):
     targets = set(recipients)
-    if task:
+    if task and not ledger_only:
         targets.update([task["agent_id"], task["requester"]])
     event = tx.add(
         "events",
@@ -75,6 +75,8 @@ def emit(tx: Tx, project, source, event_type, *, task=None, recipients=(), **dat
         recipients=sorted(targets),
         data=redact(data),
     )
+    if ledger_only:
+        return event
     if targets:
         for sub in tx.all(
             "SELECT * FROM subscriptions WHERE project_id=? AND status='active' AND expires_at>?",
@@ -180,8 +182,23 @@ def feed(tx, actor, after=0, limit=50, pending=False, task_id=None, descending=F
     if pending:
         where.append("r.at IS NULL")
         where.append(
+            """NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=e.task_id
+               AND t.ownership='released' AND t.pilot_id IS NOT NULL)"""
+        )
+        where.append(
+            """(e.type<>'pilot.reserved' OR EXISTS(SELECT 1 FROM pilots p
+              WHERE p.id=json_extract(e.data,'$.pilot_id') AND p.project_id=e.project_id
+              AND p.status='reserved' AND p.paused_at IS NULL AND p.expires_at>?))"""
+        )
+        params.append(now())
+        where.append(
             "NOT EXISTS (SELECT 1 FROM alerts n WHERE n.event_id=e.id AND n.retired_at IS NOT NULL)"
         )
+    if actor.kind == "agent":
+        from .pilots import private_coordinator
+
+        if not private_coordinator(tx, actor):
+            where.append("e.type<>'pilot.reserved'")
     if actor.kind == "agent" and not actor.mcp_identities:
         where.append("e.type<>'alert.created'")
     if task_id:
@@ -202,6 +219,30 @@ def acknowledge(tx, actor, event_id):
     actor.need("inbox" if actor.kind == "agent" else "read")
     event = tx.get("events", actor.project, event_id)
     require(actor.id in event["recipients"], "Not the recipient", 403)
+    if event["type"] == "pilot.reserved":
+        from .pilots import private_coordinator
+
+        require(private_coordinator(tx, actor), "Use a private organization requester key", 403)
+        require(
+            tx.one(
+                """SELECT 1 FROM pilots WHERE id=? AND project_id=? AND status IN ('reserved','active')
+                AND paused_at IS NULL AND (status='active' OR expires_at>?)""",
+                event["data"]["pilot_id"],
+                actor.project,
+                now(),
+            )
+            or tx.one("SELECT 1 FROM receipts WHERE event_id=? AND recipient=?", event_id, actor.id),
+            "This handoff is no longer open",
+        )
+    if event["task_id"]:
+        require(
+            not tx.one(
+                "SELECT 1 FROM tasks WHERE id=? AND ownership='released' AND pilot_id IS NOT NULL",
+                event["task_id"],
+            )
+            or tx.one("SELECT 1 FROM receipts WHERE event_id=? AND recipient=?", event_id, actor.id),
+            "This pilot has already been released",
+        )
     if event["type"] == "alert.created":
         from .alerts import require_client
 

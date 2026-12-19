@@ -19,6 +19,7 @@ from .. import (
     continuations,
     drafts,
     followup,
+    pilots,
     planning,
     queries,
     tool_access,
@@ -112,6 +113,10 @@ class TaskRef(Model):
 
 class SessionRef(Model):
     session_id: Identifier
+
+
+class PilotStart(pilots.Work):
+    pilot_id: Identifier
 
 
 class Create(Task):
@@ -222,6 +227,17 @@ TOOLS = {
     "get_task": Tool("Read task state, result, run and evidence.", TaskRef, "read"),
     "get_logs": Tool("Read bounded redacted logs for an authorized run.", RunLogs, "read"),
     "get_session": Tool("Read a bound session and its history.", SessionRef, "read"),
+    "list_assigned_pilots": Tool(
+        "List your own open private handoffs. Compare the pilot ID and executor with the original request before starting.",
+        Reviews,
+        "dispatch",
+    ),
+    "start_pilot": Tool(
+        "Submit the exact original work for an authorized handoff. The pilot ID makes retries safe. Owner approval is still required.",
+        PilotStart,
+        "dispatch",
+        False,
+    ),
     "submit_task": Tool("Request a task. Reuse request_id on retry.", Create, "dispatch", False),
     "submit_workflow": Tool(
         "Submit an atomic sequence of dependent stages with a stable request ID.",
@@ -306,7 +322,8 @@ TOOLS = {
 
 ALERT_TOOLS = {"check_alerts", "send_message", "list_message_recipients", "get_message_status"}
 
-COORDINATOR_TOOLS = {
+HANDOFF_TOOLS = {"list_assigned_pilots", "start_pilot"}
+COORDINATOR_TOOLS = HANDOFF_TOOLS | {
     "list_blockers",
     "report_blocker",
     "update_blocker",
@@ -318,13 +335,36 @@ COORDINATOR_TOOLS = {
 }
 
 
-def available(tx, actor, personal):
+def local_control(tx, private):
+    return urlsplit(tx.settings.origin).hostname in LOOPBACK and (
+        private or tx.settings.mcp_base == tx.settings.origin
+    )
+
+
+def available(tx, actor, personal, *, private=False):
     grants = set(actor.grants)
     if "execute" in grants and tx.get("agents", actor.project, actor.id)["adapter"] != "external":
         grants.remove("execute")
     tools = {name: t for name, t in TOOLS.items() if not t.permission or t.permission in grants}
     if actor.gateway_executor:
         return {name: t for name, t in tools.items() if name in gemini.TOOLS}
+    sandbox = pilots.restricted(tx, actor.project)
+    if sandbox:
+        for name in (
+            "submit_task",
+            "submit_workflow",
+            "propose_plan",
+            "launch_plan",
+            "rebuild_plan",
+            "withdraw_plan",
+            "get_plan",
+        ):
+            tools.pop(name, None)
+    if not (
+        sandbox and local_control(tx, private) and not personal and pilots.private_coordinator(tx, actor)
+    ):
+        for name in HANDOFF_TOOLS:
+            tools.pop(name, None)
     if not personal or not actor.mcp_identities or "inbox" not in grants:
         for name in ALERT_TOOLS:
             tools.pop(name, None)
@@ -355,6 +395,7 @@ def invoke(tx, actor, name, body, lease):
             "project_id": actor.project,
             "grants": sorted(actor.grants),
             "lease_seconds": lease,
+            **({"pilots_only": True} if pilots.restricted(tx, actor.project) else {}),
             **identity,
             **(
                 {"connection_mode": "shared" if len(actor.mcp_identities) > 1 else "dedicated"}
@@ -411,6 +452,12 @@ def invoke(tx, actor, name, body, lease):
         return detail(tx, actor, body.task_id)
     if name == "get_logs":
         return queries.logs(tx, actor, body.run_id, body.limit, body.before)
+    if name == "list_assigned_pilots":
+        return pilots.assigned(tx, actor, **body.model_dump())
+    if name == "start_pilot":
+        return pilots.start(
+            tx, actor, body.pilot_id, pilots.Work(**body.model_dump(exclude={"pilot_id"}))
+        )
     if name == "submit_workflow":
         return record_once(
             tx, actor, body.request_id, name, request_payload(body), lambda: workflow(tx, actor, body)
@@ -473,7 +520,17 @@ def rpc_error(rid, code, message):
 
 def mcp_actor(tx, raw, private):
     # The loopback bridge keeps static keys local. The dedicated personal origin is OAuth only.
-    return grant(tx, raw, mcp=not private, oauth_only=bool(tx.settings.personal_clients and not private))
+    actor = grant(
+        tx, raw, mcp=not private, oauth_only=bool(tx.settings.personal_clients and not private)
+    )
+    if pilots.restricted(tx, actor.project):
+        require(
+            local_control(tx, private)
+            and tx.one("SELECT 1 FROM credentials WHERE id=? AND kind='agent'", actor.credential),
+            "Use an agent key on the private loopback origin for this pilot",
+            403,
+        )
+    return actor
 
 
 def describe_tool(name, tool, personal, identities=()):
@@ -566,7 +623,7 @@ def call_tool(tx, connection, params, rid, personal, private):
             )
         return invalid("selection_required", CHOOSE)
 
-    if not isinstance(name, str) or name not in available(tx, actor, personal):
+    if not isinstance(name, str) or name not in available(tx, actor, personal, private=private):
         if personal and isinstance(name, str) and name in TOOLS and name not in COORDINATOR_TOOLS:
             missing = TOOLS[name].permission
             if name in ALERT_TOOLS and "inbox" not in actor.grants:
@@ -692,7 +749,7 @@ async def rpc(store, raw, message, streams: Streams, headers, pending, *, privat
             result = {
                 "tools": [
                     describe_tool(name, tool, personal, actor.mcp_identities)
-                    for name, tool in available(tx, actor, personal).items()
+                    for name, tool in available(tx, actor, personal, private=private).items()
                 ]
             }
         elif method == "tools/call":

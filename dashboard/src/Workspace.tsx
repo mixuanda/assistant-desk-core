@@ -374,10 +374,140 @@ type CheckReport = {
 };
 const automaticChecks = ["gmail.profile", "drive.list", "calendar.list"];
 const documentReads = ["docs.get", "docs.text"];
+const graphChecks = ["mail.list", "drive.list", "calendar.list"];
+
+function ReadConsent({ connection: c }: { connection: Connection }) {
+  const { catalog, p } = useDesk();
+  const [ops, choose] = useState<string[]>([]);
+  const spec = catalog.connections[c.provider];
+  const read = Object.fromEntries(
+    Object.entries(spec.operations).filter(([, op]) => !op.write),
+  );
+  const google = c.provider === "google";
+  const vendor = google ? "Google" : "Microsoft";
+  return (
+    <Form
+      label={"Continue to " + vendor}
+      disabled={!ops.length}
+      submit={async (form) => {
+        const { url } = await api<{ url: string }>(
+          p + "/connections/" + c.id + "/workspace-consent",
+          "POST",
+          {
+            operations: ops,
+            file_access: val(form, "file_access") || "selected",
+          },
+        );
+        window.location.assign(url);
+      }}
+    >
+      <p>
+        Request read access for <b>{c.identity}</b> on <b>{c.name}</b>. Choose
+        the same work account at {vendor}. ADC keeps the current connection
+        until the account and all requested permissions match.
+      </p>
+      {google ? (
+        <GooglePermissions
+          spec={{ ...spec, operations: read }}
+          ops={ops}
+          update={choose}
+        />
+      ) : (
+        <>
+          <fieldset className="ga-permissions">
+            <legend>Microsoft Graph read permissions</legend>
+            <div className="ga-options">
+              {Object.entries(read).map(([name, op]) => (
+                <label key={name} className="check">
+                  <input
+                    type="checkbox"
+                    name="operations"
+                    value={name}
+                    checked={ops.includes(name)}
+                    onChange={(e) =>
+                      choose(
+                        e.target.checked
+                          ? [...ops, name]
+                          : ops.filter((v) => v !== name),
+                      )
+                    }
+                  />
+                  <span>
+                    {op.description}
+                    <small>
+                      {name} · {op.scopes.join(", ")}
+                    </small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <small>
+              {Array.from(
+                new Set([
+                  ...spec.base_scopes,
+                  ...ops.flatMap((k) => read[k].scopes),
+                ]),
+              ).join(" · ")}
+            </small>
+          </fieldset>
+          <small>
+            Mail.Read also grants access to message bodies at Microsoft. Choose
+            only the operations ADC should offer.
+          </small>
+        </>
+      )}
+      <div className="notice">
+        Only you can request these reads. Agent access requires a separate
+        application and explicit grants.
+      </div>
+    </Form>
+  );
+}
+
+export function OfficeAccess({ connection: c }: { connection: Connection }) {
+  const { show, manage } = useDesk();
+  if (
+    !manage ||
+    c.status !== "connected" ||
+    !["google", "microsoft"].includes(c.provider) ||
+    c.config.oauth_use === "agent"
+  )
+    return null;
+  const ops = c.config.operations || [];
+  if (!ops.length && c.boundary === "organization") {
+    return (
+      <button
+        className="primary"
+        onClick={() =>
+          show("Choose read access", <ReadConsent connection={c} />, true)
+        }
+      >
+        <ShieldCheck /> Choose read access
+      </button>
+    );
+  }
+  const checks =
+    c.provider === "google"
+      ? [...automaticChecks, ...documentReads, "sheets.info"]
+      : graphChecks;
+  return ops.some((k) => checks.includes(k)) ? (
+    <button
+      onClick={() =>
+        show("Check service access", <ServiceCheck connection={c} />)
+      }
+    >
+      <ShieldQuestion /> Check service access
+    </button>
+  ) : null;
+}
+
 function ServiceCheck({ connection }: { connection: Connection }) {
-  const { p, refresh, close, notify } = useDesk();
+  const { p, refresh, close, notify, show } = useDesk();
   const enabled = connection.config.operations || [];
-  const checks = automaticChecks.filter((k) => enabled.includes(k));
+  const graph = connection.provider === "microsoft";
+  const checks = (graph ? graphChecks : automaticChecks).filter((k) =>
+    enabled.includes(k),
+  );
   const docs = documentReads.some((k) => enabled.includes(k));
   const sheets = enabled.includes("sheets.info");
   return (
@@ -394,6 +524,29 @@ function ServiceCheck({ connection }: { connection: Connection }) {
           { document_id, spreadsheet_id },
         );
         refresh();
+        if (graph) {
+          show(
+            "Microsoft service checks",
+            <div className="stack">
+              <p>
+                {connection.name} · {fullTime(report.at)}
+              </p>
+              {report.checks.map((check) => (
+                <div key={check.operation}>
+                  <div className="between">
+                    <strong>{check.operation}</strong>
+                    <Badge value={check.ok ? "passed" : "failed"} />
+                  </div>
+                  <ErrorLine text={check.detail} />
+                </div>
+              ))}
+              <a className="button" href="#/enterprise" onClick={close}>
+                Review enterprise access
+              </a>
+            </div>,
+          );
+          return;
+        }
         close();
         notify(
           report.ok
@@ -402,12 +555,20 @@ function ServiceCheck({ connection }: { connection: Connection }) {
         );
       }}
     >
-      <p>
-        Check <b>{connection.name}</b> as {connection.identity}. ADC requests
-        only the mailbox address, list type or test file ID. It stores the check
-        outcome without message bodies, filenames, calendar events or file
-        contents.
-      </p>
+      {graph ? (
+        <p>
+          Check <b>{connection.name}</b> as {connection.identity}. Each selected
+          list returns at most one object ID. ADC discards the ID and stores the
+          check outcome.
+        </p>
+      ) : (
+        <p>
+          Check <b>{connection.name}</b> as {connection.identity}. ADC requests
+          only the mailbox address, list type or test file ID. It stores the
+          check outcome without message bodies, filenames, calendar events or
+          file contents.
+        </p>
+      )}
       {checks.length > 0 && (
         <div className="notice">
           <ShieldCheck />
@@ -514,11 +675,17 @@ export function Workspace({ items, create, inspect, operate }: Props) {
                 {enabled.length} operations · {writes.length} writes
               </small>
               {c.status === "connected" && !enabled.length && (
-                <p>
-                  Identity verified. No mail or file operations are enabled. To
-                  check a service, add a new connection with a unique name and
-                  select the required permissions.
-                </p>
+                <>
+                  <p>
+                    Identity verified. No mail or file operations are enabled.{" "}
+                    {agentOnly || c.boundary !== "organization"
+                      ? "Add a separate connection to select operations."
+                      : "Choose read access to enable services for this work account."}
+                  </p>
+                  <div className="ws-status">
+                    <OfficeAccess connection={c} />
+                  </div>
+                </>
               )}
               {agentOnly && c.status === "connected" && enabled.length > 0 && (
                 <p>

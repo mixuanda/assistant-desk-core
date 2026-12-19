@@ -1,7 +1,7 @@
 """Read-only, installation-wide maintenance signals for the host administrator."""
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 from . import __version__
 from .db import SCHEMA_VERSION, Tx, row_factory
@@ -12,14 +12,21 @@ from .security import now
 NOTICE_SECONDS = 14 * 86400
 
 
-def offline_report(settings):
+@contextmanager
+def offline_tx(settings):
     """Read the original schema without creating a new installation or running migrations."""
     with closing(sqlite3.connect(settings.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = row_factory
+        db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         tx = Tx(db, settings)
         if tx.one("PRAGMA user_version")["user_version"] != SCHEMA_VERSION:
             raise ValueError("Use the matching ADC version for this installation")
+        yield tx
+
+
+def offline_report(settings):
+    with offline_tx(settings) as tx:
         return report(settings, tx)
 
 

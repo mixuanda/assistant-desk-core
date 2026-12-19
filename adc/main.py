@@ -17,7 +17,7 @@ from .config import Settings
 from .db import SCHEMA_VERSION, Store, control_lock
 from .execution import reconcile
 from .integrations import execute_one
-from .protocols import authorization, connections, delivery, desk, mcp, mcp_events, rest
+from .protocols import authorization, connections, delivery, desk, enterprise, mcp, mcp_events, rest
 from .security import now
 from .workers.node import supervise
 
@@ -199,6 +199,7 @@ def create_app(settings: Settings | None = None):
         rest,
         delivery,
         desk,
+        enterprise,
         connections,
         authorization,
         mcp,

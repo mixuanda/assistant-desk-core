@@ -32,3 +32,6 @@ Use the [case definitions](acceptance.md), [client evidence](compatibility.md) a
 3. Complete ADC's independent acceptance on the intended infrastructure. Close all source-specific gaps required by that deployment. Keep external dashboards as separate consumers using a read-only API.
 4. Run a read-only comparison, fenced restore and rollback rehearsal without enabling external notifications. Verify task IDs, accounts, dependencies, history, references and notification rules.
 5. Transfer a single approved unit at a time after the old owner has released it. Reconcile after each transfer. Never give both schedulers write access to the same unit. Keep a rollback window and independent release cycles.
+## Additional organization checks
+
+For C01, C02, C03, C06, C10, C11, C14 and C15, use the [organization procedure](enterprise.md) and [acceptance cases](acceptance.md#organization-review-and-transfer). Compare current issue state, independent runtime state and observations separately. Distinguish a source acceptance record from a new dispatch acknowledgment. Pilot assignments require a private coordinator, an explicit hold and a new request. No role, review policy, notification or ownership is inferred from a historical comparison. Keep C16 implementation and deployment evidence in the private environment.

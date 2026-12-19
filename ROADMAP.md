@@ -46,6 +46,10 @@ Route [private notes and new task reminders](docs/alerts.md) to selected coordin
 
 Bind [Gemini Agent](docs/gemini.md) to a dedicated organization gateway, receive private owner notes and follow the agent's own local text tasks. Verify scheduled connector access, closed-app delivery and device notifications with each intended tenant.
 
+## 0.12.0 · Organization access and handoffs
+
+The [organization guide](docs/enterprise.md) covers private project setup, inventory comparisons, independent review checks and release of a single pilot. Verify each source's ownership lock, account authorization, native delivery and recovery independently before expanding the trial.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

@@ -57,6 +57,53 @@ def inspect(tx, pid, record):
         problems.append("model")
     if record.status not in {"queued", "succeeded"}:
         problems.append("reconcile_status")
+    if record.status == "succeeded":
+        if not record.result:
+            problems.append("missing_result")
+        if not record.evidence:
+            problems.append("missing_evidence")
+    if record.status == "queued":
+        if record.result:
+            problems.append("existing_result")
+        if any(
+            record.source.get(k) not in (None, False, "", "none")
+            for k in (
+                "review",
+                "acceptance",
+                "review_level",
+                "lead_id",
+                "criteria",
+                "composite",
+                "writeback",
+                "route_agent",
+                "approval",
+                "approval_id",
+                "reviewer_id",
+                "delivery_policy",
+            )
+        ):
+            problems.append("unmapped_source_policy")
+    if key in record.dependencies or len(set(record.dependencies)) != len(record.dependencies):
+        problems.append("invalid_dependencies")
+    if record.dependencies:
+        rows = tx.all(
+            """SELECT t.status,t.ownership,t.superseded_by,a.boundary FROM imports i
+                JOIN tasks t ON t.id=i.task_id AND t.project_id=i.project_id
+                JOIN agents a ON a.id=t.agent_id AND a.project_id=i.project_id
+                WHERE i.project_id=? AND i.owner='local' AND i.external_key IN (SELECT value FROM json_each(?))""",
+            pid,
+            record.dependencies,
+        )
+        if len(rows) != len(set(record.dependencies)):
+            problems.append("unmapped_dependencies")
+        if any(
+            r["ownership"] != "local"
+            or r["superseded_by"]
+            or r["boundary"] != record.boundary
+            or (record.status == "succeeded" and r["status"] != "succeeded")
+            for r in rows
+        ):
+            problems.append("incompatible_dependencies")
     if record.session:
         session = record.session
         Progress(
@@ -78,19 +125,33 @@ def inspect(tx, pid, record):
         problems.append("executor_unavailable")
     if previous and previous["owner"] == "local":
         problems.append("local_owner")
+    elif previous and previous["task_id"]:
+        problems.append("released_generation")
+    notes = ["host_requester"] if record.status in {"queued", "succeeded"} else []
+    if record.notifications:
+        notes.append("archived_notifications_only")
     return {
         "external_key": key,
         "fingerprint": fingerprint,
         "changed": not previous or previous["fingerprint"] != fingerprint,
         "differences": problems,
+        "warnings": notes,
     }
 
 
 def inventory(tx, actor, bundle, stage=False):
     actor.need("founder")
+    if stage:
+        require(not tx.meta("fenced"), "Restored installation is fenced", 423)
     pid = actor.project
     keys = {r.external_key for r in bundle.tasks}
     require(len(keys) == len(bundle.tasks), "Duplicate source ID")
+    sessions = [
+        (r.agent_id, r.session.get("external_id"))
+        for r in bundle.tasks
+        if r.session and r.session.get("external_id")
+    ]
+    require(len(sessions) == len(set(sessions)), "Duplicate external session in one inventory")
     report = []
     for record in bundle.tasks:
         row = inspect(tx, pid, record)
@@ -168,8 +229,12 @@ def archive(tx, actor, record, deps, source):
 
 
 def adopt(tx, actor, key, fingerprint, release_evidence):
+    from .pilots import restricted
+
     actor.need("founder")
     pid = actor.project
+    require(not restricted(tx, pid), "Do not adopt historical tasks in a pilot sandbox", 403)
+    require(not tx.meta("fenced"), "Restored installation is fenced", 423)
     row = tx.one("SELECT * FROM imports WHERE project_id=? AND external_key=?", pid, key)
     require(row and not row["task_id"] and row["owner"] != "local", "Task already handed off or missing")
     record = Record.model_validate(row["snapshot"])
@@ -256,10 +321,26 @@ def release(tx, actor, key, evidence):
     )
     require(row and evidence.strip(), "Expected a locally owned task and rollback evidence")
     group = [tx.get("tasks", pid, row["task_id"]), *continuations(tx, pid, key)]
+    release_group(tx, actor, group, evidence)
+    tx.sql(
+        "UPDATE imports SET owner=?,updated_at=? WHERE project_id=? AND external_key=?",
+        row["snapshot"]["owner"],
+        now(),
+        pid,
+        key,
+    )
+    return export(tx, pid, key)
+
+
+def release_group(tx, actor, group, evidence):
+    actor.need("founder")
+    pid = actor.project
     ids = [t["id"] for t in group]
     for task in group:
+        require(task["ownership"] == "local" and task["project_id"] == pid, "Task owner changed")
         require(
-            task["status"] not in {"dispatched", "accepted", "running", "cancelling"},
+            task["status"] not in {"dispatched", "accepted", "running", "cancelling"}
+            and not tx.one("SELECT 1 FROM runs WHERE task_id=? AND ended_at IS NULL", task["id"]),
             "Stop and verify execution first",
         )
         require(
@@ -273,8 +354,9 @@ def release(tx, actor, key, evidence):
         )
         require(
             not tx.one(
-                "SELECT 1 FROM actions WHERE task_id=? AND status IN "
+                "SELECT 1 FROM actions WHERE (task_id=? OR update_task_id=?) AND status IN "
                 "('queued','sending','uncertain','awaiting_approval')",
+                task["id"],
                 task["id"],
             ),
             "Resolve writebacks first",
@@ -286,6 +368,15 @@ def release(tx, actor, key, evidence):
             ),
             "Resolve or withdraw internal blockers first",
         )
+        require(
+            not tx.one(
+                """SELECT 1 FROM deliveries d JOIN events e ON e.id=d.event_id
+            LEFT JOIN alerts a ON a.event_id=e.id WHERE (e.task_id=? OR a.task_id=?) AND d.status='sending'""",
+                task["id"],
+                task["id"],
+            ),
+            "Wait for in-flight event delivery to finish",
+        )
     for task in group:
         tx.edit("tasks", task["id"], ownership="released")
         tx.sql(
@@ -293,15 +384,16 @@ def release(tx, actor, key, evidence):
             now(),
             task["id"],
         )
-        emit(tx, pid, actor.id, "migration.released", task=task, evidence=[evidence])
-    tx.sql(
-        "UPDATE imports SET owner=?,updated_at=? WHERE project_id=? AND external_key=?",
-        row["snapshot"]["owner"],
-        now(),
-        pid,
-        key,
-    )
-    return export(tx, pid, key)
+        tx.sql(
+            "UPDATE alerts SET retired_at=? WHERE task_id=? AND retired_at IS NULL", now(), task["id"]
+        )
+        tx.sql(
+            """UPDATE deliveries SET status='cancelled' WHERE status IN ('pending','retry','dead')
+            AND event_id IN (SELECT id FROM events WHERE task_id=? UNION SELECT event_id FROM alerts WHERE task_id=?)""",
+            task["id"],
+            task["id"],
+        )
+        emit(tx, pid, actor.id, "migration.released", task=task, evidence=[evidence], ledger_only=True)
 
 
 def export_task(tx, pid, task):
@@ -320,10 +412,38 @@ def export_task(tx, pid, task):
             task["id"],
         ),
         dependencies=tx.all("SELECT depends_on FROM dependencies WHERE task_id=?", task["id"]),
-        writebacks=tx.all("SELECT * FROM actions WHERE task_id=?", task["id"]),
+        writebacks=tx.all(
+            "SELECT * FROM actions WHERE task_id=? OR update_task_id=?", task["id"], task["id"]
+        ),
         approvals=tx.all("SELECT * FROM approvals WHERE task_id=?", task["id"]),
         submissions=tx.all("SELECT * FROM submissions WHERE task_id=?", task["id"]),
         events=tx.all("SELECT * FROM events WHERE task_id=? ORDER BY seq", task["id"]),
+        receipts=tx.all(
+            """SELECT r.* FROM receipts r JOIN events e ON e.id=r.event_id
+            LEFT JOIN alerts a ON a.event_id=e.id WHERE e.task_id=? OR a.task_id=? ORDER BY e.seq,r.recipient""",
+            task["id"],
+            task["id"],
+        ),
+        deliveries=tx.all(
+            """SELECT d.* FROM deliveries d JOIN events e ON e.id=d.event_id
+            LEFT JOIN alerts a ON a.event_id=e.id WHERE e.task_id=? OR a.task_id=? ORDER BY e.seq,d.id""",
+            task["id"],
+            task["id"],
+        ),
+        alerts=tx.all(
+            """SELECT event_id,recipient,kind,origin_event,created_at,fetched_at,retired_at
+            FROM alerts WHERE task_id=? ORDER BY rowid""",
+            task["id"],
+        ),
+        followups=tx.all("SELECT * FROM followups WHERE task_id=? ORDER BY rowid", task["id"]),
+        followup_steps=tx.all(
+            """SELECT s.* FROM followup_steps s JOIN followups f ON s.item_id=f.id
+            WHERE f.task_id=? ORDER BY s.rowid""",
+            task["id"],
+        ),
+        release_decisions=tx.all(
+            "SELECT * FROM release_decisions WHERE task_id=? ORDER BY rowid", task["id"]
+        ),
     )
 
 

@@ -8,7 +8,7 @@ Connect a user in **Connections → Workspace**. ADC uses the official Gmail, Dr
 
 ## What to verify
 
-ADC 0.11.0 implements 16 reads and 11 writes. The [offline tests](../../tests/test_google_workspace.py) use synthetic Google responses for all 27 operations. Live acceptance belongs to one account, one approved grant and a specific object. Keep each test's expected outcome and original ID private. Leave untested operations disabled.
+ADC 0.12.0 implements 16 reads and 11 writes. The [offline tests](../../tests/test_google_workspace.py) use synthetic Google responses for all 27 operations. Live acceptance belongs to one account, one approved grant and a specific object. Keep each test's expected outcome and original ID private. Leave untested operations disabled.
 
 | Service | Reads / writes | Minimum evidence in a test tenant |
 | --- | --- | --- |
@@ -43,6 +43,12 @@ Inside one installation a fingerprint of each client ID reserves its purpose acr
 6. Check the identity, domain and approved operations after the redirect. Use **Open** on a selected service to run a narrow operation. Inspect its receipt under **Operations**. The status on each service names the last successful operation and time. Successful authorization by itself proves no file, calendar or mailbox operation.
 
 ADC uses authorization code flow with S256 PKCE, a short-lived single-use state bound to the owner session and offline access. The verified email, OpenID subject and Workspace `hd` are checked at authorization and refresh. A hosted identity cannot connect through a personal profile. A changed subject requires a separate connection even if the email matches. A partial grant or missing offline credential stops the flow.
+
+## Add the first organization reads
+
+Open **Enterprise → Connections** or the Workspace connection. On a connected, identity-only organization owner account with a hosted domain, choose **Choose read access**. Start with `gmail.profile` and `drive.list` and the narrowest file access. Verify Gmail and Drive API enablement. Confirm the displayed account, check the requested provider scopes and complete fresh consent in the same owner session with the original Google account. Check the resulting operations and run **Check access**.
+
+The callback checks the current connection, signed-in owner, account identifier, address, hosted domain, offline access and scopes before storing the change. A failed or stale exchange leaves the original local connection in place. Review any grant changes in Google separately. This path cannot add writes or change the purpose of a client. For subsequent scope changes, set up a separately reviewed connection, verify it and revoke the unused grant.
 
 ## Check service access
 
