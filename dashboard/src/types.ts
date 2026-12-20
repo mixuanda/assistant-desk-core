@@ -9,6 +9,7 @@ export type Policy = {
 export type Project = Item & {
   role: string;
   pilots_only?: boolean;
+  organization_contacts?: Record<string, string>;
   automation: boolean;
   policy: Policy;
 };
@@ -28,7 +29,7 @@ export type Account = Item & {
   };
 };
 export type ClientAccess = {
-  oauth_modes: ("shared" | "dedicated")[];
+  oauth_modes: ("shared" | "dedicated" | "contact")[];
   state:
     | "registered"
     | "awaiting_contact"

@@ -1,0 +1,11 @@
+# Disabled example only. Supply a new, dedicated connector after private acceptance.
+# Never direct this route to a personal or production dashboard.
+tunnel: REPLACE_WITH_ORGANIZATION_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_ORGANIZATION_TUNNEL_ID.json
+ingress:
+  - hostname: org-mcp.example.org
+    path: '^/(mcp|[.]well-known/oauth-protected-resource(/mcp)?|[.]well-known/oauth-authorization-server|oauth/(register|authorize|token))$'
+    service: http://127.0.0.1:8790
+    originRequest:
+      httpHostHeader: org-mcp.example.org
+  - service: http_status:404

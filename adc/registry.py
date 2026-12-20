@@ -8,6 +8,7 @@ from .events import emit
 from .execution import pulse
 from .gemini import policy as gemini
 from .identity import NODE_GRANTS, Actor, issue, manager, member, reader
+from .mcp_policy import CONTACT_SCOPE
 from .models import (
     Agent,
     AgentProfile,
@@ -344,7 +345,7 @@ def permissions(agent_id: str, body: Grants, request: Request, actor: Actor = De
                 agent_id,
             ):
                 scopes = sorted(set(record["scopes"]) - removed)
-                if scopes:
+                if scopes and not ("inbox" in removed and CONTACT_SCOPE in scopes):
                     tx.edit("credentials", record["id"], scopes=scopes)
                 else:
                     tx.edit("credentials", record["id"], revoked_at=now())
@@ -432,8 +433,10 @@ def edit_agent(agent_id: str, body: AgentProfile, request: Request, actor: Actor
                 now(),
                 agent_id,
             )
-        if agent["role"] != body.role and tx.settings.personal_clients:
-            # Do not revive personal coordinator grants by changing a role back.
+        if agent["role"] != body.role and (
+            tx.settings.personal_clients or tx.settings.organization_project
+        ):
+            # Restoring a coordinator role must not restore its revoked grants.
             invalidate_mcp_codes(tx, agent_id)
             tx.sql(
                 "UPDATE credentials SET revoked_at=? WHERE kind IN ('mcp','refresh') "

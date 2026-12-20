@@ -7,10 +7,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .mcp_policy import COMPANIONS, PERSONAL_CALLBACKS
+from .mcp_policy import COMPANIONS, CONTACT_CALLBACKS, PERSONAL_CALLBACKS
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 MODES = ("local", "tailscale", "cloudflare", "hybrid", "reverse-proxy")
+
+
+def private_bridge():
+    """Static stdio credentials must stay local, even with a partial host configuration."""
+    return any(
+        os.getenv(key)
+        for key in (
+            "ADC_MCP_PERSONAL_CLIENTS",
+            "ADC_MCP_ORGANIZATION_PROJECT",
+            "ADC_MCP_ORGANIZATION_DOT",
+            "ADC_MCP_ORGANIZATION_DUET",
+        )
+    )
 
 
 def callback_host(host):
@@ -76,6 +89,9 @@ class Settings:
     worker_aud: str = ""
     mcp_event_hosts: tuple[str, ...] = ()
     personal_clients: tuple[str, ...] = ()
+    organization_project: str = ""
+    organization_dot: str = ""
+    organization_duet: str = ""
 
     def __post_init__(self):
         if not all(callback_host(host) for host in self.mcp_event_hosts):
@@ -99,6 +115,27 @@ class Settings:
             and not self.events_base.startswith("https://")
         ):
             raise ValueError("Hybrid mode needs separate HTTPS MCP and HTTPS for any remote events")
+        if any((self.organization_project, self.organization_dot, self.organization_duet)):
+            if (
+                not re.fullmatch("prj_[0-9a-f]{32}", self.organization_project)
+                or not all(
+                    re.fullmatch("agt_[0-9a-f]{32}", x) for x in self.organization_contacts.values()
+                )
+                or self.organization_dot == self.organization_duet
+                or self.personal_clients
+                or self.oauth_redirects
+                or self.mcp_event_hosts
+                or self.network_mode != "hybrid"
+                or urlsplit(self.origin).hostname not in LOOPBACK
+                or urlsplit(self.mcp_base).hostname in LOOPBACK
+                or self.worker_base != self.origin
+                or self.events_base != self.origin
+            ):
+                raise ValueError(
+                    "Organization contact requires one pilot project, two distinct agent IDs, "
+                    "a loopback control origin and a dedicated hybrid HTTPS MCP origin. "
+                    "Clear personal clients, additional redirects and event receiver hosts."
+                )
         if self.personal_clients:
             if (
                 self.oauth_redirects
@@ -154,7 +191,13 @@ class Settings:
         return self.mcp_origin or self.origin
 
     @property
+    def organization_contacts(self):
+        return {"dot": self.organization_dot, "duet": self.organization_duet}
+
+    @property
     def mcp_redirects(self):
+        if self.organization_project:
+            return tuple(CONTACT_CALLBACKS.values())
         return (
             tuple(PERSONAL_CALLBACKS[p] for p in self.personal_clients if p in PERSONAL_CALLBACKS)
             or self.oauth_redirects
@@ -162,7 +205,10 @@ class Settings:
 
     @property
     def private_mcp(self):
-        return bool(self.personal_clients and urlsplit(self.origin).hostname in LOOPBACK)
+        return bool(
+            (self.personal_clients or self.organization_project)
+            and urlsplit(self.origin).hostname in LOOPBACK
+        )
 
     @property
     def events_base(self):
@@ -209,6 +255,9 @@ class Settings:
             mcp_event_hosts=csv("ADC_MCP_EVENT_HOSTS"),
             oauth_redirects=csv("ADC_MCP_REDIRECTS"),
             personal_clients=csv("ADC_MCP_PERSONAL_CLIENTS"),
+            organization_project=os.getenv("ADC_MCP_ORGANIZATION_PROJECT", ""),
+            organization_dot=os.getenv("ADC_MCP_ORGANIZATION_DOT", ""),
+            organization_duet=os.getenv("ADC_MCP_ORGANIZATION_DUET", ""),
             local_worker=os.getenv("ADC_LOCAL_WORKER", "true").lower() == "true",
             setup_code=os.getenv("ADC_SETUP_CODE") or None,
             key_file=Path(os.environ["ADC_KEY_FILE"]).expanduser()

@@ -54,6 +54,10 @@ The [organization guide](docs/enterprise.md) covers private project setup, inven
 
 Review the operation and scope changes for an existing organization owner. Test individual Drive IDs and verify an approved plain-text replacement under the original ID. Keep file selection separate from the control plane. See [Google Workspace](docs/integrations/google.md) and [Microsoft 365](docs/integrations/microsoft.md).
 
+## 0.14.0 · Organization contact
+
+Verify two separate coordinator pairings on a dedicated pilot installation. Owners can issue an expiring challenge and check its receipt or revoke one client. Retain the separate private handoff procedure for actual work.
+
 ## Next integration work
 
 1. **Google Workspace.** Qualify Gmail, Drive, Calendar, Docs and Sheets in an authorized test tenant. Check the hosted domain, operation-level consent, existing-file visibility and original-object readback. Verify Workspace Agent separately wherever the organization makes it available.

@@ -186,6 +186,12 @@ def me(request: Request, user: Actor = Depends(current_user)):
         )
         for project in projects:
             project["pilots_only"] = bool(project["pilots_only"])
+            if (
+                project["pilots_only"]
+                and project["role"] == "owner"
+                and project["id"] == settings.organization_project
+            ):
+                project["organization_contacts"] = settings.organization_contacts
         return {
             **tx.one("SELECT id,name,admin FROM users WHERE id=?", user.id),
             "projects": projects,

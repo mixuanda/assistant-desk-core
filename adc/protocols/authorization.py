@@ -10,10 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from .. import organization
 from ..accounts import current_user
 from ..events import emit, revoke_mcp_events
 from ..identity import AGENT_GRANTS, Actor, issue
 from ..mcp_policy import (
+    CONTACT_SCOPE,
     PERSONAL_SCOPES,
     eligible,
     grant_allowed,
@@ -95,6 +97,8 @@ def server_metadata(request: Request):
 
 
 def scopes_for(cfg):
+    if cfg.organization_project:
+        return frozenset({CONTACT_SCOPE})
     return PERSONAL_SCOPES if cfg.personal_clients else AGENT_GRANTS
 
 
@@ -115,7 +119,8 @@ def validate_pending(tx, data):
         and data["resource"] == tx.mcp_resource
         and set(data["scopes"]) <= scopes_for(tx.settings)
         and data.get("provider") == required_provider(tx.settings, data["redirect_uri"])
-        and tuple(offered) == providers_for(tx.settings, data["redirect_uri"]),
+        and tuple(offered) == providers_for(tx.settings, data["redirect_uri"])
+        and data.get("contact") == organization.target(tx.settings, data.get("provider")),
         "MCP configuration changed. Start again.",
         400,
     )
@@ -158,10 +163,12 @@ def authorize(
     response_type: str,
     code_challenge_method: str,
     code_challenge: str,
-    scope: str = "read inbox",
+    scope: str | None = None,
 ):
     store = request.app.state.store
     cfg = store.settings
+    if scope is None:
+        scope = CONTACT_SCOPE if cfg.organization_project else "read inbox"
     scopes = sorted(set(scope.split()))
     require(
         len(request.query_params.multi_items()) == len(request.query_params)
@@ -191,6 +198,8 @@ def authorize(
             "provider": required_provider(cfg, redirect_uri),
             "providers": list(providers_for(cfg, redirect_uri)),
         }
+        if cfg.organization_project:
+            data["contact"] = organization.target(cfg, data["provider"])
         # Only redirect after verifying the exact registered return address.
         error = None
         if response_type != "code":
@@ -213,6 +222,18 @@ def consent_info(pending: str, request: Request, actor: Actor = Depends(current_
     with request.app.state.store.tx(write=False) as tx:
         data = read_state(tx, "consent", pending)
         validate_pending(tx, data)
+        if data.get("contact"):
+            pid = data["contact"]["project_id"]
+            require(
+                organization.isolated(tx, pid)
+                and tx.one(
+                    "SELECT 1 FROM members WHERE project_id=? AND user_id=? AND role='owner'",
+                    pid,
+                    actor.id,
+                ),
+                "Pilot owner required",
+                403,
+            )
         return {
             key: data.get(key)
             for key in (
@@ -223,6 +244,7 @@ def consent_info(pending: str, request: Request, actor: Actor = Depends(current_
                 "resource",
                 "provider",
                 "providers",
+                *(["contact"] if data.get("contact") else []),
             )
         }
 
@@ -231,7 +253,11 @@ def check_selection(tx, pid, subject, alternate_id, scopes, redirects):
     agent = tx.get("agents", pid, subject)
     alternate = tx.get("agents", pid, alternate_id) if alternate_id else None
     require(
-        eligible(agent, scopes, None)
+        (
+            organization.isolated(tx, pid)
+            if tx.settings.organization_project
+            else eligible(agent, scopes, None)
+        )
         and grant_allowed(tx.settings, redirects, agent, scopes, alternate),
         "The selected identities are not eligible for this callback and these permissions",
         403,
@@ -264,6 +290,19 @@ def consent(pending: str, body: Consent, request: Request, actor: Actor = Depend
             data["scopes"],
             [data["redirect_uri"]],
         )
+        if data.get("contact"):
+            require(
+                not organization.active(tx, body.project_id, body.agent_id),
+                "Disconnect the existing organization contact first",
+            )
+            # Only the latest owner-approved code may be exchanged. An active session
+            # cannot leave an unused second code behind for use after disconnection.
+            tx.sql(
+                "DELETE FROM oauth_states WHERE purpose='code' AND json_extract(payload,'$.subject')=? "
+                "AND json_extract(payload,'$.contact.agent_id')=?",
+                body.agent_id,
+                body.agent_id,
+            )
         data.update(
             project=body.project_id,
             subject=body.agent_id,
@@ -288,6 +327,8 @@ def exchange(store, params):
     client = params.get("client_id")
     resource = store.settings.mcp_base + "/mcp"
     require(client and params.get("resource") == resource, "invalid_target", 400)
+    if store.settings.organization_project and "scope" in params:
+        require(params["scope"].split() == [CONTACT_SCOPE], "invalid_scope", 400)
     with store.tx() as tx:
         if params.get("grant_type") == "authorization_code":
             data = read_state(tx, "code", params.get("code", ""), True)
@@ -347,8 +388,13 @@ def exchange(store, params):
         else:
             raise HTTPException(400, "unsupported_grant_type")
         check_selection(tx, pid, subject, alternate, scopes, redirects)
-        access = issue(tx, "mcp", subject, pid, scopes, "MCP access", 3600, family)
-        refresh = issue(tx, "refresh", subject, pid, scopes, "MCP refresh", 30 * 86400, family)
+        access_ttl, refresh_ttl = 3600, 30 * 86400
+        if store.settings.organization_project:
+            access_ttl, refresh_ttl = organization.limits(
+                tx, pid, subject, family, params["grant_type"] == "refresh_token"
+            )
+        access = issue(tx, "mcp", subject, pid, scopes, "MCP access", access_ttl, family)
+        refresh = issue(tx, "refresh", subject, pid, scopes, "MCP refresh", refresh_ttl, family)
         tx.sql(
             "UPDATE credentials SET client_id=?,resource=?,alternate_subject=? "
             "WHERE family=? AND revoked_at IS NULL",
@@ -362,7 +408,7 @@ def exchange(store, params):
             "refresh_token": refresh["token"],
             "token_type": "Bearer",
             "scope": " ".join(scopes),
-            "expires_in": 3600,
+            "expires_in": access_ttl,
         }
 
 

@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from . import __version__, maintenance, transfer
 from .accounts import Setup, bootstrap, empty_project
 from .adapters.base import AdapterError
-from .config import Settings, private_write
+from .config import Settings, private_bridge, private_write
 from .db import SCHEMA_VERSION, Store, verify
 from .events import emit
 from .identity import ROLES, Actor, issue
@@ -371,7 +371,7 @@ def run(args):
         return asyncio.run(live_check(args.adapter, args.directory))
     if cmd == "mcp":
         origin = os.getenv("ADC_ORIGIN", "http://127.0.0.1:8787")
-        if not os.getenv("ADC_MCP_PERSONAL_CLIENTS"):
+        if not private_bridge():
             origin = os.getenv("ADC_MCP_ORIGIN") or origin
         return stdio(args.origin or origin)
     if cmd == "pair":

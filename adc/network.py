@@ -174,6 +174,7 @@ def describe(cfg: Settings):
         "access": {k: bool(v) for k, v in cfg.audiences.items()},
         "oauth_redirects": len(cfg.mcp_redirects),
         "personal_clients": cfg.personal_clients,
+        "organization_contact": bool(cfg.organization_project),
         "outbound_hosts": len(cfg.webhook_hosts),
         "mcp_event_hosts": len(cfg.mcp_event_hosts),
     }

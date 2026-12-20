@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 · 2026-12-20
+
+- Added optional [organization contact](docs/organization-mcp.md) for pinned Dot and Duet identities on a separate pilot installation. Each OAuth grant permits one identity and only its pairing checks. The owner panel shows the destination, check status and expiry.
+- Bound each receipt to its own OAuth family. Limited checks to ten minutes and refresh to the original eight-hour pairing. Owners can disconnect the two clients individually.
+- Kept personal connections, local handoff keys, worker access, approval policy and office permissions separate. Retained schema 21. An upgrade alone grants no additional access.
+
 ## 0.13.0 · 2026-12-20
 
 - Added [reviewed permission changes](docs/integrations/google.md#review-organization-permissions) for the same Google Workspace or Microsoft 365 organization owner connection. Preview operations, scopes and file access. A fresh owner session, verified account and complete consent must match before replacement. Resolve pending actions first.

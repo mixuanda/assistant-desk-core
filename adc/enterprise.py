@@ -329,6 +329,7 @@ def platforms(tx, pid, grants):
 
 
 def report(tx, actor):
+    from . import organization
     from .pilots import list_pilots, restricted
 
     actor.need("manage")
@@ -348,6 +349,7 @@ def report(tx, actor):
     return {
         "as_of": now(),
         "project_id": pid,
+        "contact": organization.report(tx, pid),
         "team": roster(tx, pid, grants),
         "observed": observed,
         "connections": platforms(tx, pid, grants),

@@ -4,7 +4,7 @@ from collections import defaultdict
 
 from .db import Tx
 from .gemini import policy as gemini
-from .mcp_policy import grant_allowed
+from .mcp_policy import CONTACT_SCOPE, grant_allowed
 from .security import now
 
 
@@ -46,6 +46,8 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
             if not ident:
                 continue
             scopes = set(row["scopes"]).intersection(clients[ident]["permissions"])
+            if row["kind"] != "agent" and row["scopes"] == [CONTACT_SCOPE]:
+                scopes = {CONTACT_SCOPE}
             if not scopes or (execution_only and "execute" not in scopes):
                 continue
             if row["kind"] == "refresh":
@@ -53,7 +55,9 @@ def client_access(tx: Tx, project: str, agents: list, lease: int, *, execution_o
                 continue
             grants[ident].append(scopes)
             if row["kind"] == "mcp":
-                modes[ident].add("shared" if other else "dedicated")
+                modes[ident].add(
+                    "contact" if CONTACT_SCOPE in scopes else "shared" if other else "dedicated"
+                )
             if used:
                 latest[ident] = max(latest.get(ident, 0), used)
 

@@ -4,9 +4,9 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from .. import enterprise, pilots, shadow
+from .. import enterprise, organization, pilots, shadow
 from ..identity import Actor, manager, member
-from ..models import Model
+from ..models import Identifier, Model
 from ..security import require
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/enterprise")
@@ -15,6 +15,22 @@ router = APIRouter(prefix="/api/v1/projects/{project_id}/enterprise")
 def owner(actor: Actor = Depends(manager)):
     require(actor.interactive, "Sign in as a project owner", 403)
     return actor
+
+
+class ContactAction(Model):
+    action: Literal["probe", "disconnect"]
+    binding: Identifier
+
+
+@router.post("/contact/{provider}")
+def contact(
+    provider: Literal["dot", "duet"],
+    body: ContactAction,
+    request: Request,
+    actor: Actor = Depends(owner),
+):
+    with request.app.state.store.tx() as tx:
+        return organization.action(tx, actor, provider, body.action, body.binding)
 
 
 class Prepare(Model):

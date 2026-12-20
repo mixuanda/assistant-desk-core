@@ -44,9 +44,11 @@ export function AccessSummary({ agent }: { agent: Agent }) {
             ? {
                 "OAuth access": access.oauth_modes
                   .map((mode) =>
-                    mode === "shared"
-                      ? "Shared · choose per call"
-                      : "Single identity",
+                    mode === "contact"
+                      ? "Organization contact only"
+                      : mode === "shared"
+                        ? "Shared · choose per call"
+                        : "Single identity",
                   )
                   .join(" / "),
               }

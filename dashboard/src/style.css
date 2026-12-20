@@ -1209,6 +1209,7 @@ td a {
 .badge.state-approved,
 .badge.state-online,
 .badge.state-active,
+.badge.state-confirmed,
 .badge.state-connected,
 .badge.state-delivered,
 .badge.state-done {
@@ -3081,7 +3082,15 @@ footer.actions {
   font-weight: 560;
 }
 .oauth-consent footer.actions {
-  padding-top: 13px;
+  position: sticky;
+  bottom: -1px;
+  background: white;
+  padding-block: 13px;
+  margin-bottom: -13px;
+  z-index: 1;
+}
+.oauth-consent :is(select, input) {
+  scroll-margin-block: 90px;
 }
 /* Coordinator alerts */
 .alert-grid {
@@ -3508,4 +3517,30 @@ footer.actions {
 }
 .org-lookup .actions {
   margin: 0;
+}
+.org-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+}
+.org-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.org-contact .actions,
+.org-contact .between {
+  flex-wrap: wrap;
+}
+.org-contact > .actions {
+  margin-top: auto;
+  justify-content: flex-start;
+}
+.org-contact p {
+  font-size: 13px;
+  line-height: 1.5;
 }

@@ -24,6 +24,10 @@ On an existing instance, `adc enterprise "$PROJECT" sandbox --name "Organization
 
 Both setup paths give the new project six disabled organization identities. They create no provider authorizations. The project requires owner approval for each pilot turn, keeps automatic dispatch off and refuses unrelated task submissions, imported execution, personal agents, connection writes and automatic routes. It allows external organization agents and local text execution. Verify the actual external runner's permissions independently. Review memberships before adding any provider data. Project administrators still control their own infrastructure and can create other projects.
 
+## Check the two original clients
+
+For a separate empty pilot installation, [pair Dot and Duet](organization-mcp.md) using a dedicated HTTPS origin. Confirm a different probe on each row of **Enterprise → Connections**. These checks have no bearing on the execution or review rights shown under **Review team**. Verify the actual vendor accounts and private task credentials separately.
+
 ## Choose the correct project for office access
 
 The project picker identifies **Pilot sandbox** and **Standard project**. Each pilot permits organization reads only. Keep its source controls and credentials isolated. For office writes, open the intended standard project as owner and verify the organization connection there. A host administrator can create a separate standard project with **New project**. When trust domains differ, use a separate installation, key and service account. Review permissions, authorize, then approve each exact write in **Approvals**. A granted write, a successful identity check and a prior approval are distinct evidence.

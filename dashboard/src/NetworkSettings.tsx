@@ -73,6 +73,7 @@ type State = {
   access: Partial<Record<keyof Routes, boolean>>;
   oauth_redirects: number;
   personal_clients: string[];
+  organization_contact?: boolean;
   outbound_hosts: number;
   mcp_event_hosts: number;
 };
@@ -279,6 +280,11 @@ export function NetworkSettings() {
                   " approved redirect" +
                   (data.oauth_redirects === 1 ? "" : "s")
                 : "MCP OAuth off · scoped bearer only"}
+              {data.organization_contact && (
+                <small>
+                  Organization MCP · Identity and pairing checks only
+                </small>
+              )}
               {!!data.personal_clients.length && (
                 <small>
                   Personal MCP · OAuth only · {data.personal_clients.join(", ")}

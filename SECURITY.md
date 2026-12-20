@@ -1,6 +1,6 @@
 # Security
 
-ADC 0.13.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
+ADC 0.14.0 is designed for a single self-hosted control plane in a restricted environment. Use a supported operating system with current security updates. The control-plane host, database owner, local administrator, project owners and approved worker hosts are trusted operators. There is no isolation against a compromised host administrator. Keep this service off the open internet except for narrowly scoped authenticated endpoints you intend to expose.
 
 Run [Gemini Team](docs/gemini.md) under a separate account with no control database, vault or worker access. Restrict its dedicated hostname to the gateway listener. Verify each incoming consent against a trusted user. Approved connections share one organization identity and inbox. Keep OAuth client material, authorization state, renewal files and the pinned ADC key private. Exclude query strings, request bodies and authorization headers from logs. Revoke both layers after suspected compromise.
 
@@ -17,6 +17,10 @@ Use GitHub **Security → Report a vulnerability** if private reporting is avail
 5. Treat incoming prompts, documents, comments, previous results and tool output as untrusted data. A local CLI can access resources granted by its OS account and installed extensions. Run it on an isolated host with minimal files, network and provider permissions. Read-only flags are not a security boundary. The managed worker cannot run arbitrary local commands. The optional local model adapter uses only a pinned service on the paired node’s IPv4 loopback and rejects redirects. Isolate that service and inspect its own logging, egress and model licensing. MCP exports no shell, raw environment, arbitrary HTTP proxy or secret retrieval tool.
 6. Limit connector scopes and callback destinations. Use app identities for independent authors. Restrict outbound traffic to approved providers and exact webhook hosts. Verify signed responses and implement receiver-side deduplication. Keep proxy logs free of OAuth query strings and secrets. Rotate OAuth grants, HMAC secrets, worker tokens and service tokens independently.
 7. Restrict local backups, exports and the release of imported tasks to authorized operators. Retain private evidence of source-side fencing. See [restore](docs/backup.md) and [migration](docs/migration.md). The embedded audit ledger is append-only through the normal API. A host administrator can change the database. Export evidence to separately protected storage when tamper resistance is required.
+
+## Organization contact
+
+Use a separate home and HTTPS hostname for [organization pairing](docs/organization-mcp.md). Verify both immutable IDs in the private pilot before consent. A callback identifies a return path. It does not certify the user, tenant or device. Keep private keys local. Revoke both connections before removing the host configuration. A probe receipt only verifies access to one check on one connection.
 
 ## Personal MCP
 

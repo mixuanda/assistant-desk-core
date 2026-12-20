@@ -19,6 +19,7 @@ from .. import (
     continuations,
     drafts,
     followup,
+    organization,
     pilots,
     planning,
     queries,
@@ -26,12 +27,12 @@ from .. import (
     workplans,
 )
 from ..adapters.base import AdapterError
-from ..config import LOOPBACK, valid_origin
+from ..config import LOOPBACK, private_bridge, valid_origin
 from ..events import acknowledge, feed, record_once, request_payload
 from ..execution import active_runs, claim, report
 from ..gemini import policy as gemini
 from ..identity import grant, selected_actor
-from ..mcp_policy import PERSONAL_SCOPES
+from ..mcp_policy import CONTACT_SCOPE, PERSONAL_SCOPES
 from ..models import (
     Action,
     AlertCheck,
@@ -166,6 +167,15 @@ class Tool:
     model: type[Model]
     permission: str
     read_only: bool = True
+
+
+CONTACT_TOOLS = {
+    "whoami": Tool("Check the pinned organization identity. No work access.", Empty, CONTACT_SCOPE),
+    "list_inbox": Tool("Return only this pairing's pending verification probe.", Empty, CONTACT_SCOPE),
+    "ack_event": Tool(
+        "Confirm only the pending organization probe for this pairing.", Ack, CONTACT_SCOPE, False
+    ),
+}
 
 
 TOOLS = {
@@ -519,10 +529,17 @@ def rpc_error(rid, code, message):
 
 
 def mcp_actor(tx, raw, private):
-    # The loopback bridge keeps static keys local. The dedicated personal origin is OAuth only.
+    # A coordinator contact cannot inherit the static grants used on loopback.
+    contact = bool(tx.settings.organization_project and not private)
     actor = grant(
-        tx, raw, mcp=not private, oauth_only=bool(tx.settings.personal_clients and not private)
+        tx,
+        raw,
+        mcp=not private,
+        oauth_only=contact or bool(tx.settings.personal_clients and not private),
     )
+    if contact:
+        organization.binding(tx, actor)
+        return actor
     if pilots.restricted(tx, actor.project):
         require(
             local_control(tx, private)
@@ -574,9 +591,59 @@ def challenge_for(cfg, private, *, missing=None):
     scheme = f'Bearer resource_metadata="{cfg.mcp_base}/.well-known/oauth-protected-resource/mcp"'
     if missing:
         scheme += f', error="insufficient_scope", scope="{missing}"'
+    elif cfg.organization_project:
+        scheme += f', scope="{CONTACT_SCOPE}"'
     elif cfg.personal_clients:
         scheme += f', scope="{" ".join(sorted(PERSONAL_SCOPES))}"'
     return scheme
+
+
+def contact_rpc(tx, actor, rid, method, params):
+    # Keep the contact protocol disjoint from task tools, resources, events and subscriptions.
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        result = {
+            "protocolVersion": version if version in VERSIONS else VERSIONS[0],
+            "serverInfo": {"name": "adc-organization-contact", "version": __version__},
+            "capabilities": {"tools": {"listChanged": False}},
+            "instructions": "Verify your organization identity and acknowledge only your own contact probe. No task or office access.",
+        }
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": [describe_tool(k, t, True) for k, t in CONTACT_TOOLS.items()]}
+    elif method == "tools/call":
+        name = params.get("name")
+        if not isinstance(name, str) or name not in CONTACT_TOOLS:
+            return rpc_error(rid, -32602, "Organization contact tools only")
+        try:
+            body = CONTACT_TOOLS[name].model.model_validate(params.get("arguments", {}), strict=True)
+        except ValidationError:
+            return rpc_error(rid, -32602, "Invalid contact arguments")
+        try:
+            if name == "whoami":
+                identity = tx.get("agents", actor.project, actor.id)
+                data = {
+                    "id": actor.id,
+                    "kind": "agent",
+                    "provider": identity["provider"],
+                    "role": identity["role"],
+                    "project_id": actor.project,
+                    "boundary": "organization",
+                    "pilots_only": True,
+                    "grants": [CONTACT_SCOPE],
+                    "connection_mode": "organization_contact",
+                }
+            elif name == "list_inbox":
+                data = organization.receive(tx, actor)
+            else:
+                data = organization.receive(tx, actor, body.event_id)
+            result = {"isError": False, "content": [{"type": "text", "text": json_text(data)}]}
+        except HTTPException as e:
+            result = {"isError": True, "content": [{"type": "text", "text": e.detail}]}
+    else:
+        return rpc_error(rid, -32601, "Method not found")
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
 
 
 def call_tool(tx, connection, params, rid, personal, private):
@@ -701,6 +768,8 @@ async def rpc(store, raw, message, streams: Streams, headers, pending, *, privat
             return Response(status_code=202)
         if type(rid) not in (str, int) or not isinstance(method, str):
             return rpc_error(None, -32600, "Invalid request")
+        if tx.settings.organization_project and not private:
+            return contact_rpc(tx, actor, rid, method, params)
         if actor.gateway_executor and method not in {"initialize", "ping", "tools/list", "tools/call"}:
             return rpc_error(rid, -32601, "Method not found")
         if method == "initialize":
@@ -793,6 +862,11 @@ async def endpoint(request: Request):
         if request.method != "POST":
             with store.tx() as tx:
                 actor = mcp_actor(tx, auth[7:], private)
+                require(
+                    not (store.settings.organization_project and not private),
+                    "Stateless contact only",
+                    405,
+                )
             key = request.headers.get("mcp-session-id")
             require(key, "An initialized MCP session is required", 400)
             session = streams.find(key, actor, request.headers.get("mcp-protocol-version"))
@@ -829,8 +903,8 @@ async def endpoint(request: Request):
 def stdio(origin):
     origin = valid_origin(origin)
     local = urlsplit(origin).hostname in LOOPBACK
-    if os.getenv("ADC_MCP_PERSONAL_CLIENTS") and not local:
-        raise ValueError("Use the private loopback MCP route for stdio in personal mode")
+    if private_bridge() and not local:
+        raise ValueError("Use the private loopback MCP route for stdio with dedicated clients")
     raw = os.environ.get("ADC_TOKEN")
     if filename := os.environ.get("ADC_TOKEN_FILE"):
         path = Path(filename)

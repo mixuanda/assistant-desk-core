@@ -111,7 +111,18 @@ type Pilot = {
   turns: number;
   latest_task?: string;
 };
+type Contact = {
+  provider: "dot" | "duet";
+  agent_id: string;
+  available: boolean;
+  paired: boolean;
+  binding?: string;
+  expires_at?: number;
+  probe?: { id: string; at: number; received_at?: number; expires_at: number };
+};
+type Contacts = { resource: string; scope: string; clients: Contact[] };
 type Report = {
+  contact?: Contacts | null;
   as_of: number;
   project_id: string;
   connections: Provider[];
@@ -321,6 +332,168 @@ function ConnectionEvidence({
   );
 }
 
+function Verification({ client, at }: { client: Contact; at: number }) {
+  const { p, project, refresh } = useDesk();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [disconnect, confirm] = useState(false);
+  const { provider, paired, available, binding, probe } = client;
+  const dot = provider === "dot";
+  const title = dot ? "Dot" : "Duet";
+  const received = probe?.received_at;
+  const expired = probe && !received && probe.expires_at <= at;
+  const pending = probe && !received && !expired;
+  async function act(action: "probe" | "disconnect") {
+    if (!binding || busy) return;
+    wait(true);
+    fail("");
+    try {
+      await api(p + "/enterprise/contact/" + provider, "POST", {
+        action,
+        binding,
+      });
+      refresh();
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      confirm(false);
+      wait(false);
+    }
+  }
+  return (
+    <section aria-label={title + " contact"} className="org-contact">
+      <div className="between">
+        <div>
+          <strong>{title}</strong>
+          <small>
+            {dot ? "ChatGPT · Review lead" : "Claude Cowork · Requester"}
+          </small>
+        </div>
+        <Badge
+          value={
+            !available
+              ? "disabled"
+              : !paired
+                ? "not_connected"
+                : received
+                  ? "confirmed"
+                  : expired
+                    ? "expired"
+                    : pending
+                      ? "pending"
+                      : "connected"
+          }
+        />
+      </div>
+      <p role="status">
+        {!available
+          ? "Check the pinned identity and its inbox permission in Agents."
+          : !paired
+            ? "Connect from the client, then approve this identity in the private dashboard."
+            : received
+              ? "Receipt confirmed · " + fullTime(received)
+              : expired
+                ? "Check expired. Send a new one."
+                : pending
+                  ? "Waiting for receipt until " +
+                    fullTime(probe?.expires_at) +
+                    "."
+                  : "Connected. Send a check to verify receipt."}
+      </p>
+      {pending && probe && (
+        <details>
+          <summary>Copy client instructions</summary>
+          <CopyText
+            text={
+              "Use the organization MCP connection. Call whoami. Stop unless the identity matches " +
+              JSON.stringify({
+                project_id: project.id,
+                id: client.agent_id,
+                provider,
+                role: "coordinator",
+                boundary: "organization",
+                grants: ["org.contact"],
+              }) +
+              ". Call list_inbox with no arguments. Acknowledge only organization.probe " +
+              probe.id +
+              " addressed to that identity in that project using ack_event. Report the receipt or the failed check. Take no other action."
+            }
+          />
+        </details>
+      )}
+      {paired && (
+        <>
+          <small>Pairing ends {fullTime(client.expires_at)}</small>
+          {disconnect ? (
+            <div className="stack">
+              <p>
+                Disconnect {title} from this organization endpoint? This ends
+                access and refresh for this pairing.
+              </p>
+              <div className="actions">
+                <button disabled={busy} onClick={() => confirm(false)}>
+                  Keep connected
+                </button>
+                <button
+                  className="danger"
+                  disabled={busy}
+                  onClick={() => act("disconnect")}
+                >
+                  Confirm disconnect
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="actions">
+              <button
+                disabled={busy || !available || !!pending}
+                onClick={() => act("probe")}
+              >
+                {received || expired ? "Send new check" : "Send check"}
+              </button>
+              <button disabled={busy} onClick={() => confirm(true)}>
+                Disconnect
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      <ErrorLine text={error} />
+    </section>
+  );
+}
+
+function Pairings({ contact, at }: { contact: Contacts; at: number }) {
+  const { refresh } = useDesk();
+  return (
+    <Panel
+      title="Organization MCP"
+      aside={<button onClick={refresh}>Refresh status</button>}
+    >
+      <div className="padded stack">
+        <p>
+          Pair each client separately to verify its identity and receipt. This
+          check cannot read tasks, approve work or access Workspace.
+        </p>
+        <CopyText text={contact.resource} />
+        <div className="org-contact-grid">
+          {contact.clients.map((c) => (
+            <Verification
+              key={c.agent_id + (c.binding || "")}
+              client={c}
+              at={at}
+            />
+          ))}
+        </div>
+        <small>
+          Contact only · {contact.scope} · Pairings last up to 8 hours. A
+          receipt confirms this connection only.
+        </small>
+      </div>
+    </Panel>
+  );
+}
+
 function Services({ report: r }: { report: Report }) {
   const { show, p } = useDesk();
   const { data: connections, error } = useResource<Connection[]>(
@@ -329,6 +502,7 @@ function Services({ report: r }: { report: Report }) {
   return (
     <div className="stack">
       <ErrorLine text={error} />
+      {r.contact && <Pairings contact={r.contact} at={r.as_of} />}
       <Panel
         title="Organization connections"
         aside={<See to="connections" label="All connections" />}

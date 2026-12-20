@@ -19,6 +19,10 @@ Under **Agents**, register the actual client separately, even if it uses an exis
 
 The client needs only the intersection of its credential and current agent grants. A CLI-bound agent executes through its paired worker. A tool call cannot claim a worker-bound task. Do not expose browser sessions, shell access or provider keys to MCP.
 
+### Verify two organization contacts
+
+A dedicated [organization endpoint](organization-mcp.md) exposes only `whoami`, `list_inbox` for the current contact check and `ack_event` for its receipt. The only scope is `org.contact`. General tool descriptions below apply to other endpoints.
+
 ### Receive a held request on a private project
 
 Use the loopback control origin and a dedicated short-lived organization agent key. Verify the expected project, agent ID, `pilots_only: true` and `read inbox dispatch` using `whoami`. Only the original external coordinator can start a [reserved pilot](enterprise.md#hand-over-one-new-request). Personal OAuth clients and the Gemini Team gateway do not receive this access.

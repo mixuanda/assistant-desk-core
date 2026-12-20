@@ -1,4 +1,4 @@
-"""Exact hosted callback profiles for an opt-in, personal MCP endpoint."""
+"""Exact hosted callback profiles for dedicated personal and organization endpoints."""
 
 from urllib.parse import parse_qsl, urlsplit
 
@@ -10,6 +10,9 @@ PERSONAL_CALLBACKS = {
 # registered identities at consent. Names supplied by a client are never evidence.
 COMPANIONS = {"chatgpt": "dot", "cowork": "duet"}
 PERSONAL_SCOPES = frozenset({"read", "inbox", "dispatch"})
+CONTACT_SCOPE = "org.contact"
+CONTACT_CALLBACKS = {COMPANIONS[v]: uri for v, uri in PERSONAL_CALLBACKS.items()}
+
 RESERVED = {"code", "state", "iss", "error", "error_description", "error_uri"}
 
 
@@ -38,12 +41,14 @@ def valid_callback(uri):
 
 
 def registration_allowed(cfg, redirects):
-    if cfg.personal_clients and len(redirects) != 1:
+    if (cfg.personal_clients or cfg.organization_project) and len(redirects) != 1:
         return False
     return bool(redirects) and all(uri in cfg.mcp_redirects and valid_callback(uri) for uri in redirects)
 
 
 def required_provider(cfg, callback):
+    if cfg.organization_project:
+        return next((p for p, uri in CONTACT_CALLBACKS.items() if callback == uri), None)
     return next(
         (p for p, uri in PERSONAL_CALLBACKS.items() if uri == callback and p in cfg.personal_clients),
         None,
@@ -54,6 +59,8 @@ def providers_for(cfg, callback):
     provider = required_provider(cfg, callback)
     if not provider:
         return ()
+    if cfg.organization_project:
+        return (provider,)
     companion = COMPANIONS[provider]
     return (provider, companion) if companion in cfg.personal_clients else (provider,)
 
@@ -79,6 +86,25 @@ def eligible(agent, scopes, provider):
 
 def grant_allowed(cfg, redirects, agent, scopes, alternate=None):
     if not registration_allowed(cfg, redirects):
+        return False
+    if cfg.organization_project:
+        provider = required_provider(cfg, redirects[0])
+        return bool(
+            provider
+            and alternate is None
+            and list(scopes) == [CONTACT_SCOPE]
+            and agent["project_id"] == cfg.organization_project
+            and agent["id"] == cfg.organization_contacts[provider]
+            and agent["enabled"]
+            and agent["boundary"] == "organization"
+            and agent["role"] == "coordinator"
+            and agent["provider"] == provider
+            and agent["adapter"] == "external"
+            and not agent["worker_id"]
+            and not agent["connection_id"]
+            and "inbox" in agent["permissions"]
+        )
+    if CONTACT_SCOPE in scopes:
         return False
     if not cfg.personal_clients:
         # Generic grants still intersect current permissions on every call.

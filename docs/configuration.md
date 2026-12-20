@@ -9,7 +9,7 @@ ADC has one database-backed source of state. Host settings select the installati
 | `ADC_HOME` | `.adc` in the current directory | Private directory, mode 0700, for `control.sqlite3`, `master.key`, the first-run setup code and local backups |
 | `ADC_ORIGIN` | `http://127.0.0.1:8787` | Exact dashboard scheme and authority, no path. HTTP is allowed on loopback only. The CLI defaults to its selected port. |
 | `ADC_NETWORK_MODE` | `auto` | [Network layout](networking.md). Choose `local`, `tailscale`, `cloudflare`, `hybrid` or `reverse-proxy`. Auto infers local or reverse proxy. |
-| `ADC_MCP_ORIGIN` | Dashboard origin | MCP endpoint, public-client OAuth issuer and resource. The CLI bridge defaults here except in personal mode. |
+| `ADC_MCP_ORIGIN` | Dashboard origin | MCP endpoint, public-client OAuth issuer and resource. The CLI bridge defaults here except for personal clients or organization contact. |
 | `ADC_EVENTS_ORIGIN` | Dashboard origin | Signed inbound callbacks and event marker. Outbound destinations are configured separately. |
 | `ADC_WORKER_ORIGIN` | Dashboard origin | Enrollment and paired worker traffic. Republish the node configuration when changing it. |
 | `ADC_CF_ACCESS_TEAM` | Empty | Cloudflare Access team slug. Set only with at least one Access audience. |
@@ -21,6 +21,7 @@ ADC has one database-backed source of state. Host settings select the installati
 | `ADC_WEBHOOK_HOSTS` | Empty | Comma-separated, lowercase exact hostnames approved for outbound deliveries. No wildcards, schemes or ports. |
 | `ADC_MCP_EVENT_HOSTS` | Empty | Exact trusted callback hostnames for [MCP Events](mcp-events.md). No outbound callback is allowed when empty. An owner-enabled [alert route](alerts.md) can record a requested hostname for review. Independent of the owner webhook list. |
 | `ADC_MCP_REDIRECTS` | Empty | Comma-separated exact trusted callbacks for generic OAuth clients. Empty disables generic registration. |
+| `ADC_MCP_ORGANIZATION_PROJECT`, `ADC_MCP_ORGANIZATION_DOT`, `ADC_MCP_ORGANIZATION_DUET` | Empty | Pin one pilot project and two coordinator IDs for [organization contact](organization-mcp.md). Requires a separate hybrid installation. The external OAuth resource can only check identity and pairing receipts. |
 | `ADC_MCP_PERSONAL_CLIENTS` | Empty | Enable `chatgpt` and/or `cowork`. Optionally add `dot` with `chatgpt` and `duet` with `cowork`, separated by commas. This offers new choices during owner consent. Existing grants keep their identities. Requires a [dedicated HTTPS origin](personal-mcp.md) and empty `ADC_MCP_REDIRECTS`. The stdio bridge uses only a loopback URL in this mode. |
 | `ADC_TOKEN_FILE` or `ADC_TOKEN` | Empty | Scoped bearer for the stdio bridge only. A private file takes precedence. |
 | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` | Empty | Optional machine credentials for a worker or bridge behind Access. Set both on that client, never in the ADC server image. |

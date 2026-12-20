@@ -66,6 +66,8 @@ export function InboxProbe({ agent }: { agent: Agent }) {
 
   if (!manage || !agent.enabled || !agent.permissions.includes("inbox"))
     return null;
+  if (project.organization_contacts?.[agent.provider] === agent.id)
+    return <See to="enterprise" label="Verify organization contact" />;
   async function send() {
     setBusy(true);
     setError("");
@@ -288,6 +290,18 @@ export function McpSetup() {
     privatePath(command) &&
     privatePath(key);
   const local = format !== "personal" && origin.startsWith("http:");
+  if (agent && project.organization_contacts?.[agent.provider] === agent.id)
+    return (
+      <Panel title="Organization contact">
+        <div className="stack padded">
+          <p>
+            Use the dedicated organization connection for this identity. An
+            owner can verify it from Enterprise without sharing a private key.
+          </p>
+          <See to="enterprise" label="Open Enterprise" />
+        </div>
+      </Panel>
+    );
   if (id && !agent)
     return (
       <Panel title="Identity unavailable">

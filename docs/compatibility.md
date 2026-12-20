@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-This matrix describes ADC 0.13.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
+This matrix describes ADC 0.14.0. A provider may document an interface while an individual account has no access to it. Keep a separate record for each client, account, project, agent identity, operating system and transport. Use the [independent acceptance procedure](acceptance.md) before promoting a route.
 
 | Label | Meaning |
 | --- | --- |
@@ -13,7 +13,9 @@ This matrix describes ADC 0.13.0. A provider may document an interface while an 
 
 ## Organization deployment evidence
 
-0.13.0 adds on-connection permission reviews, a specific Drive ID probe and an exclusive-editor text replacement. Local tests use synthetic accounts and responses. The optional Picker has separate browser and project requirements. Verify the real file grant, provider behavior, rejection, original-ID readback, conflict handling and renewal on disposable files before deployment. Google does not promise atomic version preconditions on this upload. It can omit strong ETags.
+0.14.0 adds [organization contact](organization-mcp.md). Verified locally with synthetic OAuth clients, including crossed identities, scope and resource restrictions, targeted receipt, refresh and revoke. Real client registration, identity, mobile usage, tenant access and task delegation require independent evidence. The contact scope excludes task delegation.
+
+0.13.0 added on-connection permission reviews, a specific Drive ID probe and an exclusive-editor text replacement. Local tests use synthetic accounts and responses. The optional Picker has separate browser and project requirements. Verify the real file grant, provider behavior, rejection, original-ID readback, conflict handling and renewal on disposable files before deployment. Google does not promise atomic version preconditions on this upload. It can omit strong ETags.
 
 0.12.0 added a [pilot-only project](enterprise.md), read-only comparisons, explicit per-item custody and independent review checks. Isolated tests exercised disabled role preparation, original requester, single submission under concurrency, two real local text turns with synthetic reviewers, restarts, return receipt matching and recovery holds. An upgrade rehearsal compared all 42 previous tables from schema 20 with schema 21 and verified rollback against the old state. Private source interoperability and live business authorization must be proven for each deployment.
 

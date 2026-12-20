@@ -949,7 +949,7 @@ export function Settings() {
 }
 
 export function Consent({ pending }: { pending: string }) {
-  const { project, overview, manage } = useDesk();
+  const { project, overview, manage, me, choose } = useDesk();
   const path = root + "/consent/" + encodeURIComponent(pending);
   const [selected, select] = useState("");
   const [additional, add] = useState("");
@@ -964,8 +964,29 @@ export function Consent({ pending }: { pending: string }) {
     scopes: string[];
     provider?: string;
     providers?: string[];
+    contact?: { project_id: string; agent_id: string };
   }>(path);
   if (!data) return <Wait error={error} />;
+  const pinned = data.contact;
+  if (pinned && pinned.project_id !== project.id) {
+    const pilot = me.projects.find(
+      (p) => p.id === pinned.project_id && p.pilots_only && p.role === "owner",
+    );
+    return (
+      <div className="stack">
+        <strong>Organization contact</strong>
+        <p>
+          Open the assigned pilot project to review this request. You will still
+          need to select the identity and approve the connection.
+        </p>
+        {pilot && (
+          <button onClick={() => choose(pilot.id)}>
+            Review in {pilot.name}
+          </button>
+        )}
+      </div>
+    );
+  }
   if (!manage)
     return (
       <Empty
@@ -977,12 +998,16 @@ export function Consent({ pending }: { pending: string }) {
   const eligible = overview.agents.filter(
     (a) =>
       a.enabled &&
-      data.scopes.every((s) => a.permissions.includes(s)) &&
+      (pinned
+        ? a.id === pinned.agent_id &&
+          project.pilots_only &&
+          a.permissions.includes("inbox")
+        : data.scopes.every((s) => a.permissions.includes(s))) &&
       (!data.provider ||
         (providers.includes(a.provider) &&
           a.adapter === "external" &&
           a.role === "coordinator" &&
-          a.boundary === "personal" &&
+          a.boundary === (pinned ? "organization" : "personal") &&
           !a.worker_id &&
           !a.connection_id)),
   );
@@ -1020,7 +1045,8 @@ export function Consent({ pending }: { pending: string }) {
       <div className="notice">
         <span>
           Return to <strong>{callback.host}</strong>
-          {data.provider && (
+          {pinned && <> · Organization contact · {providers.join("")}</>}
+          {data.provider && !pinned && (
             <> · Personal coordinator · {providers.join(" or ")}</>
           )}
           {["localhost", "127.0.0.1", "[::1]"].includes(callback.hostname) && (
@@ -1031,6 +1057,13 @@ export function Consent({ pending }: { pending: string }) {
           )}
         </span>
       </div>
+      {pinned && (
+        <p>
+          This connection lasts up to eight hours. It can verify its own
+          identity and acknowledge its own pairing check. Tasks, approvals,
+          messages and Workspace stay private.
+        </p>
+      )}
       <KeyValues
         items={{
           Client: data.name,
