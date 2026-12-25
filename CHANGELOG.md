@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0rc6 · 2026-12-25 · release candidate
+
+- Add optional [reviewed Linear routing](docs/reviewed-routing.md) for verified organization apps. The owner releases work, two independent service families review the delivered version and a designated coordinator signs it.
+- Preserve the native first-receipt decision and deadline. Keep ordinary routing unchanged. Upgrading enables no route, consent, agent or authority. Database schema remains 21.
+
 ## 0.15.0rc5 · 2026-12-25 · release candidate
 
 - Ignore native dispatch on issue-only receivers and suppress repeated native deliveries across connections for the same app, project and identity boundary. Keep the original ownership and stop channel.

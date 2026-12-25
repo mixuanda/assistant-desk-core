@@ -5,7 +5,16 @@ import sqlite3
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .. import drafts, intake, intake_receipts, receipt_reactions, replies, tool_access, workspace
+from .. import (
+    drafts,
+    intake,
+    intake_receipts,
+    receipt_reactions,
+    replies,
+    reviewed_routing,
+    tool_access,
+    workspace,
+)
 from .. import integrations as service
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
@@ -639,7 +648,7 @@ def ingest(tx, connection, event):
     # owns the original. Never promote a prefix into the work instructions.
     limit = 60_000
     partial = connection["provider"] == "linear" and event.kind != "stop" and len(event.summary) > limit
-    source = redact(event.source)
+    source = reviewed_routing.pin(tx, connection, event.kind, redact(event.source))
     if partial:
         source = {**source, "input_incomplete": True, "source_characters": len(event.summary)}
         summary = "Linear input exceeds the task intake limit. No task or reply was prepared."
@@ -720,7 +729,8 @@ def ingest(tx, connection, event):
             tx, Actor(key, "connection", pid), connection, tx.get("incoming", pid, record["id"])
         )
     elif (
-        config.get("route_agent")
+        reviewed_routing.target(config)
+        and (reviewed_routing.FIELD not in config or event.kind in reviewed_routing.NATIVE)
         and event.dispatch
         and decision in {None, "handoff"}
         and tx.one("SELECT automation FROM projects WHERE id=?", pid)["automation"]
@@ -729,7 +739,12 @@ def ingest(tx, connection, event):
         tx.sql("SAVEPOINT route")
         try:
             service.route(
-                tx, actor, record, config["route_agent"], config.get("writeback", False), "review"
+                tx,
+                actor,
+                record,
+                reviewed_routing.target(config),
+                config.get("writeback", False),
+                "review",
             )
         except (HTTPException, ValueError, AdapterError, sqlite3.IntegrityError):
             tx.sql("ROLLBACK TO route")

@@ -297,6 +297,7 @@ export type Connection = Item & {
     operations?: string[];
     channel?: string;
     route_agent?: string;
+    reviewed_route?: { agent_id: string; lead_id: string; criteria: string };
     author_agent?: string;
     team?: string;
     issue_reviewer?: string;

@@ -412,6 +412,124 @@ export function ConnectionForm({
     </Form>
   );
 }
+function ReviewedRouting({ connection: c }: { connection: Connection }) {
+  const { p, refresh, notify, overview } = useDesk();
+  const preset = c.config.reviewed_route;
+  const url = p + "/connections/" + c.id + "/routing";
+  const member = (key: string) =>
+    overview.agents.find((a) => a.id === key)?.name || "待核对";
+  if (preset)
+    return (
+      <details open>
+        <summary>原生会话已启用交付复核</summary>
+        <KeyValues
+          items={{
+            执行端: member(preset.agent_id),
+            最终签核: member(preset.lead_id),
+            验收要求: preset.criteria,
+            原会话回复: c.config.writeback ? "另行审批" : "关闭",
+          }}
+        />
+        <small>
+          本人批准开工后，由两个独立服务复核同一版本，再交协调者签核。关闭后，新请求只进入收件箱。原有任务保留复核要求。
+        </small>
+        <Form
+          label="关闭复核派单，改为仅收件"
+          submit={async () => {
+            await api(url, "PUT", { close_reviewed_route: true });
+            refresh();
+            notify("已改为仅收件");
+          }}
+        >
+          <label className="check">
+            <input type="checkbox" required />
+            确认关闭，并撤回尚未发送的收件授权
+          </label>
+        </Form>
+      </details>
+    );
+  const people = overview.agents.filter(
+    (a) =>
+      a.enabled && a.boundary === "organization" && a.adapter === "external",
+  );
+  const executors = people.filter(
+    (a) => a.role === "executor" && a.permissions.includes("execute"),
+  );
+  const leads = people.filter(
+    (a) =>
+      a.role === "coordinator" &&
+      a.permissions.includes("approve") &&
+      a.permissions.includes("read"),
+  );
+  const canReply = c.config.operations?.includes("session.response");
+  return (
+    <details>
+      <summary>为原生会话设置交付复核</summary>
+      <small>
+        限已核实的组织应用和团队。保存后替换本连接的普通自动派单，仅对新会话生效。开工须本人批准。交付需两个独立服务复核同一版本，再由指定协调者签核。
+      </small>
+      <Form
+        label="保存复核派单"
+        submit={async (f) => {
+          await api(url, "PUT", {
+            reviewed_route: {
+              agent_id: val(f, "executor"),
+              lead_id: val(f, "lead"),
+              criteria: val(f, "criteria"),
+            },
+            writeback: f.has("reply"),
+          });
+          refresh();
+          notify("已保存交付复核要求");
+        }}
+      >
+        <label>
+          执行端
+          <select name="executor" required defaultValue="">
+            <option value="">选择组织执行端</option>
+            {executors.map((a) => (
+              <option value={a.id} key={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          签核协调者
+          <select name="lead" required defaultValue="">
+            <option value="">选择独立签核人</option>
+            {leads.map((a) => (
+              <option value={a.id} key={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          验收要求
+          <textarea
+            required
+            name="criteria"
+            maxLength={512}
+            placeholder="写明该团队的共同验收要求，请勿填写密钥或个人资料。"
+          />
+        </label>
+        {canReply ? (
+          <label className="check">
+            <input name="reply" required type="checkbox" />
+            签核后另行审批原会话回复
+          </label>
+        ) : (
+          <small>仅收件连接不回写最终结果。</small>
+        )}
+        <small>
+          需要已验证的执行权限、签核权限及两种独立复核服务。设置不会启用项目自动化或授权外发。若需要限时收件，请另行核准。
+        </small>
+      </Form>
+    </details>
+  );
+}
+
 export function Connect({ initial }: { initial: Connection }) {
   const { catalog, p, refresh, show, notify, overview } = useDesk();
   const { data } = useResource<Connection[]>(p + "/connections");
@@ -553,7 +671,14 @@ export function Connect({ initial }: { initial: Connection }) {
       {c.provider === "linear" &&
         c.boundary === "organization" &&
         c.status === "connected" && <ReceiptPermission connection={c} />}
-      {spec.inbound && c.status !== "revoked" && (
+      {c.provider === "linear" &&
+        c.boundary === "organization" &&
+        c.status === "connected" &&
+        (c.config.reviewed_route ||
+          c.config.operations?.includes("session.progress")) && (
+          <ReviewedRouting connection={c} />
+        )}
+      {spec.inbound && c.status !== "revoked" && !c.config.reviewed_route && (
         <details>
           <summary>Configure automatic route</summary>
           <Form

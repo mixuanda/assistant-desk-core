@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from cryptography.exceptions import InvalidTag
 
-from . import drafts, intake, intake_receipts, receipt_reactions
+from . import drafts, intake, intake_receipts, receipt_reactions, reviewed_routing
 from . import workspace as permissions
 from .adapters import ADAPTERS, OFFICE, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
@@ -36,6 +36,8 @@ def present(store, record):
 
 def validate_route(tx, actor, client):
     config = client.config
+    if reviewed_routing.FIELD in config:
+        reviewed_routing.validate(tx, client.record)
     if config.get("route_agent"):
         from .pilots import restricted
 
@@ -53,7 +55,9 @@ def validate_route(tx, actor, client):
             422,
         )
     if config.get("writeback"):
-        require(config.get("route_agent"), "Choose an automatic route before enabling its reply", 422)
+        require(
+            reviewed_routing.target(config), "Choose an automatic route before enabling its reply", 422
+        )
         op = client.automatic_reply
         require(op, "No automatic reply for this provider", 422)
         require(op in config.get("operations", []), "Select the write permission for " + op, 422)
@@ -65,15 +69,40 @@ def update_routing(store, tx, actor, key, body):
     require(conn["status"] != "revoked" and ADAPTERS[conn["provider"]].inbound, "Route unavailable")
     if body.route_agent:
         require(conn["status"] == "connected", "Test the connection before enabling a route")
-    config = {k: v for k, v in conn["config"].items() if k not in {"route_agent", "writeback"}}
-    config.update(body.model_dump(exclude_none=True))
+    reviewed = reviewed_routing.FIELD in conn["config"]
+    if reviewed or body.reviewed_route or body.close_reviewed_route:
+        intake_receipts.owner(tx, actor)
+        require(
+            not reviewed or body.reviewed_route or body.close_reviewed_route,
+            "Explicitly close the reviewed route before choosing another mode.",
+            409,
+        )
+        require(not body.close_reviewed_route or reviewed, "There is no reviewed route to close.", 409)
+    config = {
+        k: v
+        for k, v in conn["config"].items()
+        if k not in {"route_agent", "writeback", reviewed_routing.FIELD}
+    }
+    config.update(body.model_dump(exclude_none=True, exclude={"close_reviewed_route"}))
     if config != conn["config"] and conn["provider"] == "linear":
         intake_receipts.invalidate(tx, actor.project, key=key)
     conn["config"] = config
     validate_route(tx, actor, ADAPTERS[conn["provider"]](conn, {}))
     tx.edit("connections", key, config=config)
     emit(
-        tx, actor.project, actor.id, "connection.routing_changed", connection_id=key, **body.model_dump()
+        tx,
+        actor.project,
+        actor.id,
+        "connection.routing_changed",
+        connection_id=key,
+        route_agent=reviewed_routing.target(config),
+        writeback=body.writeback,
+        **(
+            {"review_pin": reviewed_routing.seal(conn), "lead_id": body.reviewed_route.lead_id}
+            if body.reviewed_route
+            else {}
+        ),
+        **({"closed_reviewed_route": True} if body.close_reviewed_route else {}),
     )
     return present(store, conn)
 
@@ -1003,6 +1032,9 @@ def route(tx, actor, record, agent_id, writeback, approval, understanding=None, 
     require(
         record["decision"] in {None, "handoff"},
         "Confirm the assignment before routing a question or ambiguous message",
+    )
+    approval, delivery = reviewed_routing.enforce(
+        tx, actor, connection, record, agent_id, approval, writeback, delivery
     )
     source = {**record["source_json"], "connection_id": connection["id"], "incoming": record["id"]}
     if writeback:

@@ -366,9 +366,25 @@ class ReceiptPermission(ReceiptSource):
     confirmation: Literal["仅允许一条固定收件回执"]
 
 
+class ReviewedRoute(Model):
+    agent_id: Identifier
+    lead_id: Identifier
+    criteria: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+
+
 class Routing(Model):
     route_agent: Identifier | None = None
     writeback: bool = False
+    reviewed_route: ReviewedRoute | None = None
+    close_reviewed_route: bool = Field(False, strict=True)
+
+    @model_validator(mode="after")
+    def unique_route(self):
+        if self.reviewed_route and self.route_agent:
+            raise ValueError("Choose a single executor")
+        if self.close_reviewed_route and (self.writeback or self.reviewed_route or self.route_agent):
+            raise ValueError("Return reviewed intake to the inbox before changing mode")
+        return self
 
 
 class Route(DeliveryPolicy):

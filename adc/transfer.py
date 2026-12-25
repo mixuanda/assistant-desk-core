@@ -76,6 +76,8 @@ def inspect(tx, pid, record):
                 "composite",
                 "writeback",
                 "route_agent",
+                "reviewed_route",
+                "review_pin",
                 "approval",
                 "approval_id",
                 "reviewer_id",

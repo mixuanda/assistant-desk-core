@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime
 
 from . import receipt_windows as windows
+from . import reviewed_routing
 from .events import emit
 from .security import now, require
 
@@ -37,7 +38,7 @@ def active(tx, conn):
         and conn["boundary"] == "organization"
         and conn.get("identity")
         and valid_ref(cfg.get("team"))
-        and cfg.get("route_agent")
+        and reviewed_routing.target(cfg)
         and (cfg.get("writeback") or minimal_kind(conn))
         and not restricted(tx, conn["project_id"])
         and project
@@ -47,7 +48,7 @@ def active(tx, conn):
     agent = tx.one(
         "SELECT enabled,boundary,permissions FROM agents WHERE project_id=? AND id=?",
         conn["project_id"],
-        cfg["route_agent"],
+        reviewed_routing.target(cfg),
     )
     return bool(
         agent
@@ -335,6 +336,9 @@ def change(tx, actor, key, body=None):
     )
     cfg = conn["config"]
     op, read, _ = KINDS[body.kind]
+    if reviewed_routing.FIELD in cfg:
+        require(body.kind == "session.created", "Choose a native session for this reviewed route.", 403)
+        reviewed_routing.validate(tx, conn)
     window = hasattr(body, "max_receipts")
     if window:
         require(
@@ -362,7 +366,8 @@ def change(tx, actor, key, body=None):
     permit = dict(
         id=uid("receipt"),
         owner=actor.id,
-        route=cfg["route_agent"],
+        route=reviewed_routing.target(cfg),
+        **({"review_pin": reviewed_routing.seal(conn)} if reviewed_routing.FIELD in cfg else {}),
         starts=start,
         expires=start + body.seconds,
         **body.model_dump(exclude={"confirmation", "seconds"}),
@@ -424,7 +429,8 @@ def eligible(tx, conn, record, permit, op, params, task, *, action_id=None):
         and not interactive_only(tx, conn["project_id"])
         and {op, read}.issubset(cfg["operations"])
         and conn["identity"] == cfg.get("expected_identity") == permit["app"]
-        and cfg["route_agent"] == permit["route"]
+        and reviewed_routing.target(cfg) == permit["route"]
+        and reviewed_routing.seal(conn) == permit.get("review_pin") == src.get("review_pin")
         and src.get("team") == cfg["team"] == permit["team"]
         and src.get("user") == permit["author"]
         and src.get("confirmed_author")
