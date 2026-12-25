@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0rc5 · 2026-12-25 · release candidate
+
+- Ignore native dispatch on issue-only receivers and suppress repeated native deliveries across connections for the same app, project and identity boundary. Keep the original ownership and stop channel.
+- Offer an optional [bounded receipt window](docs/initial-receipts.md) on dedicated Linear receivers. A separate owner decision sets the source, a cap of 2–20 receipts and a duration of up to eight hours. Single-use permissions retain their old limits.
+- Stop the window on failed, cancelled or uncertain effects. Keep unresolved sends attached to their authorization even when the owner withdraws pending receipts.
+- No new permission on upgrade. Retain schema 21. Close each window and reconcile every external result before downgrade.
+
 ## 0.15.0rc4 · 2026-12-25 · release candidate
 
 - Separate a single owner-approved Linear receipt from result writeback. A routed connection with exactly the corresponding two operations and writeback disabled can request this narrow permission. Without matching consent, no receipt action or draft is created on that path.

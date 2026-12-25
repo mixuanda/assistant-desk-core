@@ -22,6 +22,7 @@ from ..models import (
     InboxReview,
     IssueDraft,
     ReceiptPermission,
+    ReceiptWindow,
     Reconciliation,
     Route,
     Routing,
@@ -138,7 +139,9 @@ def read_one(key: str, request: Request, actor: Actor = Depends(manager)):
 
 
 @router.put(P + "/connections/{key}/receipt-permission")
-def allow_one(key: str, body: ReceiptPermission, request: Request, actor: Actor = Depends(manager)):
+def allow_one(
+    key: str, body: ReceiptPermission | ReceiptWindow, request: Request, actor: Actor = Depends(manager)
+):
     with request.app.state.store.tx() as tx:
         return intake_receipts.change(tx, actor, key, body)
 
@@ -612,6 +615,26 @@ def ingest(tx, connection, event):
     )
     if saved:
         return {"id": saved["id"], "duplicate": True}
+    if connection["provider"] == "linear" and event.kind in {"session.created", "session.prompted"}:
+        # An issue-only app must never turn an unexpected native payload into a task.
+        # Verified stops still go through the original stop handler.
+        if intake_receipts.minimal_kind(connection) == "issue.create":
+            return {"ignored": True}
+        # The same verified app may deliver through a replacement connection.
+        # Keep the original binding, never disclose its IDs to the second receiver.
+        if connection["identity"] and tx.one(
+            "SELECT 1 FROM connections c JOIN incoming i ON i.connection_id=c.id "
+            "WHERE c.project_id=? AND c.boundary=? AND c.provider='linear' AND c.identity=? "
+            "AND i.project_id=c.project_id AND i.external_id=? AND i.kind=? "
+            "AND json_extract(i.source_json,'$.session')=? LIMIT 1",
+            pid,
+            connection["boundary"],
+            connection["identity"],
+            event.external_id,
+            event.kind,
+            event.source.get("session"),
+        ):
+            return {"duplicate": True}
     # An authenticated delivery can be larger than a routable task. The source
     # owns the original. Never promote a prefix into the work instructions.
     limit = 60_000

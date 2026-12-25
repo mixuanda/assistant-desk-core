@@ -347,12 +347,21 @@ class Action(Model):
     params: dict[str, Any]
 
 
-class ReceiptPermission(Model):
+class ReceiptSource(Model):
     kind: Literal["session.created", "issue.create"]
     app: Name
     team: Identifier
     author: Identifier
     issue: Identifier | None = None
+
+
+class ReceiptWindow(ReceiptSource):
+    seconds: int = Field(strict=True, ge=30, le=28800)
+    max_receipts: int = Field(strict=True, ge=2, le=20)
+    confirmation: Literal["仅在本时段限量发送固定收件回执"]
+
+
+class ReceiptPermission(ReceiptSource):
     seconds: int = Field(strict=True, ge=30, le=900)
     confirmation: Literal["仅允许一条固定收件回执"]
 

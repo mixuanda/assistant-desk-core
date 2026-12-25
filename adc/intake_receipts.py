@@ -4,6 +4,7 @@ import re
 import time
 from datetime import UTC, datetime
 
+from . import receipt_windows as windows
 from .events import emit
 from .security import now, require
 
@@ -167,7 +168,7 @@ def dismiss(tx, record):
         tx.edit("incoming", record["id"], reply_action=None)
 
 
-# Fixed-template, prospective, single-use owner consent. It cannot authorize a task,
+# Fixed-template, prospective owner consent. One source per reservation. It cannot authorize a task,
 # arbitrary parameters, an old/replayed event or an operation submitted by an agent.
 KINDS = {
     "issue.create": ("issue.comment", "issue.read", 60),
@@ -212,6 +213,9 @@ def invalidate(tx, pid=None, *, key=None, agent=None, member=None, login=None):
             or (login and permit.get("login") != login)
         ):
             continue
+        if windows.present(permit):
+            windows.retire(tx, row, permit, ref, "system")
+            continue
         action_id = permit.get("action")
         if action_id:
             action = tx.get("actions", row["project_id"], action_id)
@@ -254,10 +258,15 @@ def describe(tx, actor, key):
             and conn["identity"] == conn["config"].get("expected_identity")
         )
     }
+    if data["available"] and minimal_kind(conn):
+        data["window_kind"] = minimal_kind(conn)
     if permit:
         data.update(
             {k: permit[k] for k in ("id", "kind", "team", "app", "author", "issue", "starts", "expires")}
         )
+        if windows.present(permit):
+            live = permit["expires"] > now() and live_login(tx, permit["owner"], permit.get("login"))
+            return {**data, **windows.summary(tx, conn, permit, live)}
         data["state"] = (
             tx.get("actions", actor.project, permit["action"])["status"]
             if permit.get("action")
@@ -291,6 +300,9 @@ def change(tx, actor, key, body=None):
     if current and not live_login(tx, current["owner"], current.get("login")):
         invalidate(tx, actor.project, key=key)
         current = tx.meta(permit_key(key))
+    if windows.present(current):
+        require(body is None, "Close and reconcile the previous receipt window first")
+        return windows.retire(tx, conn, current, permit_key(key), actor.id)
     if current and current.get("action"):
         action = tx.get("actions", actor.project, current["action"])
         if action["status"] in {"receipt_ready", "sending", "uncertain", "confirmed"}:
@@ -323,6 +335,13 @@ def change(tx, actor, key, body=None):
     )
     cfg = conn["config"]
     op, read, _ = KINDS[body.kind]
+    window = hasattr(body, "max_receipts")
+    if window:
+        require(
+            minimal_kind(conn) == body.kind,
+            "Use a dedicated receipt-only app for this source",
+            403,
+        )
     require(
         live_login(tx, actor.id, actor.credential)
         and active(tx, conn)
@@ -355,14 +374,16 @@ def change(tx, actor, key, body=None):
         {
             **permit,
             "login": actor.credential,
-            "receipt_only": minimal_kind(conn),
+            "receipt_only": windows.MARKER if window else minimal_kind(conn),
+            **({"actions": []} if window else {}),
         },
     )
     emit(
         tx,
         actor.project,
         actor.id,
-        "linear.receipt_allowed_once",
+        "linear.receipt_window_allowed" if window else "linear.receipt_allowed_once",
+        max_receipts=body.max_receipts if window else 1,
         connection_id=key,
         consent_id=permit["id"],
         kind=body.kind,
@@ -377,7 +398,7 @@ def change(tx, actor, key, body=None):
     return permit
 
 
-def eligible(tx, conn, record, permit, op, params, task):
+def eligible(tx, conn, record, permit, op, params, task, *, action_id=None):
     src = record["source_json"]
     cfg = conn["config"]
     expected, read, seconds = KINDS[permit["kind"]]
@@ -389,7 +410,11 @@ def eligible(tx, conn, record, permit, op, params, task):
         not permit.get("withdrawn")
         and live_login(tx, permit["owner"], permit.get("login"))
         and record["kind"] == permit["kind"]
-        and permit.get("receipt_only") == minimal_kind(conn)
+        and (
+            windows.permits(tx, conn, permit, minimal_kind(conn), action_id)
+            if windows.present(permit)
+            else permit.get("receipt_only") == minimal_kind(conn)
+        )
         and (cfg.get("writeback") or minimal_kind(conn) == record["kind"])
         and op == expected
         and record["project_id"] == conn["project_id"]
@@ -446,7 +471,12 @@ def reserve(tx, actor, conn, op, params, task, incoming, action_id):
     if record["first_action"] or not eligible(tx, conn, record, permit, op, params, task):
         return False
     # tx runs under BEGIN IMMEDIATE. This budget is never refilled, even after a timeout.
-    tx.set_meta(permit_key(conn["id"]), {**permit, "action": action_id})
+    slot = (
+        {"actions": [*permit["actions"], action_id]}
+        if windows.present(permit)
+        else {"action": action_id}
+    )
+    tx.set_meta(permit_key(conn["id"]), {**permit, **slot})
     tx.set_meta("linear.fixed." + action_id, {"incoming": incoming, "permit": permit["id"]})
     emit(
         tx,
@@ -466,7 +496,12 @@ def allowed(tx, conn, action):
     if not stamp:
         return action["status"] != "receipt_ready" and not action["id"].startswith("act_fixed_")
     permit = tx.meta(permit_key(conn["id"]))
-    if not permit or permit["id"] != stamp["permit"] or permit.get("action") != action["id"]:
+    if (
+        not permit
+        or permit["id"] != stamp["permit"]
+        or action["status"] not in {"receipt_ready", "sending"}
+        or (not windows.present(permit) and permit.get("action") != action["id"])
+    ):
         return False
     pid = conn["project_id"]
     item = tx.get("incoming", pid, stamp["incoming"])
@@ -476,7 +511,9 @@ def allowed(tx, conn, action):
         and action["requester"] == conn["id"]
         and not action["grant_id"]
         and not action["phase"]
-        and eligible(tx, conn, item, permit, action["operation"], action["params"], task)
+        and eligible(
+            tx, conn, item, permit, action["operation"], action["params"], task, action_id=action["id"]
+        )
     )
 
 
