@@ -18,7 +18,7 @@ from adc.security import now, token
 
 
 @pytest.fixture
-def inbox(client, monkeypatch):
+def inbox(client, monkeypatch, request):
     c = client
     worker, _ = external(c, boundary="organization")
     secret = token()
@@ -101,6 +101,8 @@ def inbox(client, monkeypatch):
             "issue.comment",
         ],
     )
+    if hasattr(request, "param"):
+        cfg.update(writeback=False, operations=list(request.param))
     conn = post(
         c,
         "/connections",
@@ -524,3 +526,96 @@ def test_exact_fixed_template_deadlines(inbox, kind, delay, expect):
     f.state.before = lambda: setattr(f.clock, "ms", f.clock.ms + delay)
     f.run()
     assert len(f.calls) == expect and not f.run()
+
+
+# Receipt-only scopes never request post-task writeback.
+MINIMAL = [
+    ("session.created", ("session.read", "session.progress")),
+    ("issue.create", ("issue.read", "issue.comment")),
+]
+
+
+@pytest.mark.parametrize(("kind", "inbox"), MINIMAL, indirect=["inbox"])
+def test_narrow_receipt_never_needs_result_writeback(inbox, kind):
+    f = inbox
+    assert f.c.get(f.url).json()["available"]
+    endpoint = f.c.p + "/connections/" + f.key + "/routing"
+    rejected = f.c.put(endpoint, json={"route_agent": f.worker, "writeback": True})
+    assert rejected.status_code == 422 and "session.response" in rejected.text
+    other = "issue.create" if kind == "session.created" else "session.created"
+    assert f.consent(other).status_code == 403
+    assert f.consent(kind).is_success
+    f.clock.ms += 2000
+    ev = f.build(kind)
+    msg = f.send(ev)
+    record = f.get(msg)
+    assert record["first_action_status"] == "receipt_ready" and f.send(ev)["duplicate"]
+    if kind == "session.created":
+        task = read(f.c, "/tasks/" + record["task_id"])
+        assert not task["writeback"] and not task["runs"] and task["status"] == "awaiting_approval"
+    assert f.run() and not f.run()
+    assert f.get(msg)["first_action_status"] == "succeeded" and len(f.calls) == 1
+    repeat = f.build(kind, session="other", identifier="second" if kind == "issue.create" else "work")
+    assert not f.get(f.send(repeat))["first_action"]
+    assert len(read(f.c, "/actions")) == 1 and not f.run()
+
+
+@pytest.mark.parametrize(("kind", "inbox"), MINIMAL, indirect=["inbox"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no-consent",
+        "late",
+        "wrong-creator",
+        "revoked",
+        "different-app",
+        "login-lost",
+        "changed-mode",
+        "ambiguous",
+    ],
+)
+def test_narrow_receipt_cannot_fall_back_to_an_ordinary_approval(inbox, kind, case, monkeypatch):
+    f = inbox
+    if case != "no-consent":
+        assert f.consent(kind, seconds=180).is_success
+    f.clock.ms += 70000
+    monkeypatch.setattr("adc.adapters.collaboration.now", lambda: f.clock.ms // 1000)
+    ev = f.build(
+        kind,
+        creator="stranger" if case == "wrong-creator" else "creator",
+        age=(10000 if kind == "session.created" else 60000) if case == "late" else 0,
+    )
+    record = f.get(f.send(ev))
+    if case in {"no-consent", "late", "wrong-creator"}:
+        assert not record["first_action"] and not f.run()
+        assert not f.calls and not read(f.c, "/actions")
+        return
+    assert record["first_action_status"] == "receipt_ready"
+    if case == "revoked":
+        f.c.delete(f.url).raise_for_status()
+    elif case == "different-app":
+        f.state.identity = "org:wrong"
+    elif case == "login-lost":
+        with f.c.store.tx() as tx:
+            key = receipts.permit_key(f.key)
+            m = tx.meta(key)
+            tx.sql("UPDATE credentials SET revoked_at=? WHERE id=?", now(), m["login"])
+    elif case == "changed-mode":
+        with f.c.store.tx() as tx:
+            key = receipts.permit_key(f.key)
+            m = tx.meta(key)
+            m.pop("receipt_only")
+            tx.set_meta(key, m)
+    elif case == "ambiguous":
+        f.state.fail_after = True
+    f.run()
+    assert not f.run()
+    assert f.send(ev)["duplicate"]
+    assert len(f.calls) == int(case == "ambiguous")
+    with f.c.store.tx(write=False) as tx:
+        jobs = tx.all("SELECT status FROM actions")
+        assert len(jobs) == 1 and jobs[0]["status"] in (
+            {"uncertain"} if case == "ambiguous" else {"cancelled", "failed"}
+        )
+        assert not tx.one("SELECT 1 FROM runs")
+        assert not tx.one("SELECT 1 FROM approvals WHERE action_id IS NOT NULL")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0rc4 · 2026-12-25 · release candidate
+
+- Separate a single owner-approved Linear receipt from result writeback. A routed connection with exactly the corresponding two operations and writeback disabled can request this narrow permission. Without matching consent, no receipt action or draft is created on that path.
+- Preserve the full reply permission check, project and team restrictions, login binding, review requirements, visibility deadlines and uncertainty handling. No new grants, schema changes or automatic sends on upgrade.
+
 ## 0.15.0rc3 · 2026-12-25 · release candidate
 
 - Require a current heartbeat to claim work. At exact lease expiry the worker is offline, and reconnecting records one transition.

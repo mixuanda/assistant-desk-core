@@ -15,6 +15,15 @@ def valid_ref(value):
     return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", value) is not None
 
 
+def minimal_kind(conn):
+    """The only supported opt-in when result writeback is off."""
+    cfg = conn["config"]
+    if conn["provider"] != "linear" or cfg.get("writeback"):
+        return None
+    operations = set(cfg.get("operations", []))
+    return next((kind for kind, (op, read, _) in KINDS.items() if operations == {op, read}), None)
+
+
 def active(tx, conn):
     # pilots defines its offer using enterprise.Selection, which also imports this module.
     from .pilots import restricted
@@ -28,7 +37,7 @@ def active(tx, conn):
         and conn.get("identity")
         and valid_ref(cfg.get("team"))
         and cfg.get("route_agent")
-        and cfg.get("writeback")
+        and (cfg.get("writeback") or minimal_kind(conn))
         and not restricted(tx, conn["project_id"])
         and project
         and project["automation"]
@@ -97,7 +106,8 @@ def prepare(tx, actor, conn, record):
         )
         field = "first_action"
     elif (
-        record["kind"] in {"comment.create", "comment.update"}
+        cfg.get("writeback")
+        and record["kind"] in {"comment.create", "comment.update"}
         and record["decision"] == "question"
         and valid_ref(src.get("comment"))
         and (not src.get("parent") or valid_ref(src["parent"]))
@@ -117,6 +127,8 @@ def prepare(tx, actor, conn, record):
         )
         field = "reply_action"
     else:
+        return
+    if action is None:
         return
     tx.edit("incoming", record["id"], **{field: action["id"]})
     emit(
@@ -338,7 +350,14 @@ def change(tx, actor, key, body=None):
     )
     # Internal reference only. A restore by an older version can leave the
     # new action status intact, but revokes every existing dashboard session.
-    tx.set_meta(permit_key(key), {**permit, "login": actor.credential})
+    tx.set_meta(
+        permit_key(key),
+        {
+            **permit,
+            "login": actor.credential,
+            "receipt_only": minimal_kind(conn),
+        },
+    )
     emit(
         tx,
         actor.project,
@@ -347,6 +366,7 @@ def change(tx, actor, key, body=None):
         connection_id=key,
         consent_id=permit["id"],
         kind=body.kind,
+        receipt_only=minimal_kind(conn),
         starts=start,
         expires=permit["expires"],
         source_actor=body.author,
@@ -369,6 +389,8 @@ def eligible(tx, conn, record, permit, op, params, task):
         not permit.get("withdrawn")
         and live_login(tx, permit["owner"], permit.get("login"))
         and record["kind"] == permit["kind"]
+        and permit.get("receipt_only") == minimal_kind(conn)
+        and (cfg.get("writeback") or minimal_kind(conn) == record["kind"])
         and op == expected
         and record["project_id"] == conn["project_id"]
         and record["connection_id"] == conn["id"]
@@ -405,7 +427,7 @@ def eligible(tx, conn, record, permit, op, params, task):
             and task["status"] == "awaiting_approval"
             and task["agent_id"] == permit["route"]
             and task["ownership"] == "local"
-            and task["writeback"]
+            and bool(task["writeback"]) == bool(cfg.get("writeback"))
             and not task["current_run"]
             and not task["superseded_by"]
             and (task["source_json"] or {}).get("incoming") == record["id"]

@@ -640,6 +640,9 @@ def queue_action(
         )
         if intake_receipts.reserve(tx, actor, connection, op, params, task, fixed_event, action_id):
             gated = False
+        elif not connection["config"].get("writeback") and not (task and task["writeback"]):
+            # No implicit proposal, generic write authority or later manual fallback.
+            return None
         else:
             action_id = uid("act")
     fields = dict(
@@ -781,7 +784,9 @@ async def execute_one(store, *, receipts_only=False):
     with store.tx() as tx:
         if not receipts_only:
             withdraw_stale_notices(tx)
-        states = "a.status='receipt_ready'" if receipts_only else "a.status IN ('queued','receipt_ready')"
+        states = (
+            "a.status='receipt_ready'" if receipts_only else "a.status IN ('queued','receipt_ready')"
+        )
         action = tx.one(
             f"SELECT a.* FROM actions a WHERE {states} "
             "AND NOT EXISTS (SELECT 1 FROM actions busy WHERE busy.status='sending' "
@@ -919,7 +924,7 @@ def prepare_first_activity(tx, actor, record, conn, task):
     if (
         conn["provider"] != "linear"
         or record["kind"] != "session.created"
-        or not task["writeback"]
+        or (not task["writeback"] and intake_receipts.minimal_kind(conn) != "session.created")
         or task["status"] != "awaiting_approval"
     ):
         return
@@ -943,6 +948,8 @@ def prepare_first_activity(tx, actor, record, conn, task):
         task,
         fixed_event=record["id"],
     )
+    if action is None:
+        return
     tx.edit("incoming", record["id"], first_action=action["id"])
     emit(
         tx,

@@ -49,6 +49,12 @@ export function ReceiptPermission({
           <p>
             只允许下一条匹配事件使用固定中文模板。退出登录或本次登录失效后，未发送的授权作废。不会授权开工、发布结果或修改工单状态。模板不包含用户正文。
           </p>
+          {!c.config.writeback && (
+            <p>
+              仅收件模式。新卡只选 issue.read、issue.comment，原生会话只选
+              session.read、session.progress。选择其中一组。结果回写保持关闭。
+            </p>
+          )}
           {data.state && (
             <div className="notice stack">
               <b>
@@ -77,7 +83,7 @@ export function ReceiptPermission({
             </Form>
           ) : !data.available ? (
             <p>
-              当前不可用。仅限已核验并固定身份的组织应用，且须有团队、自动路由、回写权限及允许的项目审批策略。保留试点和逐笔审批限制。
+              当前不可用。请核对组织应用、团队、自动路由和审批策略。仅发回执时，请关闭结果回写，且只选对应的两项操作。试点项目不可写入。
             </p>
           ) : (
             <Form
