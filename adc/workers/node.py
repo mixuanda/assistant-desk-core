@@ -168,12 +168,13 @@ class Managed:
             worker = tx.get("workers", self.actor.project, self.actor.id)
             if not worker["enabled"]:
                 raise RunError("Worker disabled")
-            if not worker["heartbeat"] or worker["heartbeat"] < now() - self.lease:
+            at = now()
+            if not worker["heartbeat"] or worker["heartbeat"] <= at - self.lease:
                 emit(tx, self.actor.project, self.actor.id, "worker.online", adapters=MANAGED)
             tx.edit(
                 "workers",
                 self.actor.id,
-                heartbeat=now(),
+                heartbeat=at,
                 resources=resources(self.store.settings.home),
                 adapters=MANAGED,
             )

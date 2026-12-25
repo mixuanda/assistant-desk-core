@@ -355,7 +355,7 @@ def release_group(tx, actor, group, evidence):
         require(
             not tx.one(
                 "SELECT 1 FROM actions WHERE (task_id=? OR update_task_id=?) AND status IN "
-                "('queued','sending','uncertain','awaiting_approval')",
+                "('queued','sending','receipt_ready','uncertain','awaiting_approval')",
                 task["id"],
                 task["id"],
             ),

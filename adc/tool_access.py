@@ -64,6 +64,15 @@ def set_grant(tx, actor, agent_id, connection_id, operations):
             403,
         )
         require(conn["status"] == "connected", "Verify the connector first")
+        if "receipt.reaction" in requested:
+            require(
+                conn["provider"] == "slack"
+                and conn["config"].get("receipt_agent") == agent_id
+                and agent["boundary"] == "organization"
+                and "inbox" in agent["permissions"],
+                "Grant reactions to the designated receiving agent only",
+                403,
+            )
         if "issue.create" in requested:
             require(
                 conn["provider"] == "linear"
@@ -135,6 +144,12 @@ def grants(tx, actor, agent_id=None):
         ):
             continue
         specs = ADAPTERS[conn["provider"]].describe()["operations"]
+        if "receipt.reaction" in specs:
+            specs["receipt.reaction"] = {
+                **specs["receipt.reaction"],
+                "required": ["event"],
+                "optional": [],
+            }
         if "issue.create" in specs:
             specs["issue.create"] = {
                 **specs["issue.create"],

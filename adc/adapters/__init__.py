@@ -88,7 +88,7 @@ def read_action(tx, action):
 
 def interrupt_actions(tx, *, restore=False):
     if restore:
-        items = tx.all("SELECT * FROM actions WHERE status IN ('sending','queued')")
+        items = tx.all("SELECT * FROM actions WHERE status IN ('sending','queued','receipt_ready')")
         message = "Restored snapshot. Verify upstream before replay."
     else:
         items = tx.all("SELECT * FROM actions WHERE status='sending' AND updated_at<?", now() - 300)
@@ -102,3 +102,7 @@ def interrupt_actions(tx, *, restore=False):
             error="Read interrupted. Review and request a fresh read." if read else message,
             updated_at=now(),
         )
+    if restore:
+        from ..intake_receipts import invalidate
+
+        invalidate(tx)

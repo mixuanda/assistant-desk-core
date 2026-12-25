@@ -347,6 +347,16 @@ class Action(Model):
     params: dict[str, Any]
 
 
+class ReceiptPermission(Model):
+    kind: Literal["session.created", "issue.create"]
+    app: Name
+    team: Identifier
+    author: Identifier
+    issue: Identifier | None = None
+    seconds: int = Field(strict=True, ge=30, le=900)
+    confirmation: Literal["仅允许一条固定收件回执"]
+
+
 class Routing(Model):
     route_agent: Identifier | None = None
     writeback: bool = False

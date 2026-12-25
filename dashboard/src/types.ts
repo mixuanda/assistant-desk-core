@@ -298,6 +298,7 @@ export type Connection = Item & {
     channel?: string;
     route_agent?: string;
     author_agent?: string;
+    team?: string;
     issue_reviewer?: string;
     writeback?: boolean;
     domain?: string;
@@ -355,6 +356,7 @@ export type Incoming = {
     };
   };
   reply_action?: string;
+  draft_reply?: string;
   reply_action_status?: string;
   reply_action_check?: { state: string };
   id: string;

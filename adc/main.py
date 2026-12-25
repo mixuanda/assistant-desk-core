@@ -16,7 +16,7 @@ from .adapters.base import AdapterError
 from .config import Settings
 from .db import SCHEMA_VERSION, Store, control_lock
 from .execution import reconcile
-from .integrations import execute_one
+from .integrations import execute_one, execute_receipt
 from .protocols import authorization, connections, delivery, desk, enterprise, mcp, mcp_events, rest
 from .security import now
 from .workers.node import supervise
@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None):
                     (reconcile_jobs, 2),
                     (delivery.deliver_one, 1),
                     (execute_one, 1),
+                    (execute_receipt, 0.5),
                     (maintenance.due_backup, 60),
                 )
             )

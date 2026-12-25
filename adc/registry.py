@@ -275,12 +275,13 @@ def heartbeat(body: Heartbeat, request: Request, actor: Actor = Depends(member))
     store = request.app.state.store
     with store.tx() as tx:
         worker = tx.get("workers", actor.project, actor.id)
-        if not worker["heartbeat"] or worker["heartbeat"] < now() - store.settings.lease_seconds:
+        at = now()
+        if not worker["heartbeat"] or worker["heartbeat"] <= at - store.settings.lease_seconds:
             emit(tx, actor.project, actor.id, "worker.online", adapters=body.adapters)
         tx.edit(
             "workers",
             actor.id,
-            heartbeat=now(),
+            heartbeat=at,
             resources=body.resources.model_dump(),
             adapters=body.adapters,
         )
@@ -327,6 +328,9 @@ def permissions(agent_id: str, body: Grants, request: Request, actor: Actor = De
         agent = tx.get("agents", actor.project, agent_id)
         removed = set(agent["permissions"]) - set(body.permissions)
         if "execute" in removed:
+            from .intake_receipts import invalidate
+
+            invalidate(tx, actor.project, agent=agent_id)
             halt_execution(tx, actor, agent_id=agent_id)
         if "tools" in removed:
             revoke_grants(tx, actor, agent_id=agent_id)
@@ -373,7 +377,9 @@ def enabled(
             )
             if resource == "agents":
                 from .alerts import disable
+                from .intake_receipts import invalidate
 
+                invalidate(tx, actor.project, agent=item_id)
                 disable(tx, item_id)
                 invalidate_mcp_codes(tx, item_id)
                 tx.edit("agents", item_id, last_seen=None)

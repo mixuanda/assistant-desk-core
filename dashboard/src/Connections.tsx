@@ -1,4 +1,5 @@
 import { DeliveryPolicy } from "./DeliveryPolicy";
+import { ReceiptPermission } from "./ReceiptPermission";
 import { useState } from "react";
 import { McpSetup } from "./McpSetup";
 import {
@@ -223,6 +224,9 @@ export function ConnectionForm({
           </label>
         )}
         {spec.config_fields
+          .filter(
+            (k) => k !== "receipt_agent" || ops.includes("receipt.reaction"),
+          )
           .filter((k) => k !== "file_access" && k !== "oauth_use")
           .filter(
             (k) =>
@@ -236,24 +240,31 @@ export function ConnectionForm({
           )
           .map((k) => (
             <label key={k}>
-              {titleCase(k)}
-              {["author_agent", "issue_reviewer"].includes(k) ? (
+              {k === "receipt_agent" ? "已阅回执身份" : titleCase(k)}
+              {["author_agent", "issue_reviewer", "receipt_agent"].includes(
+                k,
+              ) ? (
                 <select name={k} required key={k + boundary}>
                   <option value="">
-                    {k === "author_agent"
-                      ? "Select original app identity"
-                      : "Select a different coordinator"}
+                    {k === "receipt_agent"
+                      ? "选择独立的收件身份"
+                      : k === "author_agent"
+                        ? "Select original app identity"
+                        : "Select a different coordinator"}
                   </option>
                   {overview.agents
                     .filter(
                       (a) =>
                         a.enabled &&
                         a.boundary === boundary &&
-                        (k === "author_agent"
-                          ? a.permissions.includes("tools")
-                          : a.role === "coordinator" &&
-                            a.permissions.includes("read") &&
-                            a.permissions.includes("approve")),
+                        (k === "receipt_agent"
+                          ? a.permissions.includes("tools") &&
+                            a.permissions.includes("inbox")
+                          : k === "author_agent"
+                            ? a.permissions.includes("tools")
+                            : a.role === "coordinator" &&
+                              a.permissions.includes("read") &&
+                              a.permissions.includes("approve")),
                     )
                     .map((a) => (
                       <option value={a.id} key={a.id}>
@@ -317,6 +328,12 @@ export function ConnectionForm({
         !!Object.keys(spec.operations).length && (
           <fieldset>
             <legend>Permitted operations</legend>
+            {ops.includes("receipt.reaction") && (
+              <p>
+                仅限组织中固定的 Slack
+                机器人和频道。指定身份先签收背景消息，逐笔审批后才能在原消息标记已阅。不能替代文字接单。
+              </p>
+            )}
             {ops.includes("issue.create") && (
               <p className="notice">
                 Use a dedicated Linear app for the selected author. Select
@@ -533,6 +550,9 @@ export function Connect({ initial }: { initial: Connection }) {
         </small>
         {proof && <Json value={proof} />}
       </details>
+      {c.provider === "linear" &&
+        c.boundary === "organization" &&
+        c.status === "connected" && <ReceiptPermission connection={c} />}
       {spec.inbound && c.status !== "revoked" && (
         <details>
           <summary>Configure automatic route</summary>
@@ -610,7 +630,9 @@ export function Connect({ initial }: { initial: Connection }) {
           </button>
           {c.status === "connected" &&
             c.config.oauth_use !== "agent" &&
-            !!c.config.operations?.length && (
+            c.config.operations?.some(
+              (k) => !["issue.create", "receipt.reaction"].includes(k),
+            ) && (
               <button
                 onClick={() =>
                   show("Run an operation", <OperationForm connection={c} />)
@@ -655,13 +677,16 @@ function OperationForm({
 }) {
   const { p, refresh, catalog, show } = useDesk();
   const [op, setOp] = useState(
-      initial || c.config.operations!.find((k) => k !== "issue.create")!,
+      initial ||
+        c.config.operations!.find(
+          (k) => !["issue.create", "receipt.reaction"].includes(k),
+        )!,
     ),
     [key] = useState(requestId);
   const spec = catalog.connections[c.provider].operations[op];
   const choices = c.config.operations?.filter(
     (k) =>
-      k !== "issue.create" &&
+      !["issue.create", "receipt.reaction"].includes(k) &&
       (!initial ||
         c.provider !== "google" ||
         k.split(".")[0] === initial.split(".")[0]),
@@ -946,11 +971,32 @@ function IncomingData({
     p + "/incoming/" + entry.id,
   );
   if (!event) return <Wait error={error} />;
+  const source = event.source_json as {
+    input_incomplete?: boolean;
+    superseded?: boolean;
+    missing_scope?: boolean;
+  } | null;
+  const holdReason = source?.superseded
+    ? "The original comment changed or was removed. Review the latest source."
+    : source?.missing_scope
+      ? "Issue details are unavailable to this connection. Do not dispatch from the title alone."
+      : source?.input_incomplete
+        ? "The original exceeds the intake limit. Work is on hold until complete instructions are available."
+        : null;
+  const incomplete = Boolean(holdReason);
+  const canCorrect =
+    !incomplete && ["context", "pending", "reviewed"].includes(event.status);
+  const canRespond = !incomplete && event.status === "pending";
   const clock = event.first_action_check?.first_activity;
   const duration = (ms?: number | null) =>
     ms == null ? "Unknown" : (ms / 1000).toFixed(3) + " s";
   return (
     <div className="stack">
+      {holdReason && (
+        <p className="notice" role="status">
+          {holdReason}
+        </p>
+      )}
       <p className="prose">{event.summary}</p>
       {event.decision && (
         <div className="notice stack">
@@ -961,7 +1007,7 @@ function IncomingData({
             </small>
           </div>
           <p>{event.decision_note}</p>
-          {["context", "pending", "reviewed"].includes(event.status) && (
+          {canCorrect && (
             <details>
               <summary>Correct classification</summary>
               <Form
@@ -1003,7 +1049,7 @@ function IncomingData({
       {event.first_action && (
         <div className="notice stack">
           <b>
-            Initial progress ·{" "}
+            {event.kind === "issue.create" ? "工单收件回执" : "首条进度"} ·{" "}
             {titleCase(event.first_action_status || "pending")}
           </b>
           <small>
@@ -1039,7 +1085,10 @@ function IncomingData({
       {event.reply_action && (
         <div className="notice stack">
           <b>
-            Source reply · {titleCase(event.reply_action_status || "pending")}
+            {event.draft_reply
+              ? "回复草稿 · 尚未送审或发送"
+              : "原处回复 · " +
+                titleCase(event.reply_action_status || "pending")}
           </b>
           <small>
             Source readback · {event.reply_action_check?.state || "unverified"}
@@ -1047,14 +1096,14 @@ function IncomingData({
           <CopyText text={event.reply_action} />
         </div>
       )}
-      {event.status === "pending" &&
+      {canRespond &&
         (event.decision === "question" || event.decision === "clarify") && (
           <p className="muted">
             Confirm an assignment under <b>Correct classification</b> before
             routing work.
           </p>
         )}
-      {event.decision === "question" && event.status === "pending" && (
+      {canRespond && event.decision === "question" && (
         <details>
           <summary>Prepare a direct reply</summary>
           <Form
@@ -1070,7 +1119,13 @@ function IncomingData({
           >
             <label>
               Reply in the original thread
-              <textarea name="reply" required maxLength={2000} rows={4} />
+              <textarea
+                name="reply"
+                required
+                maxLength={2000}
+                rows={4}
+                defaultValue={event.draft_reply}
+              />
             </label>
             <small>
               The original connection needs permission to reply. The owner
@@ -1101,7 +1156,7 @@ function IncomingData({
           Open task <ChevronRight />
         </a>
       ) : (
-        event.status === "pending" &&
+        canRespond &&
         (!event.decision || event.decision === "handoff") && (
           <Form
             label="Route to agent"

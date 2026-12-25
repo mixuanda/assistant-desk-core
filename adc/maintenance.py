@@ -263,7 +263,7 @@ def rehearse(source, keyfile, sha256, *, directory=None):
                 "SELECT 1 FROM pilots WHERE status IN ('reserved','active') AND paused_at IS NULL",
                 "SELECT 1 FROM subscriptions WHERE status='active'",
                 "SELECT 1 FROM deliveries WHERE status IN ('pending','retry','sending')",
-                "SELECT 1 FROM actions WHERE status IN ('queued','sending','awaiting_approval')",
+                "SELECT 1 FROM actions WHERE status IN ('queued','sending','receipt_ready','awaiting_approval')",
                 "SELECT 1 FROM runs WHERE ended_at IS NULL",
                 "SELECT 1 FROM tasks WHERE ownership='local' AND status IN "
                 "('queued','blocked','dispatched','accepted','running','cancelling')",

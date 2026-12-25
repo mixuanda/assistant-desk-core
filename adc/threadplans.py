@@ -89,7 +89,9 @@ def capture(tx, actor, task, spec, agents, reply, *, replacing=False):
         409,
     )
     require(reply is not None, "Review the exact plan reply before proposing work", 422)
-    threads.routing(conn, source, "plan", threads.content(task, reply))
+    threads.routing(
+        conn, source, "plan", threads.content(task, reply, chinese=conn["provider"] == "linear")
+    )
     threads.routing(conn, source, "delivery", "Check delivery permissions")
     issue = tx.one(
         "SELECT connection_id, issue, creation_action FROM source_links WHERE task_id=? AND project_id=?",

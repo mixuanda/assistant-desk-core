@@ -43,7 +43,7 @@ def claim(tx: Tx, actor: Actor, lease: int):
     if actor.kind == "worker":
         worker = tx.get("workers", actor.project, actor.id)
         require(worker["enabled"], "Worker disabled", 403)
-        require(worker["heartbeat"] and worker["heartbeat"] >= now() - lease, "Heartbeat required")
+        require(worker["heartbeat"] and worker["heartbeat"] > now() - lease, "Heartbeat required")
         count = tx.one("SELECT COUNT(*) AS n FROM runs WHERE actor=? AND ended_at IS NULL", actor.id)[
             "n"
         ]

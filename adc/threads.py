@@ -143,10 +143,14 @@ def routing(conn, source, phase, text):
     return op, params
 
 
-def content(task, body):
+def content(task, body, *, chinese=False):
     if body.phase == "understanding":
+        if chinese:
+            return "已收件。我的理解如下\n" + body.understanding
         return "Received. My understanding\n" + body.understanding
     if body.phase == "plan":
+        if chinese:
+            return f"分工\n{body.responsibilities}\n\n依赖项\n{body.dependencies}\n\n下一步\n{body.next_step}"
         return f"Responsibilities\n{body.responsibilities}\n\nDependencies\n{body.dependencies}\n\nNext step\n{body.next_step}"
     require(
         task["status"] == "succeeded"
@@ -155,6 +159,11 @@ def content(task, body):
         and task["revision"] == body.revision,
         "Select the current accepted delivery and its run",
     )
+    if chinese:
+        review = "交付已通过审核" if task["revision"] else "未要求交付审核"
+        return (
+            f"结果\n{task['result']['text']}\n\n{review}\n{body.review}\n\n待确认问题\n{body.remaining}"
+        )
     review = "Delivery accepted" if task["revision"] else "No delivery gate requested"
     return f"Result\n{task['result']['text']}\n\n{review}\n{body.review}\n\nRemaining questions\n{body.remaining}"
 
@@ -199,7 +208,7 @@ def queue(tx, actor, task_id, body):
         403,
     )
     require(redact(body.model_dump()) == body.model_dump(), "Remove credentials from the reply", 422)
-    text = content(task, body)
+    text = content(task, body, chinese=conn["provider"] == "linear")
     op, params = routing(conn, source, body.phase, text)
     info = context(tx, task)
     if not info:
@@ -304,7 +313,9 @@ def may_send(tx, conn, action):
         from .models import Assignment
 
         if action["params"].get("text") != content(
-            task, Assignment.model_validate(plan["material"]["thread"]["reply"])
+            task,
+            Assignment.model_validate(plan["material"]["thread"]["reply"]),
+            chinese=conn["provider"] == "linear",
         ):
             return False
     try:

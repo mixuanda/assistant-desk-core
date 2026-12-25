@@ -153,7 +153,10 @@ def current_user(request: Request):
 @router.post("/logout")
 def logout(request: Request, response: Response, user: Actor = Depends(current_user)):
     with request.app.state.store.tx() as tx:
+        from .intake_receipts import invalidate
+
         tx.edit("credentials", user.credential, revoked_at=now())
+        invalidate(tx, member=user.id, login=user.credential)
     response.delete_cookie(COOKIE)
     return {"ok": True}
 
@@ -219,6 +222,10 @@ def update_policy(body: Policy, request: Request, user: Actor = Depends(manager)
         from .pilots import check_policy
 
         check_policy(tx, user.project, body)
+        if not body.automation or body.approve_all:
+            from .intake_receipts import invalidate
+
+            invalidate(tx, user.project)
         tx.edit("projects", user.project, policy=body.model_dump(), automation=body.automation)
         emit(tx, user.project, user.id, "policy.updated", settings=body.model_dump())
     return body
@@ -251,6 +258,10 @@ def set_member(body: Member, request: Request, actor: Actor = Depends(manager)):
         else:
             require(body.password is None, "Existing user. Leave the initial password empty.")
         require(actor.id != user["id"], "Another owner must change your own role")
+        if body.role != "owner":
+            from .intake_receipts import invalidate
+
+            invalidate(tx, actor.project, member=user["id"])
         tx.sql("INSERT OR REPLACE INTO members VALUES(?,?,?)", actor.project, user["id"], body.role)
         emit(tx, actor.project, actor.id, "member.updated", user=user["id"], role=body.role)
         return {"id": user["id"], "role": body.role}
@@ -261,6 +272,9 @@ def remove_member(user_id: str, request: Request, actor: Actor = Depends(manager
     require(actor.interactive, "Use an interactive owner login to change membership", 403)
     require(actor.id != user_id, "Another owner must remove your membership")
     with request.app.state.store.tx() as tx:
+        from .intake_receipts import invalidate
+
+        invalidate(tx, actor.project, member=user_id)
         require(
             tx.sql(
                 "DELETE FROM members WHERE project_id=? AND user_id=?", actor.project, user_id

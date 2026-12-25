@@ -48,7 +48,7 @@ class Slack(Adapter):
         "oauth": ("client_id", "client_secret", "signing_secret"),
         "bot": ("access_token", "signing_secret"),
     }
-    config_fields = ("channel", "reviewer_id", "reviewer_user")
+    config_fields = ("channel", "reviewer_id", "reviewer_user", "receipt_agent")
     authorize_url = "https://slack.com/oauth/v2/authorize"
     token_url = "https://slack.com/api/oauth.v2.access"
     pkce = False
@@ -61,6 +61,12 @@ class Slack(Adapter):
         "thread.read": read("Read channel replies", "channel ts", "cursor", "channels:history"),
         "messages.list": read("Read public channel history", "channel", "cursor", "channels:history"),
         "message.post": write("Post as this bot", "channel text", "thread_ts", "chat:write"),
+        "receipt.reaction": write(
+            "仅以原机器人为已签收的背景消息标记已阅",
+            "event channel ts thread_ts source_user text_digest",
+            "",
+            "reactions:read reactions:write",
+        ),
         "review.notify": write(
             "Send interactive review buttons", "channel approval_id", "thread_ts text", "chat:write"
         ),
@@ -115,6 +121,10 @@ class Slack(Adapter):
 
     async def perform(self, op, p):
         self.check_operation(op, p)
+        if op == "receipt.reaction":
+            from ..receipt_reactions import perform
+
+            return await perform(self, p)
         if op in ("message.post", "review.notify"):
             data = {k: v for k, v in p.items() if k != "approval_id"}
             data.update(unfurl_links=False, unfurl_media=False)
@@ -249,6 +259,15 @@ class Slack(Adapter):
             "team": team,
             "user": event["user"],
         }
+        if (
+            "receipt.reaction" in self.config.get("operations", [])
+            and isinstance(event.get("text"), str)
+            and event["text"]
+            and not event.get("edited")
+            and not event.get("files")
+            and not event.get("attachments")
+        ):
+            source["text_digest"] = digest(event["text"])
         # Events API can deliver both message and app_mention for the same Slack message.
         mentioned = f"<@{user}>" in event.get("text", "") or event["type"] == "app_mention"
         return Incoming(
@@ -260,14 +279,17 @@ class Slack(Adapter):
         )
 
     def writeback(self, source, text):
+        if len(text) > 39_000:
+            raise AdapterError("Slack reply exceeds the safe length. No partial reply was prepared.")
         return "message.post", {
             "channel": source["channel"],
             "thread_ts": source["thread_ts"],
-            "text": text[:39000],
+            "text": text,
         }
 
 
 class Linear(Adapter):
+    receipt_guard = None
     name = "Linear"
     automatic_reply = "session.response"
     activities = {
@@ -403,8 +425,13 @@ class Linear(Adapter):
             return await self.create_issue(p)
         if "issue" in p and (team or op == "issue.read"):
             issue = await self.gql(
-                "query($id:String!){issue(id:$id){id identifier title description url "
-                "team{id} state{id name type} delegate{id name}}}",
+                (
+                    "query($id:String!){issue(id:$id){id identifier createdAt archivedAt creator{id} "
+                    "team{id} state{type}}}"
+                    if self.receipt_guard
+                    else "query($id:String!){issue(id:$id){id identifier title description url "
+                    "team{id} state{id name type} delegate{id name}}}"
+                ),
                 {"id": p["issue"]},
             )
             if not self.same_issue(issue, p["issue"]):
@@ -424,6 +451,15 @@ class Linear(Adapter):
             fields = {"issueId": p["issue"], "body": p["text"]}
             if p.get("parent"):
                 fields["parentId"] = p["parent"]
+            if self.receipt_guard:
+                if (issue.get("state") or {}).get("type") not in {
+                    "triage",
+                    "backlog",
+                    "unstarted",
+                    "started",
+                }:
+                    raise AdapterError("Issue no longer open. No receipt sent.")
+                self.receipt_guard(issue, None)
             result = await self.gql(
                 "mutation($input:CommentCreateInput!){commentCreate(input:$input)"
                 "{success comment{id url user{id} issue{id identifier team{id}} parent{id}}}}",
@@ -460,7 +496,12 @@ class Linear(Adapter):
             return self.authored(result, "agentSession", "appUser")
         if op in self.activities or op == "session.read":
             session = await self.gql(
-                "query($id:String!){agentSession(id:$id){id status appUser{id} issue{id team{id}}}}",
+                (
+                    "query($id:String!){agentSession(id:$id){id status createdAt creator{id} "
+                    "appUser{id} issue{id team{id} archivedAt state{type}}}}"
+                    if self.receipt_guard
+                    else "query($id:String!){agentSession(id:$id){id status appUser{id} issue{id team{id}}}}"
+                ),
                 {"id": p["session"]},
             )
             if (
@@ -473,6 +514,10 @@ class Linear(Adapter):
             if op == "session.read":
                 return session
         kind = self.activities[op]
+        if self.receipt_guard:
+            if session.get("status") != "pending":
+                raise AdapterError("Session is not awaiting its initial activity. No receipt sent.")
+            self.receipt_guard(session.get("issue") or {}, session)
         result = await self.gql(
             "mutation($input:AgentActivityCreateInput!){agentActivityCreate(input:$input)"
             "{success agentActivity{id createdAt user{id} agentSession{id}}}}",
@@ -603,6 +648,9 @@ class Linear(Adapter):
                 "parent": event.get("parentId"),
                 "user": user,
                 "actor": actor.get("id") or user,
+                "confirmed_author": actor.get("id") == user
+                and (event.get("userId") or (event.get("user") or {}).get("id")) == user,
+                "updated_at_provider": event.get("updatedAt"),
                 "team": next(iter(teams), None),
                 "url": event.get("url") or issue.get("url"),
                 "occurred_at": event.get("updatedAt")
@@ -637,6 +685,15 @@ class Linear(Adapter):
                 return {"ignored": True}
             source = {
                 "session": s["id"],
+                "team": issue.get("teamId"),
+                "confirmed_author": bool(
+                    s.get("creatorId")
+                    and s.get("creatorId") != app
+                    and (data.get("actor") or {}).get("id", s.get("creatorId")) == s.get("creatorId")
+                    and str((data.get("actor") or {}).get("type", "user")).lower() == "user"
+                    and not activity
+                    and (not issue.get("id") or issue["id"] == s.get("issueId"))
+                ),
                 "event_ms": int(data["webhookTimestamp"]),
                 "session_created_ms": instant_ms(s.get("createdAt")),
                 "issue_state": (issue.get("state") or {}).get("type"),
@@ -669,24 +726,48 @@ class Linear(Adapter):
             return {"ignored": True}
         action = data.get("action", "updated")
         key = digest(json_text(["issue", issue["id"], action, issue.get("updatedAt") or issue]))
+        title = issue.get("title", "Issue update")
+        description = issue.get("description")
+        if description is not None and not isinstance(description, str):
+            raise AdapterError("Invalid issue description")
+        with_body = bool(description and description.strip())
+        allowed = "issue.read" in self.config.get("operations", [])
+        summary = title + "\n\n" + description if with_body and allowed else title
+        labels = issue.get("labelIds")
+        if not isinstance(labels, list) or not all(
+            isinstance(i, str) and 0 < len(i) <= 128 for i in labels
+        ):
+            labels = []
         return Incoming(
             key,
             "issue." + action,
-            issue.get("title", "Issue update"),
+            summary,
             {
                 "issue": issue["id"],
                 "url": issue.get("url"),
                 "team": issue.get("teamId"),
                 "user": actor.get("id") or issue.get("creatorId"),
+                "confirmed_author": bool(
+                    actor.get("id")
+                    and actor.get("id") == issue.get("creatorId")
+                    and str(actor.get("type", "user")).lower() == "user"
+                    and not issue.get("botActorId")
+                    and not issue.get("archivedAt")
+                ),
+                "created_ms": instant_ms(issue.get("createdAt")),
+                **({"labelIds": labels} if labels else {}),
+                **({"missing_scope": True} if with_body and not allowed else {}),
                 "issue_state": (issue.get("state") or {}).get("type"),
                 "event_ms": int(data["webhookTimestamp"]),
             },
         )
 
     def writeback(self, source, text):
+        if len(text) > 64_000:
+            raise AdapterError("Linear reply exceeds the safe length. No partial reply was prepared.")
         if source.get("session"):
-            return "session.response", {"session": source["session"], "text": text[:64000]}
-        params = {"issue": source["issue"], "text": text[:64000]}
+            return "session.response", {"session": source["session"], "text": text}
+        params = {"issue": source["issue"], "text": text}
         if source.get("comment"):
             params["parent"] = source.get("parent") or source["comment"]
         return "issue.comment", params

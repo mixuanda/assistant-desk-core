@@ -1,4 +1,4 @@
 """Assistant Desk Core."""
 
-__version__ = "0.14.0"
+__version__ = "0.15.0rc3"
 PROTOCOL = 1

@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .. import drafts, intake, replies, tool_access, workspace
+from .. import drafts, intake, intake_receipts, receipt_reactions, replies, tool_access, workspace
 from .. import integrations as service
 from ..accounts import current_user
 from ..adapters import ADAPTERS, read_action
@@ -21,6 +21,7 @@ from ..models import (
     InboxReply,
     InboxReview,
     IssueDraft,
+    ReceiptPermission,
     Reconciliation,
     Route,
     Routing,
@@ -128,6 +129,24 @@ def connection_diagnostics(key: str, request: Request, actor: Actor = Depends(ma
             else None,
             "operation_activity": activity,
         }
+
+
+@router.get(P + "/connections/{key}/receipt-permission")
+def read_one(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx(write=False) as tx:
+        return intake_receipts.describe(tx, actor, key)
+
+
+@router.put(P + "/connections/{key}/receipt-permission")
+def allow_one(key: str, body: ReceiptPermission, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return intake_receipts.change(tx, actor, key, body)
+
+
+@router.delete(P + "/connections/{key}/receipt-permission")
+def withdraw_one(key: str, request: Request, actor: Actor = Depends(manager)):
+    with request.app.state.store.tx() as tx:
+        return intake_receipts.change(tx, actor, key)
 
 
 @router.post(P + "/connections/{key}/test")
@@ -408,6 +427,8 @@ def incoming_event(key: str, request: Request, actor: Actor = Depends(manager)):
             if item[key]:
                 action = tx.get("actions", actor.project, item[key])
                 item[key + "_status"] = action["status"]
+                if key == "reply_action" and action["status"] == "draft":
+                    item["draft_reply"] = action["params"]["text"]
                 item[key + "_check"] = replies.latest(tx, actor.project, action=item[key])
         return item
 
@@ -432,6 +453,8 @@ def review_event(key: str, body: InboxReview, request: Request, actor: Actor = D
         require(entry["status"] in {"pending", "reviewed"}, "This event already has an outcome")
         status = "reviewed" if body.reviewed else "pending"
         if entry["status"] != status:
+            if status == "reviewed":
+                intake_receipts.dismiss(tx, entry)
             tx.edit("incoming", key, status=status)
             emit(
                 tx,
@@ -533,7 +556,7 @@ def stop_session(tx, pid, key, session):
     replies = tx.all(
         "SELECT id,COALESCE(task_id,update_task_id) AS task_id FROM actions WHERE project_id=? AND connection_id=? "
         "AND operation IN ('session.progress','session.response','session.error') "
-        "AND json_extract(params,'$.session')=? AND status IN ('queued','awaiting_approval')",
+        "AND json_extract(params,'$.session')=? AND status IN ('queued','receipt_ready','awaiting_approval')",
         pid,
         key,
         session,
@@ -589,7 +612,24 @@ def ingest(tx, connection, event):
     )
     if saved:
         return {"id": saved["id"], "duplicate": True}
-    decision, note = intake.classify(connection["provider"], event)
+    # An authenticated delivery can be larger than a routable task. The source
+    # owns the original. Never promote a prefix into the work instructions.
+    limit = 60_000
+    partial = connection["provider"] == "linear" and event.kind != "stop" and len(event.summary) > limit
+    source = redact(event.source)
+    if partial:
+        source = {**source, "input_incomplete": True, "source_characters": len(event.summary)}
+        summary = "Linear input exceeds the task intake limit. No task or reply was prepared."
+        decision, note = (
+            "clarify",
+            (
+                f"The original contains {len(event.summary):,} characters. "
+                "Read it on Linear. Request a complete, shorter reference before dispatch."
+            ),
+        )
+    else:
+        summary = redact(event.summary[:limit])
+        decision, note = intake.classify(connection["provider"], event)
     record = tx.add(
         "incoming",
         id=uid("in"),
@@ -597,8 +637,8 @@ def ingest(tx, connection, event):
         connection_id=key,
         external_id=event.external_id,
         kind=event.kind,
-        source_json=redact(event.source),
-        summary=redact(event.summary[:60000]),
+        source_json=source,
+        summary=summary,
         status="context"
         if decision == "context"
         else (
@@ -622,13 +662,40 @@ def ingest(tx, connection, event):
         decision=decision,
         status=record["status"],
     )
+    if connection["provider"] == "linear" and event.kind in {
+        "comment.create",
+        "comment.update",
+        "comment.remove",
+    }:
+        intake.reconcile_comment(tx, record)
+    if partial or source.get("missing_scope"):
+        emit(
+            tx,
+            pid,
+            key,
+            "integration.route_blocked",
+            incoming=record["id"],
+            reason="input_incomplete",
+        )
+        return {"id": record["id"], "duplicate": False}
     config = connection["config"]
     if connection["provider"] == "slack" and event.kind == "review":
         review(tx, connection, event.source)
         tx.edit("incoming", record["id"], status="handled")
+    elif connection["provider"] == "slack" and event.kind == "message" and decision == "context":
+        receipt_reactions.notice(tx, connection, tx.get("incoming", pid, record["id"]))
     elif connection["provider"] == "linear" and event.kind == "stop":
         stop_session(tx, pid, key, event.source["session"])
         tx.edit("incoming", record["id"], status="handled")
+    elif connection["provider"] == "linear" and event.kind in {
+        "issue.create",
+        "comment.create",
+        "comment.update",
+    }:
+        # Re-read after edit/removal reconciliation to avoid preparing a superseded draft.
+        intake_receipts.prepare(
+            tx, Actor(key, "connection", pid), connection, tx.get("incoming", pid, record["id"])
+        )
     elif (
         config.get("route_agent")
         and event.dispatch

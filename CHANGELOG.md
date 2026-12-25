@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0rc3 · 2026-12-25 · release candidate
+
+- Require a current heartbeat to claim work. At exact lease expiry the worker is offline, and reconnecting records one transition.
+- Keep a slow request on another connection from blocking a time-sensitive receipt. Concurrent consumers still serialize actions for the same connection.
+- Add [one-time Linear intake receipts and optional Slack acknowledgement](docs/initial-receipts.md). Owners can allow a single fixed receipt for a verified source. The permission cannot approve a task or be reused after an uncertain result.
+- Improve context handling, question drafts, duplicate detection and review of originating identities.
+- Fix cold imports for enterprise handoffs and keep the pilot write restrictions.
+- Retain database schema 21. Reconcile work and outstanding actions before rollback. No connector is enabled by upgrading.
+
 ## 0.14.0 · 2026-12-20
 
 - Added optional [organization contact](docs/organization-mcp.md) for pinned Dot and Duet identities on a separate pilot installation. Each OAuth grant permits one identity and only its pairing checks. The owner panel shows the destination, check status and expiry.

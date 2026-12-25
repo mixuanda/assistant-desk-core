@@ -79,7 +79,7 @@ def report(settings, tx):
     traffic = {
         "active_runs": count("runs WHERE ended_at IS NULL"),
         "queued_tasks": count("tasks WHERE ownership='local' AND status='queued'"),
-        "operations": count("actions WHERE status IN ('sending','queued')"),
+        "operations": count("actions WHERE status IN ('sending','queued','receipt_ready')"),
         "deliveries": count(
             "deliveries d JOIN subscriptions s ON s.id=d.subscription_id "
             "WHERE d.status IN ('sending','retry','pending') AND s.status='active' AND s.expires_at>?",

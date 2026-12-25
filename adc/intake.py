@@ -42,7 +42,138 @@ def classify(provider, event):
     return "clarify", "Intent is uncertain. Check the source before routing."
 
 
+def mark_superseded(tx, row):
+    """Preserve the original evidence and stop only the exact local draft or task."""
+    from .orchestrator import cancel_local
+
+    project, conn, key = row["project_id"], row["connection_id"], row["id"]
+    source = row["source_json"]
+    if tx.get("incoming", project, key)["source_json"].get("superseded"):
+        return
+    tx.edit("incoming", key, source_json={**source, "superseded": True})
+    task_id = None
+    if row.get("task_id"):
+        task = tx.get("tasks", project, row["task_id"])
+        origin = task["source_json"] or {}
+        # Never manipulate an imported task or work that has been handed back.
+        if (
+            task["ownership"] == "local"
+            and origin.get("incoming") == key
+            and origin.get("connection_id") == conn
+        ):
+            task_id = task["id"]
+            if task["status"] in {
+                "awaiting_approval",
+                "blocked",
+                "queued",
+                "dispatched",
+                "accepted",
+                "running",
+                "awaiting_review",
+            }:
+                cancel_local(tx, conn, task)
+    # A send already in progress remains uncertain. Do not assume that it
+    # was recalled, and never convert a finished delivery into a retry.
+    waiting = tx.all(
+        "SELECT id FROM actions WHERE project_id=? AND connection_id=? AND "
+        "operation='issue.comment' AND (id=? OR task_id=?) "
+        "AND status IN ('draft','awaiting_approval','queued')",
+        project,
+        conn,
+        row.get("reply_action"),
+        task_id,
+    )
+    for item in waiting:
+        tx.sql(
+            "UPDATE approvals SET status='withdrawn',decided_at=? "
+            "WHERE action_id=? AND status='pending'",
+            now(),
+            item["id"],
+        )
+        tx.edit(
+            "actions",
+            item["id"],
+            status="cancelled",
+            updated_at=now(),
+            error="Source comment changed or removed",
+        )
+    emit(tx, project, conn, "incoming.superseded", incoming=key, withdrawn_replies=len(waiting))
+
+
+def reconcile_comment(tx, row):
+    """Match authenticated authors within one connector, issue and comment only."""
+    from .adapters.collaboration import instant_ms
+
+    src = row["source_json"]
+    if not src.get("confirmed_author"):
+        return
+    candidates = tx.all(
+        "SELECT * FROM incoming WHERE project_id=? AND connection_id=? "
+        "AND kind IN ('comment.create','comment.update','comment.remove') AND id<>? "
+        "AND json_extract(source_json,'$.issue')=? AND json_extract(source_json,'$.comment')=? "
+        "AND json_extract(source_json,'$.user')=? AND json_extract(source_json,'$.confirmed_author')=1",
+        row["project_id"],
+        row["connection_id"],
+        row["id"],
+        src["issue"],
+        src["comment"],
+        src["user"],
+    )
+    # Identical redeliveries with a new edit time are evidence, never new work.
+    # Do not stop the original task just because the platform refreshed metadata.
+    if row["kind"] == "comment.update" and not any(r["kind"] == "comment.remove" for r in candidates):
+        current = [r for r in candidates if not r["source_json"].get("superseded")]
+        if (
+            len(current) == 1
+            and current[0]["summary"] == row["summary"]
+            and not (src.get("input_incomplete") or current[0]["source_json"].get("input_incomplete"))
+        ):
+            mark_superseded(tx, row)
+            return
+    # Removal is final for this exact comment ID regardless of delivery order.
+    # An edit outranks creation. Two edits need trusted provider timestamps.
+    for other in candidates:
+        if row["kind"] == "comment.remove":
+            if other["kind"] != "comment.remove":
+                mark_superseded(tx, other)
+        elif other["kind"] == "comment.remove":
+            mark_superseded(tx, row)
+        elif row["kind"] == "comment.create":
+            mark_superseded(tx, row)
+        elif other["kind"] == "comment.create":
+            mark_superseded(tx, other)
+        else:
+            a = instant_ms(src.get("updated_at_provider"))
+            b = instant_ms(other["source_json"].get("updated_at_provider"))
+            if a is None or b is None or a <= b:
+                mark_superseded(tx, row)
+            if a is None or b is None or b <= a:
+                mark_superseded(tx, other)
+
+
+def require_complete(record):
+    source = record.get("source_json") or {}
+    require(
+        not source.get("superseded"),
+        "Source comment changed or was removed. Check the current original before proceeding.",
+        409,
+    )
+    require(
+        not source.get("missing_scope"),
+        "Scope unavailable. This connector cannot read the full issue. Check the original.",
+        409,
+    )
+    require(
+        not (record.get("source_json") or {}).get("input_incomplete"),
+        "Incomplete input. Check the original Linear event before requesting new work.",
+        409,
+    )
+
+
 def correct(tx, actor, record, body):
+    from .intake_receipts import dismiss
+
+    require_complete(record)
     require(
         record["status"] in {"pending", "context", "reviewed"}
         and record["decision"]
@@ -50,6 +181,8 @@ def correct(tx, actor, record, body):
         "This item cannot be reclassified",
     )
     status = "context" if body.decision == "context" else "pending"
+    if body.decision != "question":
+        dismiss(tx, record)
     tx.edit(
         "incoming",
         record["id"],

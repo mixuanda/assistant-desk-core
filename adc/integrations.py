@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from cryptography.exceptions import InvalidTag
 
-from . import drafts
+from . import drafts, intake, intake_receipts, receipt_reactions
 from . import workspace as permissions
 from .adapters import ADAPTERS, OFFICE, allows_operation_source, read_action
 from .adapters.base import AdapterError, request
@@ -67,6 +67,8 @@ def update_routing(store, tx, actor, key, body):
         require(conn["status"] == "connected", "Test the connection before enabling a route")
     config = {k: v for k, v in conn["config"].items() if k not in {"route_agent", "writeback"}}
     config.update(body.model_dump(exclude_none=True))
+    if config != conn["config"] and conn["provider"] == "linear":
+        intake_receipts.invalidate(tx, actor.project, key=key)
     conn["config"] = config
     validate_route(tx, actor, ADAPTERS[conn["provider"]](conn, {}))
     tx.edit("connections", key, config=config)
@@ -145,6 +147,24 @@ def setup_connection(store, tx, actor, body):
         )
     if body.provider == "linear":
         drafts.check_setup(tx, actor.project, record["config"], record["boundary"])
+    if body.provider == "slack" and receipt_reactions.OP in body.config.get("operations", []):
+        require(
+            body.boundary == "organization"
+            and body.config.get("expected_identity")
+            and body.config.get("channel")
+            and body.config.get("receipt_agent")
+            and body.config.get("receipt_agent") != body.config.get("route_agent"),
+            "Choose one channel, pinned Slack bot and separate receipt agent",
+            422,
+        )
+        receiver = tx.get("agents", actor.project, body.config["receipt_agent"])
+        require(
+            receiver["enabled"]
+            and receiver["boundary"] == "organization"
+            and {"tools", "inbox"}.issubset(receiver["permissions"]),
+            "Check the receiving agent",
+            403,
+        )
     if body.provider in OFFICE:
         record["config"].setdefault("oauth_use", "interactive")
         reserve_office_client(store, tx, client)
@@ -269,6 +289,8 @@ def failure(store, record, message, status="error", actor="system"):
         current = tx.get("connections", record["project_id"], record["id"])
         if current["status"] == "revoked" or current["encrypted"] != record["encrypted"]:
             return
+        if current["provider"] == "linear":
+            intake_receipts.invalidate(tx, current["project_id"], key=record["id"])
         tx.edit("connections", record["id"], status=status, diagnostic=message, tested_at=now())
         emit(
             tx,
@@ -355,6 +377,8 @@ async def verify(store, client, actor, *, consent=None):
                     changes=report,
                 )
         drafts.check_binding(tx, record, ident)
+        if current["provider"] == "linear" and (consent or current["identity"] != ident):
+            intake_receipts.invalidate(tx, pid, key=key)
         # GitHub installation tokens are ephemeral and are never saved.
         if record["auth"] == "installation":
             client.secrets.pop("access_token", None)
@@ -501,6 +525,8 @@ async def check_workspace(store, actor, key, samples):
 
 def revoke(store, tx, actor, key):
     record = tx.get("connections", actor.project, key)
+    if record["provider"] == "linear":
+        intake_receipts.invalidate(tx, actor.project, key=key)
     if (
         record["provider"] in OFFICE
         and record["encrypted"]
@@ -529,7 +555,7 @@ def revoke(store, tx, actor, key):
     )
     tx.sql(
         "UPDATE actions SET status='cancelled',updated_at=? WHERE connection_id=? AND "
-        "status IN ('queued','awaiting_approval')",
+        "status IN ('draft','receipt_ready','queued','awaiting_approval')",
         now(),
         key,
     )
@@ -548,6 +574,9 @@ def queue_action(
     agent_name=None,
     draft_id=None,
     phase=None,
+    question_draft=False,
+    editing=None,
+    fixed_event=None,
 ):
     require(connection["status"] == "connected", "Connection must be tested first")
     require(
@@ -566,6 +595,8 @@ def queue_action(
             "Only the original app can submit a reviewed issue",
             403,
         )
+    if op == receipt_reactions.OP:
+        params = receipt_reactions.request(tx, actor, connection, grant_id, params)
     spec = provider.check_operation(op, params)
     if spec.write:
         from .pilots import restricted
@@ -587,9 +618,31 @@ def queue_action(
         )
         params = {**params, "text": review["title"] + " · " + gate["reason"] + " · " + gate["id"]}
     gated = spec.write or bool(grant_id)
-    item = tx.add(
-        "actions",
-        id=uid("act"),
+    if question_draft or editing:
+        require(
+            connection["provider"] == "linear"
+            and op == "issue.comment"
+            and not grant_id
+            and not task
+            and not phase
+            and gated,
+            "Only direct Linear questions support local drafts",
+            403,
+        )
+    action_id = uid("act_fixed" if fixed_event else "act")
+    if fixed_event:
+        require(
+            not (grant_id or draft_id or phase or question_draft or editing)
+            and gated
+            and connection["provider"] == "linear",
+            "Invalid receipt request",
+            403,
+        )
+        if intake_receipts.reserve(tx, actor, connection, op, params, task, fixed_event, action_id):
+            gated = False
+        else:
+            action_id = uid("act")
+    fields = dict(
         project_id=actor.project,
         connection_id=connection["id"],
         grant_id=grant_id,
@@ -598,11 +651,32 @@ def queue_action(
         task_id=task["id"] if task and not phase else None,
         update_task_id=task["id"] if phase else None,
         phase=phase,
-        status="awaiting_approval" if gated else "queued",
+        status="draft"
+        if question_draft
+        else "awaiting_approval"
+        if gated
+        else "receipt_ready"
+        if fixed_event
+        else "queued",
         requester=actor.id,
         created_at=now(),
         updated_at=now(),
     )
+    if editing:
+        require(
+            actor.interactive
+            and editing["connection_id"] == connection["id"]
+            and editing["project_id"] == actor.project
+            and all(editing["params"].get(k) == params.get(k) for k in ("issue", "parent")),
+            "Verify the original question and author before answering",
+            403,
+        )
+        tx.edit("actions", editing["id"], **fields)
+        item = tx.get("actions", actor.project, editing["id"])
+    else:
+        item = tx.add("actions", id=action_id, **fields)
+    if question_draft:
+        return item
     if gated:
         reason = f"Review {op} as {connection['identity']} via {connection['name']}."
         if op == "drive.update" and connection["provider"] == "google":
@@ -694,10 +768,26 @@ def withdraw_stale_notices(tx):
         )
 
 
-async def execute_one(store):
+async def execute_receipt(store):
+    """Keep a slow unrelated API call from consuming the short receipt window."""
+    with store.tx(write=False) as tx:
+        if not tx.one("SELECT 1 FROM actions WHERE status='receipt_ready' LIMIT 1"):
+            return False
+    return await execute_one(store, receipts_only=True)
+
+
+async def execute_one(store, *, receipts_only=False):
+    # Recheck and claim under BEGIN IMMEDIATE. Both consumers serialize a connection.
     with store.tx() as tx:
-        withdraw_stale_notices(tx)
-        action = tx.one("SELECT * FROM actions WHERE status='queued' ORDER BY rowid LIMIT 1")
+        if not receipts_only:
+            withdraw_stale_notices(tx)
+        states = "a.status='receipt_ready'" if receipts_only else "a.status IN ('queued','receipt_ready')"
+        action = tx.one(
+            f"SELECT a.* FROM actions a WHERE {states} "
+            "AND NOT EXISTS (SELECT 1 FROM actions busy WHERE busy.status='sending' "
+            "AND busy.connection_id=a.connection_id) "
+            "ORDER BY a.status='receipt_ready' DESC,a.rowid LIMIT 1"
+        )
         if not action:
             return False
         read_only = read_action(tx, action)
@@ -710,7 +800,13 @@ async def execute_one(store):
         from .threads import may_send
 
         issue_blocked = action["operation"] == "issue.create" and not drafts.may_send(tx, action)
-        if issue_blocked or not valid_channel(tx, conn, action) or not may_send(tx, conn, action):
+        if (
+            issue_blocked
+            or not valid_channel(tx, conn, action)
+            or not may_send(tx, conn, action)
+            or not intake_receipts.allowed(tx, conn, action)
+            or not receipt_reactions.valid(tx, conn, action)
+        ):
             tx.edit(
                 "actions",
                 action["id"],
@@ -739,6 +835,14 @@ async def execute_one(store):
             if not allowed:
                 raise AdapterError("Use a dedicated office client for this request. No operation sent.")
             client = await connected(store, pid, action["connection_id"])
+            if action["operation"] == receipt_reactions.OP:
+                client.reaction_guard = lambda: receipt_reactions.before_mutation(store, client, action)
+            if action["status"] == "receipt_ready":
+                if await client.probe() != conn["identity"]:
+                    raise AdapterError("Original app identity changed. No receipt was sent.")
+                client.receipt_guard = lambda issue, session: intake_receipts.before_mutation(
+                    store, client, action, issue, session
+                )
             output = await client.perform(action["operation"], action["params"])
             result = redact(output)
             if len(json_text(result).encode()) > 256000:
@@ -781,11 +885,12 @@ def answer(tx, actor, record, text):
     """A question can be answered on the source thread without starting a task."""
     from .security import redact
 
+    intake.require_complete(record)
     require(
         record["status"] == "pending"
         and record["decision"] == "question"
         and not record["task_id"]
-        and not record["reply_action"],
+        and (not record["reply_action"] or intake_receipts.editable(tx, record)),
         "Choose an unanswered question",
     )
     conn = tx.get("connections", actor.project, record["connection_id"])
@@ -797,7 +902,7 @@ def answer(tx, actor, record, text):
     require(redact(text) == text, "Remove credentials before requesting a reply", 422)
     provider = ADAPTERS[conn["provider"]](conn, {})
     op, params = provider.writeback(record["source_json"], text)
-    action = queue_action(tx, actor, conn, op, params)
+    action = queue_action(tx, actor, conn, op, params, editing=intake_receipts.editable(tx, record))
     tx.edit("incoming", record["id"], status="reply_pending", reply_action=action["id"])
     emit(
         tx,
@@ -834,11 +939,9 @@ def prepare_first_activity(tx, actor, record, conn, task):
         actor,
         conn,
         "session.progress",
-        {
-            "session": record["source_json"]["session"],
-            "text": "Request received. Waiting for review before starting work.",
-        },
+        intake_receipts.receipt_params(record),
         task,
+        fixed_event=record["id"],
     )
     tx.edit("incoming", record["id"], first_action=action["id"])
     emit(
@@ -857,7 +960,8 @@ def withdraw_first_activity(tx, task):
     """An intake acknowledgement ceases to be true after the pre-run decision."""
     item = tx.one(
         "SELECT a.id FROM incoming i JOIN actions a ON a.id=i.first_action "
-        "WHERE i.task_id=? AND a.phase IS NULL AND a.status IN ('queued','awaiting_approval')",
+        "WHERE i.task_id=? AND a.phase IS NULL AND a.operation='session.progress' "
+        "AND a.status IN ('receipt_ready','queued','awaiting_approval')",
         task["id"],
     )
     if item:
@@ -880,6 +984,7 @@ def route(tx, actor, record, agent_id, writeback, approval, understanding=None, 
     from .models import Task
     from .orchestrator import create_task
 
+    intake.require_complete(record)
     agent = tx.get("agents", actor.project, agent_id)
     connection = tx.get("connections", actor.project, record["connection_id"])
     require(
@@ -919,6 +1024,31 @@ def route(tx, actor, record, agent_id, writeback, approval, understanding=None, 
             source["object_id"],
             source["number"],
             source["user_id"],
+        )
+    elif (
+        connection["provider"] == "linear"
+        and record["kind"] == "comment.create"
+        and source.get("confirmed_author")
+        and all(source.get(k) for k in ("team", "issue", "parent", "user", "comment"))
+    ):
+        # Only a manual route of a new reply in the same ordinary discussion.
+        # Native sessions, independent top-level comments and edits remain separate.
+        previous = tx.one(
+            "SELECT t.* FROM tasks t JOIN incoming i ON i.task_id=t.id AND i.project_id=t.project_id "
+            "WHERE t.project_id=? AND t.agent_id=? AND i.connection_id=? AND t.ownership='local' "
+            "AND i.kind='comment.create' AND json_extract(i.source_json,'$.confirmed_author')=1 "
+            "AND json_extract(i.source_json,'$.superseded') IS NULL "
+            "AND json_extract(i.source_json,'$.team')=? AND json_extract(i.source_json,'$.issue')=? "
+            "AND json_extract(i.source_json,'$.parent')=? AND json_extract(i.source_json,'$.user')=? "
+            "AND json_extract(i.source_json,'$.comment')<>? ORDER BY t.rowid DESC LIMIT 1",
+            actor.project,
+            agent_id,
+            connection["id"],
+            source["team"],
+            source["issue"],
+            source["parent"],
+            source["user"],
+            source["comment"],
         )
     elif source.get("session") or source.get("thread_ts"):
         previous = tx.one(
